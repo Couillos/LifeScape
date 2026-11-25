@@ -158,6 +158,18 @@ pub fn market_failed(node: &Node) -> bool {
     node.last_error.starts_with("market order for ") && node.last_error.contains(" unfilled after ")
 }
 
+/// Last error a shop trip leaves when it bought only part of the order
+/// (the keeper's stock drained under it).
+pub fn shop_part_error(item: &str) -> String {
+    format!("shopbuy {item}: sold part of the order, the rest comes another way")
+}
+
+/// True when the keeper's last trip fell short: it sold none (script
+/// error) or only part (`shop_part_error`). The market takes the rest.
+pub fn shop_fell_short(last_error: &str) -> bool {
+    last_error.starts_with("shopbuy ") && (last_error.contains(" sold none") || last_error.contains(" sold part of the order"))
+}
+
 /// True when a node's last error is the market's shortfall, not the
 /// bot's: its buy rested unfilled (no seller) or the market refused the
 /// order. It never bans a skill (user 2026-11-19: 122 of the morning's

@@ -245,7 +245,10 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
     });
     // The keeper sold none on the last trip (a drained window the static
     // ladder cannot see): the market takes the rest, no second trip.
-    let shop_drained = node.last_error.starts_with("shopbuy ") && node.last_error.contains(" sold none");
+    // Sold only part, or the keeper's site is cooled after a `contended`
+    // block: same rule, the market takes the rest (user 2026-11-25: shop
+    // first, then market, never a trip to the next empty keeper).
+    let shop_drained = market_ok && (crate::bans_scope::shop_fell_short(&node.last_error) || crate::shop_site::any_keeper_cooled(item, ctx));
     // The market leg already rested its deadline unfilled (`market_failed`,
     // live 2026-11-25: 126 stuck goals, airrune/deathrune/thread/raw_beef/
     // bronze_arrow all sold by a keeper): it had its chance, the keeper
@@ -278,7 +281,7 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
             priced.push(Alternative { method: "market:bid".to_string(), est_ticks: 0, est_coins: bid_ceiling(ctx, need) * need });
         }
         Some(best.method.clone())
-    } else if shop_listed && shop_cover <= ctx.coins && (shop_covers || !market_ok) {
+    } else if shop_listed && shop_cover <= ctx.coins && !shop_drained && (shop_covers || !market_ok) {
         // 3. Merchant, D-A allowed (short of the need only when the
         // market cannot sell it: an Iron, an untradeable).
         Some("shop:buy".to_string())

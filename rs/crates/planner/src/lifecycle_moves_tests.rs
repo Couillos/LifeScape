@@ -215,3 +215,15 @@ fn sibling_fights_blocked_on_food_share_one_full_load_obtain() {
         assert_eq!(node.status, NodeStatus::Pending);
     }
 }
+
+/// A shop trip that ends with the obtain still open sold only part: the
+/// node remembers it, so the next resolve sends the rest to the market
+/// (user 2026-11-25, shop first then market).
+#[test]
+fn a_shop_trip_ending_open_leaves_the_part_sold_marker() {
+    let mut life = running(NodeKind::ObtainItems { item: "chaosrune".to_string(), count: 127 });
+    life.nodes[0].method = Some("shop:buy".to_string());
+    end_engagement(&mut life, 0);
+    assert!(crate::bans_scope::shop_fell_short(&life.nodes[0].last_error), "{}", life.nodes[0].last_error);
+    assert_eq!(life.nodes[0].method, None);
+}

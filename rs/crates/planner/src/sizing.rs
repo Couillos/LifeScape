@@ -167,6 +167,24 @@ pub fn session_need_with(rate: &dyn Fn(&str, u8) -> Option<WorkRate>, method: &s
     Some(crate::input_margin::sized_inputs(units, per_action, crate::input_margin::recipe_success(method)).max(1))
 }
 
+/// Casts a magic leg must be able to start with: below this the runes
+/// run out minutes into the leg (live 2026-11-25: `magic` ended blocked
+/// 168 times, `curse` 57, the bots launching on a dozen runes). The
+/// brain's input gate (`gate_inputs`) and the obtain's count
+/// (`replan::need_count_with`) both read it, so what the gate waits for
+/// is always what the obtain brings.
+pub const MIN_LEG_CASTS: i64 = 25;
+
+/// Actions a leg of `method` must be stocked for before it launches (0:
+/// no floor; only spell legs, whose runes the script never buys).
+pub fn leg_floor_actions(method: &str) -> i64 {
+    if method.starts_with("fight:magic/") || method.starts_with("curse:") {
+        MIN_LEG_CASTS
+    } else {
+        0
+    }
+}
+
 /// Actions one work session of `method` makes at `level` (`None`: no rate).
 pub fn session_actions_with(rate: &dyn Fn(&str, u8) -> Option<WorkRate>, method: &str, level: u8) -> Option<i64> {
     let read = rate(method, level.max(1))?;

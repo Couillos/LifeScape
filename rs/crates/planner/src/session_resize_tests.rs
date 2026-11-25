@@ -96,3 +96,20 @@ fn a_persisted_giant_obtain_shrinks_to_one_session() {
     assert!(matches!(&life.nodes[1].kind, NodeKind::ObtainItems { count: 9000, .. }), "a fixed quantity keeps its size");
     assert!(resize_climb_inputs(&mut life, &|_| 40, &session_rate).is_empty(), "idempotent");
 }
+
+/// Live 2026-11-25: magic legs launched on a dozen runes and blocked
+/// minutes later. A spell leg's obtain never asks less than the floor the
+/// brain's gate waits for, even when the session or the climb is short.
+#[test]
+fn a_spell_leg_obtain_covers_the_launch_floor() {
+    let method = "fight:magic/fire_strike/cows";
+    let mut node = Node::new("n7", NodeKind::ReachLevel { skill: "magic".to_string(), level: 14 }, Vec::new(), 14);
+    node.method = Some(method.to_string());
+    let tiny = |_: &str, _: u8| {
+        Some(WorkRate { actions_6000: 3.0, xp_6000: vec![("magic".to_string(), 30.0)], flows_6000: vec![("mindrune".to_string(), "input".to_string(), -3.0)] })
+    };
+    let per_action = crate::sizing::per_action_need_with(&tiny, method, 13, "mindrune").unwrap_or(1).max(1);
+    let asked = need_count_with(&node, "mindrune", Some(13), &tiny);
+    assert!(asked >= crate::sizing::leg_floor_actions(method) * per_action, "asked {asked}");
+    assert_eq!(crate::sizing::leg_floor_actions("smith:steel_med_helm"), 0);
+}

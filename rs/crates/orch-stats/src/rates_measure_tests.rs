@@ -43,6 +43,7 @@ fn admission_rejects_the_impossible() {
     assert!(matches!(admit(&normal, "budget_exhausted", 5), Admission::Rated(_, _)));
     assert!(matches!(admit(&normal, "failed", 5), Admission::Failed(_, 1200)));
     assert!(matches!(admit(&normal, "blocked", 5), Admission::Failed(_, 1200)));
+    assert!(matches!(admit(&normal, "input_exhausted", 5), Admission::Rated(_, _)), "a load that worked then ran dry is a rated sample");
     // A roll every 6 ticks: 1200 ticks hold 200 shrimps at most.
     let impossible = contract("gather:fishing/raw_shrimp", 1200, vec![("product", "Raw shrimps", 400)]);
     assert!(matches!(admit(&impossible, "goal_reached", 5), Admission::Rejected(_, _)), "{:?}", admit(&impossible, "goal_reached", 5));

@@ -28,6 +28,14 @@ pub fn pick_shop(item: &str, ctx: &ReadyCtx) -> Option<(String, (i64, i64, i64))
     pick_shop_among(item, ctx, &|site| cooled.contains(site))
 }
 
+/// True when a keeper site that sells `item` is cooled for this bot (it
+/// was contended or bought out under it): the market takes the order, not
+/// the next keeper (user 2026-11-25, « ils se rabattent sur le marché »).
+pub fn any_keeper_cooled(item: &str, ctx: &ReadyCtx) -> bool {
+    let cooled = crate::cooldown::cooled_sites(&ctx.cooled, "shop:buy");
+    ways(item).into_iter().filter(|way| way.kind == WayKind::Shop).any(|way| way.sites.iter().any(|site| cooled.contains(site)))
+}
+
 /// True when a keeper would sell `item` to this bot but every such site
 /// is cooled for it: the node waits (`cooled:shop:buy`), never relaunches.
 pub fn every_shop_cooled(item: &str, ctx: &ReadyCtx) -> bool {

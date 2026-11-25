@@ -83,6 +83,8 @@ fn report(stop: &str, ticks: i64, error: Option<&str>) -> lifescape_json::Value 
 fn failed_filler_sits_out_its_skill() {
     use super::{failed_filler_skills, filler_worked, fold_filler_report, FILLER_RETRY_TICKS};
     assert_eq!(filler_worked(&report("goal_reached", 0, None)), Some(false), "0 ticks is no work");
+    assert_eq!(filler_worked(&report("input_exhausted", 120, Some("Blocked: missing coal"))), Some(true), "worked, then the input ran out");
+    assert_eq!(filler_worked(&report("blocked", 120, Some("Blocked: missing coal"))), Some(false));
     assert_eq!(filler_worked(&report("failed", 120, Some("no spawn"))), Some(false));
     assert_eq!(filler_worked(&report("budget_exhausted", 1500, None)), Some(true));
     assert_eq!(filler_worked(&report("stopped", 10, None)), None, "operator stop is neutral");

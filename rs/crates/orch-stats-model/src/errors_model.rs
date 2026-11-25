@@ -200,7 +200,29 @@ pub fn is_stock_out(report: &Value, missing: &[String]) -> bool {
         Some(item) => !item.is_empty() && !item.contains(':'),
         None => !need.contains(':'),
     };
-    report.get("stop").as_str() == Some("blocked") && !missing.is_empty() && missing.iter().all(plain) && worked_units(report) > 0
+    matches!(report.get("stop").as_str(), Some("blocked") | Some(INPUT_EXHAUSTED)) && !missing.is_empty() && missing.iter().all(plain) && worked_units(report) > 0
+}
+
+/// Stop of a run that did its work and ended because a consumed input
+/// ran out (user 2026-11-25): an ordinary end of a production load, not
+/// a block. The brain still fetches the next load (`missing` is kept).
+pub const INPUT_EXHAUSTED: &str = "input_exhausted";
+
+/// The daemon's reading of a pushed report: a `blocked` stop that is a
+/// stock-out (`is_stock_out`: plain missing items, units made or cast in
+/// the run) becomes `input_exhausted`; every other report is returned
+/// as it came (a run that made nothing, a lock, a level, coins, a site
+/// wait stay `blocked`).
+pub fn classify_stop(report: &Value) -> Value {
+    let missing: Vec<String> = report.get("missing").as_arr().map(|rows| rows.iter().filter_map(|row| row.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    if report.get("stop").as_str() != Some("blocked") || !is_stock_out(report, &missing) {
+        return report.clone();
+    }
+    let mut out = report.clone();
+    if let Value::Obj(fields) = &mut out {
+        fields.insert("stop".to_string(), Value::Str(INPUT_EXHAUSTED.to_string()));
+    }
+    out
 }
 
 /// Units a run made or cast: products and spell casts (curse, magic and

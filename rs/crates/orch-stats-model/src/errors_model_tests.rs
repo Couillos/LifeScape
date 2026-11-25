@@ -255,3 +255,20 @@ fn a_contended_or_depleted_site_wait_is_no_error() {
     let plain = json::parse(r#"{"account":"t01","activity":"mining","error":null,"missing":["coal"],"node_id":"n15","stop":"blocked"}"#).unwrap();
     assert!(from_report("t01", &plain, None, 5_000, &no_zone).is_some());
 }
+
+/// User 2026-11-25: a run that worked and ran out of an input ends
+/// `input_exhausted` (not counted as blocked); a run that made nothing, or
+/// a missing lock/level/coins/site, stays `blocked`.
+#[test]
+fn classify_stop_splits_a_stock_out_from_a_block() {
+    let stop_of = |text: &str| classify_stop(&json::parse(text).unwrap()).get("stop").as_str().unwrap().to_string();
+    let made = r#"{"activity":"smelt","flows":[{"cause":"product","name":"Steel bar","qty":20}],"missing":["coal"],"stop":"blocked"}"#;
+    assert_eq!(stop_of(made), INPUT_EXHAUSTED);
+    let kept = classify_stop(&json::parse(made).unwrap());
+    assert_eq!(kept.get("missing").as_arr().map(|rows| rows.len()), Some(1), "missing rides along for the brain");
+    assert_eq!(stop_of(r#"{"activity":"curse","units":{"cast":{"curse":28}},"missing":["bodyrune"],"stop":"blocked"}"#), INPUT_EXHAUSTED);
+    assert_eq!(stop_of(r#"{"activity":"smelt","flows":[{"cause":"input","name":"Coal","qty":-4}],"missing":["coal"],"stop":"blocked"}"#), "blocked");
+    assert_eq!(stop_of(r#"{"activity":"smelt","flows":[{"cause":"product","name":"Steel bar","qty":5}],"missing":["level:smithing:40"],"stop":"blocked"}"#), "blocked");
+    assert_eq!(stop_of(r#"{"activity":"mining","flows":[{"cause":"product","name":"Ore","qty":5}],"missing":["contended:3047,9735,0"],"stop":"blocked"}"#), "blocked");
+    assert_eq!(stop_of(r#"{"activity":"smelt","flows":[{"cause":"product","name":"Steel bar","qty":5}],"stop":"goal_reached"}"#), "goal_reached");
+}

@@ -62,8 +62,10 @@ pub(crate) fn filler_worked(report: &Value) -> Option<bool> {
         return None;
     }
     let ticks = report.get("ticks").as_i64().unwrap_or(0);
-    let errored = report.get("error").get("type").as_str().is_some();
-    Some(matches!(stop, "goal_reached" | "budget_exhausted") && ticks > 0 && !errored)
+    // An input that ran out after real work (`input_exhausted`) carries
+    // the typed Blocked error of its end: still a worked window.
+    let errored = report.get("error").get("type").as_str().is_some() && stop != "input_exhausted";
+    Some(matches!(stop, "goal_reached" | "budget_exhausted" | "input_exhausted") && ticks > 0 && !errored)
 }
 
 /// Fold one filler report into the history (never into the graph).

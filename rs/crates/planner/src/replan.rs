@@ -40,7 +40,7 @@ pub fn needs_replan(stop: &str, missing: &[String], died: bool, stock_lost: bool
         return Some(ReplanCause::Death);
     }
     match stop {
-        "blocked" => Some(ReplanCause::Blocked),
+        "blocked" | "input_exhausted" => Some(ReplanCause::Blocked),
         "failed" => Some(ReplanCause::Failed),
         // P1.6: an expired rescue (typed `RescueBudget` in last_error,
         // dossier on disk) replans like a failure: the node retries with
@@ -123,7 +123,10 @@ pub fn need_count_with(node: &Node, need: &str, live: Option<u8>, rate: crate::w
             // One work session at a time: the market is asked what one
             // 6000-tick window burns, the next block buys the next.
             let sized = crate::input_margin::sized_inputs(units as f64, per_action, odds).max(units).max(1);
-            return crate::sizing::session_need_with(rate, &method, from, need).map_or(sized, |session| sized.min(session)).max(1);
+            let session = crate::sizing::session_need_with(rate, &method, from, need).map_or(sized, |session| sized.min(session)).max(1);
+            // A spell leg never starts on a few casts of runes: the gate
+            // waits for `leg_floor_actions`, the obtain brings at least that.
+            return session.max(crate::sizing::leg_floor_actions(&method).saturating_mul(per_action.max(1)));
         }
         // A climb whose subject is made from intermediate stages (pie
         // dishes from soft clay): the tranche's actions times the base
@@ -353,6 +356,13 @@ pub fn replan_node_with(node: &mut Node, cause: &ReplanCause, missing: &[String]
                     Vec::new()
                 }
                 _ => {
+                    // A shop trip that ends while the obtain is still open
+                    // bought only part (the stock drained under it): the
+                    // rest goes to the market (user 2026-11-25, shop first
+                    // then market), never a second trip to the same keeper.
+                    if let (NodeKind::ObtainItems { item, .. }, Some("shop:buy")) = (&node.kind, node.method.as_deref()) {
+                        node.last_error = crate::bans_scope::shop_part_error(item);
+                    }
                     node.status = NodeStatus::Ready;
                     node.method = None;
                     Vec::new()

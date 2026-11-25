@@ -746,6 +746,30 @@ fn a_market_only_input_buys_at_the_keeper_when_the_ask_is_above_its_price() {
     drained.last_error = "shopbuy chaosrune: shop runeshop sold none at (3253, 3401, 0)".to_string();
     resolve_ready(&mut drained, &ctx);
     assert_eq!(drained.method.as_deref(), Some("market:buy"), "{:?}", drained.alternatives);
+    // It sold only part (a partial buy) and no ask rests: still the market
+    // (a resting bid), never a second trip to the drained keeper.
+    let mut part = buy_only(127);
+    part.last_error = crate::bans_scope::shop_part_error("chaosrune");
+    resolve_ready(&mut part, &bare);
+    assert_eq!(part.method.as_deref(), Some("market:buy"), "{:?}", part.alternatives);
+    // A keeper site cooled after a `contended` block: the market too, not
+    // the next shop (user 2026-11-25).
+    let mut cooled_ctx = ctx.clone();
+    cooled_ctx.cooled = lifescape_gamedata::obtain::ways("chaosrune")
+        .into_iter()
+        .filter(|way| way.kind == lifescape_gamedata::obtain::WayKind::Shop)
+        .flat_map(|way| way.sites)
+        .map(|site| crate::cooldown::cool_key("shop:buy", Some(site)))
+        .take(1)
+        .collect();
+    assert!(!cooled_ctx.cooled.is_empty());
+    let mut contended = buy_only(127);
+    resolve_ready(&mut contended, &cooled_ctx);
+    assert_eq!(contended.method.as_deref(), Some("market:buy"), "{:?}", contended.alternatives);
+    cooled_ctx.best_ask = None;
+    let mut bid = buy_only(127);
+    resolve_ready(&mut bid, &cooled_ctx);
+    assert_eq!(bid.method.as_deref(), Some("market:buy"), "no ask: a resting bid, not the next keeper: {:?}", bid.alternatives);
 }
 
 /// A window short of the need sells its part first when the part saves

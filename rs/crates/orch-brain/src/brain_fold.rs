@@ -12,6 +12,8 @@
 //!   as is) and the failure counted;
 //! - `blocked` with a typed `missing`: one obtain sub-task per item,
 //!   reused when already open, bounded by `MAX_BLOCKS`;
+//! - `input_exhausted` (the run worked, then a consumed input ran out):
+//!   folded like `blocked` (obtain the next load), never counted;
 //! - `stopped` (operator unload, daemon restart): back to ready, uncounted.
 
 #![forbid(unsafe_code)]
@@ -173,8 +175,8 @@ pub(crate) fn verdict(stop: &str, error: Option<(String, String)>, missing: &[St
         "budget_exhausted" if goal_met => Verdict::Done,
         "budget_exhausted" => Verdict::EngagementEnd,
         "stopped" => Verdict::Stopped,
-        "blocked" if !missing.is_empty() => Verdict::Blocked(missing.to_vec()),
-        "blocked" => Verdict::Failure(format!("blocked without a typed missing item ({text})")),
+        "blocked" | "input_exhausted" if !missing.is_empty() => Verdict::Blocked(missing.to_vec()),
+        "blocked" | "input_exhausted" => Verdict::Failure(format!("blocked without a typed missing item ({text})")),
         _ => match error {
             Some((kind, _)) if kind == "Usage" => Verdict::Contract(text),
             // Deaths at a spot (the fight's own guard, `survival.rs`): the
@@ -647,6 +649,20 @@ mod tests {
         assert_eq!(verdict("stopped", None, &[], false, false, false), Verdict::Stopped);
         assert_eq!(verdict("blocked", typed("Blocked", "x"), &["small_fishing_net".to_string()], false, false, false), Verdict::Blocked(vec!["small_fishing_net".to_string()]));
         assert!(matches!(verdict("blocked", None, &[], false, false, false), Verdict::Failure(_)), "blocked without missing counts");
+    }
+
+    /// User 2026-11-25: a run that worked and ran out of an input ends
+    /// `input_exhausted`; the brain folds it like the old stock-out block
+    /// (obtain the missing input, replan), and a run with no missing item
+    /// is still a failure.
+    #[test]
+    fn an_exhausted_input_refetches_like_a_block() {
+        let coal = vec!["coal".to_string()];
+        assert_eq!(verdict("input_exhausted", typed("Blocked", "x"), &coal, false, false, false), Verdict::Blocked(coal.clone()));
+        assert_eq!(lifescape_planner::needs_replan("input_exhausted", &coal, false, false, false), Some(lifescape_planner::ReplanCause::Blocked));
+        assert!(matches!(verdict("input_exhausted", None, &[], false, false, false), Verdict::Failure(_)));
+        let made = lifescape_json::parse(r#"{"stop":"input_exhausted","flows":[{"cause":"product","name":"Steel bar","qty":20}]}"#).expect("report");
+        assert!(crate::errors_model::is_stock_out(&made, &coal), "no block counted, units made");
     }
 
     /// Live 2026-11-13 (frank_lane, leo_king): `melee cows --level prayer

@@ -32,6 +32,15 @@ fn gate_inputs(method: &str) -> Vec<(String, i64)> {
     let way = method_way(method).or_else(|| lifescape_planner::spell_methods::cast_method_way(method));
     let Some((_, way)) = way else { return Vec::new() };
     let mut inputs = way.inputs;
+    // A spell leg starts only stocked for a minimum run (live 2026-11-25:
+    // 168 `magic` and 57 `curse` blocks, launched on a dozen runes): the
+    // obtain is sized to at least the same floor (`need_count_with`).
+    let floor = lifescape_planner::sizing::leg_floor_actions(method);
+    if floor > 0 {
+        for (_, each) in &mut inputs {
+            *each = (*each).max(1).saturating_mul(floor);
+        }
+    }
     // The dump lists thread among the carried tools, yet leatherwork
     // consumes one per five pieces and blocks when none is left.
     // A run needs a pack load of it, not one spare thread: a leg that
@@ -155,10 +164,26 @@ mod tests {
         assert!(short_inputs("curse:curse/cows", false, &nothing).is_empty());
     }
 
+    /// Live 2026-11-25: a dozen runes launched a magic leg that blocked
+    /// minutes later; below a minimum run the rune is short, a stocked
+    /// run launches, and a production method keeps its one-action rule.
+    #[test]
+    fn a_spell_leg_needs_a_minimum_run_of_runes() {
+        let floor = lifescape_planner::sizing::MIN_LEG_CASTS;
+        let few = |name: &str| if name == "mindrune" { 13 } else { 999 };
+        assert_eq!(short_inputs("fight:magic/fire_strike/cows", true, &few), vec!["mindrune".to_string()]);
+        let each = input_each("fight:magic/fire_strike/cows", "mindrune");
+        assert_eq!(each, floor);
+        let enough = |_: &str| floor * 3;
+        assert!(short_inputs("fight:magic/fire_strike/cows", true, &enough).is_empty());
+        assert!(short_inputs("curse:curse/cows", true, &|name| if name.starts_with("staff") { 0 } else { 13 }).contains(&"waterrune".to_string()));
+        assert_eq!(input_each("smelt:iron_bar", "iron_ore"), 1);
+    }
+
     /// A held staff pays its element: no air or water rune needed.
     #[test]
     fn a_held_staff_covers_its_rune() {
-        let held = |name: &str| if name == "staff_of_water" || name == "earthrune" || name == "bodyrune" { 9 } else { 0 };
+        let held = |name: &str| if name == "staff_of_water" || name == "earthrune" || name == "bodyrune" { 99 } else { 0 };
         assert!(short_inputs("curse:curse/cows", true, &held).is_empty());
     }
 

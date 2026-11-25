@@ -653,7 +653,9 @@ impl Orchestrator {
                 object(vec![("ok", Value::Bool(true))])
             }
             Frame::TaskReport(carried) => {
-                let report = carried.report.clone();
+                // A run that worked and ran out of an input ends
+                // `input_exhausted`, not `blocked` (user 2026-11-25).
+                let report = crate::errors_model::classify_stop(&carried.report);
                 crate::logln!(
                     "job {account}: task_report stop={} activity={} ticks={} (push)",
                     report.get("stop").as_str().unwrap_or("?"),
