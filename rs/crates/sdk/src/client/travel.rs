@@ -1160,7 +1160,7 @@ impl Bot {
         // A traverse by someone else seen during the watch: our click found
         // an invisible wall, not the door. One more click once it clears.
         let mut saw_in_use = false;
-        let mut reclicked = false;
+        let mut reclicks = 0u8;
         while self.world.ticks < watched {
             self.pump(1)?;
             let at = (self.world.x, self.world.z, self.world.level);
@@ -1175,9 +1175,10 @@ impl Bot {
                 // Swapped open: step through at once, before it re-closes.
                 super::travel_door_watch::DoorWatch::Swung => return self.step_door_through(door, cross_to, deadline),
                 super::travel_door_watch::DoorWatch::Wait => {
-                    if saw_in_use && !reclicked && !self.door_live_open(door) {
+                    if super::travel_door_watch::door_reclick(saw_in_use, self.door_live_open(door), reclicks) {
                         self.op_loc(open_op, door.x, door.z, door.loc)?;
-                        reclicked = true;
+                        reclicks += 1;
+                        saw_in_use = false;
                         watched = self.world.ticks + DOOR_SWING_WAIT;
                     }
                 }

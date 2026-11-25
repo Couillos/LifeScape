@@ -2362,3 +2362,13 @@ Règle : `resolve_obtain` ajoute la jambe `shop:buy` à tout obtain qui achète 
 Limite connue : la fenêtre est statique (pile + réapprovisionnement), pas le stock vivant ; un achat partiel peut donc faire un dernier trajet à vide avant le repli marché.
 
 Tests : `a_market_only_input_buys_at_the_keeper_when_the_ask_is_above_its_price`, `a_partial_window_sells_its_part_when_it_pays_the_trip` (planner/expand_tests.rs).
+
+## 2026-11-25 : porte de la guilde des mineurs (2112) : un clic perdu par passage d'un autre mineur est rejoué, pas un seul (sdk ; bots à redéployer)
+
+Symptôme : 4 `door loc 2112 at (3046,9756,0) never swung` en une heure (nina_87, tim_thorn x2, pia_brown), le bot sur la tuile de la porte (9756) ou juste derrière (9757), message du jeu inchangé.
+
+Cause : la porte est une porte à téléportation (`open_and_close_door`, `open_and_close_doors.rs2` : `p_teleport` puis `loc_change(inviswall, 3)` sur la tuile). Un clic reçu pendant le mur invisible d'un autre mineur est perdu. `exec_door` (sdk/src/client/travel.rs, boucle de veille) ne rejouait qu'UN clic après avoir vu le mur (`reclicked: bool`) ; avec les passages enchaînés des mineurs, ce clic tombait sur le mur suivant (pia_brown-61142 : clics à t=61108 et 61111, puis 23 ticks immobile sur la tuile, pas de pas final accepté).
+
+Règle : `travel_door_watch::door_reclick` : un clic de plus pour chaque passage vu depuis le dernier clic, porte revue fermée, dans la limite de `DOOR_RECLICKS` (4) ; la veille repart à chaque clic. Une porte qui bat ou sans mur vu garde le clic unique (jamais de bascule refermée).
+
+Test : `each_traverse_seen_earns_a_reclick_within_the_budget` (sdk/src/client/travel_door_watch.rs). Correctif côté bot : redéploiement requis.

@@ -25,6 +25,20 @@
 /// block walking).
 pub(crate) const DOOR_IN_USE_LOCS: [u16; 2] = [83, 2639];
 
+/// Clicks allowed after a door in use (one per traverse seen): the
+/// Mining Guild door sees back-to-back crossings of a dozen miners, and
+/// each click landing on an invisible wall is lost.
+pub(crate) const DOOR_RECLICKS: u8 = 4;
+
+/// True when the watch should click again: a traverse by someone else
+/// was seen since the last click, the door is shut again and the budget
+/// of `DOOR_RECLICKS` is not spent. (2026-11-25, Mining Guild door 2112,
+/// 4 `never swung` an hour: the single re-click met the next miner's
+/// invisible wall and the bot idled out the watch on the door tile.)
+pub(crate) fn door_reclick(saw_in_use: bool, live_open: bool, reclicks: u8) -> bool {
+    saw_in_use && !live_open && reclicks < DOOR_RECLICKS
+}
+
 /// What the swing watch reads after one open click.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DoorWatch {
@@ -83,7 +97,19 @@ impl crate::client::Bot {
 
 #[cfg(test)]
 mod tests {
-    use super::{door_watch, DoorWatch};
+    use super::{door_reclick, door_watch, DoorWatch, DOOR_RECLICKS};
+
+    /// pia_brown-61142: the one re-click was lost on a second miner's
+    /// wall; a further traverse seen means another click, up to the
+    /// budget, never on an open door or without a traverse seen.
+    #[test]
+    fn each_traverse_seen_earns_a_reclick_within_the_budget() {
+        assert!(door_reclick(true, false, 0));
+        assert!(door_reclick(true, false, 1), "second click lost too: click again");
+        assert!(!door_reclick(true, false, DOOR_RECLICKS));
+        assert!(!door_reclick(false, false, 0), "no traverse seen: the single click stands");
+        assert!(!door_reclick(true, true, 0), "swung open: step, never click");
+    }
 
     const DOOR: (i32, i32, i32) = (3107, 3273, 0);
     const CROSS: (i32, i32, i32) = (3106, 3273, 0);
