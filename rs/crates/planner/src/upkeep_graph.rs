@@ -194,6 +194,13 @@ pub trait RescueReader {
     fn wallet(&self) -> i64;
     /// The market facts of an obtain node.
     fn facts(&self, life: &Life, node: &Node) -> RouteFacts;
+    /// True when the level climb can train with a method whose inputs
+    /// the bot holds or makes at once, so the input chain under it is
+    /// worth less than the climb's own work (the brain compares the
+    /// climb's pick on the stock with the ticks to produce the input).
+    fn climb_alternative(&self, _life: &Life, _climb: &Node) -> bool {
+        false
+    }
 }
 
 /// First pass of a stuck spell: buy the first item on the failed path the
@@ -213,6 +220,19 @@ pub fn market_rescue(life: &mut Life, reader: &dyn RescueReader, now: i64, log: 
         // production legs instead (live fiona_park 2026-11-14), or the ban
         // follows when it has none.
         if crate::market_failed(&node) {
+            // Under a level climb that trains by what it holds: the climb
+            // is released, the input never farmed (live nathan_t
+            // 2026-11-25: 976 runite ores mined in the Wilderness).
+            if let Some((climb, chain)) = crate::climb_above(life, &node.id) {
+                if reader.climb_alternative(life, &life.nodes[climb]) {
+                    for change in crate::release_climb(life, climb, &chain) {
+                        log(format!("brain {}: {change}", life.account));
+                    }
+                    log(format!("brain {}: {item} not farmed: its climb trains with what the bot holds (root {}: {})", life.account, cause.node, cause.last_error));
+                    push_history(life, &node.id, "climb_released", now);
+                    return true;
+                }
+            }
             let changes = crate::retarget_produce(life, position);
             if changes.is_empty() {
                 log(format!("brain {}: {item} unfilled on the market and never produced, no rescue", life.account));

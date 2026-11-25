@@ -124,6 +124,10 @@ impl RescueReader for LiveUpkeepFx<'_> {
         let committed = crate::brain_gear::committed_coins(&life.account, crate::brain_gear::obj_id(item), deps);
         RouteFacts { best_ask: ctx.best_ask, price: ctx.price, held, committed }
     }
+
+    fn climb_alternative(&self, life: &Life, climb: &Node) -> bool {
+        crate::brain_static_pick::climb_on_stock(life, climb, self.live, &self.deps).is_some()
+    }
 }
 
 impl UpkeepFx for LiveUpkeepFx<'_> {

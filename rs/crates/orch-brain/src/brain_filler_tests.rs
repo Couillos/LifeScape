@@ -426,3 +426,31 @@ fn a_refused_filler_waits_before_reading_the_guide_again() {
     super::clear_refusal(account);
     assert!(!super::refused_recently(account, 2000), "a launch ends the wait");
 }
+
+/// Live 2026-11-25 (10 219 of 15 086 filler windows): the draw landed on
+/// a line whose every site was seated, the placement refused it and the
+/// window fell back on whatever the static order met first (a ground
+/// pickup at a fraction of the gathering the guide measured). The draw is
+/// among the lines the bot can stand for now: the seated top line is
+/// skipped, the best placeable one stands as the guide's pick.
+#[test]
+fn the_draw_skips_a_line_whose_every_site_is_seated_and_its_pick_stands() {
+    use lifescape_planner::method_way::method_way;
+    let seats: Vec<((i64, i64, i64), String, u32)> = method_way("ground:chaosrune").expect("a pickup").1.sites.iter().map(|site| (*site, "ground:chaosrune".to_string(), 1)).collect();
+    assert!(!seats.is_empty(), "chaos runes have a workable spawn");
+    let lines = vec![line("ground:chaosrune", "farm", 56000.0), line("gather:woodcut/yew_logs", "farm", 12000.0), line("ground:waterrune", "farm", 7000.0)];
+    let pick_with = |seated: bool| {
+        let mut node = filler_node();
+        let mut ctx = cook_ctx();
+        if seated {
+            ctx.seats = seats.clone();
+        }
+        let guide = lines.clone();
+        let mut publish = |ctx: &mut ReadyCtx, _: &Node| ctx.money_guide = guide.clone();
+        super::pick_window(&mut node, &mut ctx, &mut publish, &[], &[]).expect("a window works")
+    };
+    let free = pick_with(false);
+    assert_eq!((free.method.as_str(), free.from_guide), ("ground:chaosrune", true), "{free:?}");
+    let seated = pick_with(true);
+    assert_eq!((seated.method.as_str(), seated.from_guide), ("gather:woodcut/yew_logs", true), "the best placeable line is the draw: {seated:?}");
+}

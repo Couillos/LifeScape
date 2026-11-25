@@ -156,6 +156,10 @@ pub fn method_feasible(method: &str, ctx: &ReadyCtx) -> bool {
     if crate::quests::missing_quest(method, None, ctx).is_some() {
         return false;
     }
+    // Superheat also smelts: the bar's Smithing level (`superheat_gate`).
+    if crate::superheat_gate::gate_gap(method, ctx).is_some() {
+        return false;
+    }
     // A drop farm hunts only a spot the bot's live stats survive.
     if !crate::combat::drop_farm_fit(method, ctx) {
         return false;

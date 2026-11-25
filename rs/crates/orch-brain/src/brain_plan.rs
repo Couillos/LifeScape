@@ -188,12 +188,17 @@ fn leg_costs(snapshot: &crate::rates_service::Snapshot, node: &Node, item_debug:
                 0.0
             }
         };
-        let input_coins: f64 = leg
+        // Each input costs the cheaper of buying it (its price at the bot's
+        // coin rate) and working it itself (`brain_input_make`).
+        let input_ticks: f64 = leg
             .inputs
             .iter()
-            .map(|(input, quantity)| crate::rates_price::price_of_in(deps.market.as_deref(), &display_of(input)).map_or(1.0, |(price, _)| price) * *quantity as f64)
+            .map(|(input, quantity)| {
+                let price = crate::rates_price::price_of_in(deps.market.as_deref(), &display_of(input)).map_or(1.0, |(price, _)| price);
+                crate::brain_input_make::cheaper_input_ticks(price / coins_per_tick.max(0.01), &crate::brain_input_make::make_yields(snapshot, input, live)) * *quantity as f64
+            })
             .sum();
-        out.push(lifescape_planner::cost::LegCost { method: leg.method, yield_per_6000, input_ticks_per_unit: input_coins / coins_per_tick.max(0.01) });
+        out.push(lifescape_planner::cost::LegCost { method: leg.method, yield_per_6000, input_ticks_per_unit: input_ticks });
     }
     out
 }

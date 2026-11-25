@@ -68,6 +68,10 @@ pub(crate) fn operator_and_maker(pass: &mut LaunchPass) -> Flow {
 pub(crate) fn ambition_upkeep(pass: &mut LaunchPass) -> Flow {
     let fx = LiveUpkeepFx::new(pass.orch, pass.job, &pass.live, pass.deps.clone());
     upkeep::ambition_upkeep(&fx, &mut pass.life, &mut pass.dirty, pass.quoting);
+    // A persisted climb method nobody can serve is dropped (stock trains).
+    if crate::brain_static_pick::sweep_stale(&mut pass.life, &pass.live, &pass.deps) {
+        pass.dirty = true;
+    }
     Flow::Continue
 }
 
@@ -225,6 +229,11 @@ pub(crate) fn waits(pass: &mut LaunchPass) -> Flow {
     let job = pass.job;
     // Persistent needs (plan marché M2): a need's bid outlives its fill
     // wait; it closes here once no open node wants its object.
+    // A climb whose picked method burns no more of an input it filed an
+    // obtain for: the need leaves with it, its bid closes just below.
+    if crate::cpu_profile::timed("market.need_gone", || crate::brain_need_gone::withdraw_unneeded_inputs(&mut pass.life, &pass.live, deps)) {
+        pass.dirty = true;
+    }
     crate::cpu_profile::timed("market.orphan_needs", || crate::brain_market::release_orphan_needs(job, &pass.life, deps));
     // Market buys parked on the book settle every pass; the worker never
     // waits for them (no idle bot, 2026-11-13).

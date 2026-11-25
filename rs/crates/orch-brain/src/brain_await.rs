@@ -26,7 +26,15 @@ pub(crate) trait FillMarket {
     fn buy_closed(&self, item: &str) -> bool;
     /// Closes the need's resting buys on `item` (it was met).
     fn close_need(&self, item: &str) -> usize;
+    /// A seller of `item` exists (NPC shop, an ask, a recent trade).
+    fn has_seller(&self, _item: &str) -> bool {
+        true
+    }
 }
+
+/// Seconds-per-tick share of the market leg after which a buy nobody can
+/// answer frees its climb: a tenth of the leg.
+const NO_SELLER_GRACE_DIV: i64 = 10;
 
 struct LiveMarket<'account> {
     account: &'account str,
@@ -40,6 +48,10 @@ impl FillMarket for LiveMarket<'_> {
 
     fn close_need(&self, item: &str) -> usize {
         crate::brain_market::cancel_open_buys(self.account, item, self.deps)
+    }
+
+    fn has_seller(&self, item: &str) -> bool {
+        crate::brain_static_pick::seller_exists(item, self.deps)
     }
 }
 
@@ -101,6 +113,18 @@ pub(crate) fn settle_with(life: &mut Life, position: usize, item: &str, count: i
         lifescape_planner::complete_node(life, position, held);
         push_history(life, &active_id, "partial_done");
         return Settled { waiting: false, log: Some(format!("{active_id} market leg ended after {AWAIT_FILL_TICKS} ticks ({held}/{count} {item}): the climb works what it holds, its bid stays on the book")) };
+    } else if let Some((climb, chain)) = (waited > deadline / NO_SELLER_GRACE_DIV && !market.has_seller(item)).then(|| lifescape_planner::climb_above(life, &active_id)).flatten() {
+        // Nobody sells the input (no ask, no recent trade, no shop) of an
+        // obtain ANYWHERE under a level climb (a bar under the climb, its
+        // ore under the bar): the chain is closed and the climb trains the
+        // same skill with what it holds or makes instead of idling in
+        // fillers (live nathan_t 2026-11-25: 976 runite ores, no seller,
+        // 1 326 iron bars held). The climb's method is dropped (re-read),
+        // the bids stay on the book for the day a seller shows up.
+        lifescape_planner::complete_node(life, position, held);
+        let changes = lifescape_planner::release_climb(life, climb, &chain);
+        push_history(life, &active_id, "no_seller");
+        return Settled { waiting: false, log: Some(format!("{active_id} nobody sells {item}: the climb re-resolves to a method it holds or makes, its bids stay on the book ({})", changes.join("; "))) };
     } else if waited > deadline {
         let text = lifescape_planner::market_unfilled_error(count, item, AWAIT_FILL_TICKS, held, 0);
         let fold = lifescape_planner::record_failure(life, position, &text);
@@ -228,3 +252,7 @@ mod tests {
         assert_eq!(life.nodes[0].status, NodeStatus::Done);
     }
 }
+
+#[cfg(test)]
+#[path = "brain_await_noseller_tests.rs"]
+mod noseller_tests;

@@ -130,6 +130,13 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
                 continue;
             }
         }
+        // Superheat also smelts: the bar's Smithing gate (`superheat_gate`).
+        if let Some((skill, needed)) = crate::superheat_gate::gate_gap(method, ctx) {
+            if level_gap.as_ref().is_none_or(|(_, known)| needed < *known) {
+                level_gap = Some((skill, needed));
+            }
+            continue;
+        }
         if !method_feasible(method, ctx) {
             if let Some(why) = ctx.sick(method) {
                 // Quarantined (`method_health`): its gear is no gap (live

@@ -51,6 +51,15 @@ pub fn withdraw_cap(banked: u32, locked: u32, trading: bool) -> u32 {
     }
 }
 
+/// Coins a travel fare may take even when open bids lock the whole purse
+/// (live 2026-11-25, luke_hill: `Coins x60` refused, boat unreachable).
+pub const FARE_MARGIN: u32 = 100;
+
+/// `withdraw_cap` for coins, never under the fare margin (liam_west).
+pub fn coin_cap(banked: u32, locked: u32, trading: bool) -> u32 {
+    withdraw_cap(banked, locked, trading).max(banked.min(FARE_MARGIN))
+}
+
 /// Lowers the lock of `obj` by `units` (never under 0; the entry goes
 /// at 0). Pure, locked by test.
 pub fn release(locks: &mut Locks, obj: u16, units: u32) {
@@ -83,6 +92,9 @@ impl Bot {
     /// Units of `obj` a withdrawal may take from a bank holding `banked`.
     pub fn withdrawable(&self, obj: u16, banked: u32) -> u32 {
         let trading = self.locks.lock().map(|locks| locks.trading).unwrap_or(false);
+        if obj == COINS {
+            return coin_cap(banked, self.locked(obj), trading);
+        }
         withdraw_cap(banked, self.locked(obj), trading)
     }
 
@@ -127,7 +139,7 @@ impl Bot {
 
 #[cfg(test)]
 mod tests {
-    use super::{deposit_keep, release, withdraw_cap, Bot, Locks, COINS};
+    use super::{coin_cap, deposit_keep, release, withdraw_cap, Bot, Locks, COINS};
     use std::collections::HashMap;
 
     #[test]
@@ -158,7 +170,18 @@ mod tests {
         assert_eq!(bot.locked(317), 0, "inside a trade nothing is locked");
         assert_eq!(bot.withdrawable(COINS, 50), 50);
         bot.set_trading(false);
-        assert_eq!(bot.withdrawable(COINS, 50), 10);
+        assert_eq!(bot.withdrawable(COINS, 50), 50, "a small purse is all fare margin");
+    }
+
+    /// Live 2026-11-25 (luke_hill): all coins locked, boat fare unreachable.
+    #[test]
+    fn a_fare_margin_leaves_the_locked_purse() {
+        assert_eq!(coin_cap(139_875, 139_875, false), 100, "all locked: the margin only");
+        assert_eq!(coin_cap(150_000, 139_875, false), 10_125, "free coins cover the margin");
+        assert_eq!(coin_cap(40, 40, false), 40, "a purse under the margin is free");
+        assert_eq!(coin_cap(500, 0, false), 500, "nothing locked");
+        assert_eq!(coin_cap(500, 500, true), 500, "the trade takes its lots");
+        assert_eq!(coin_cap(50_000, 207_111, false), 100, "bids beyond the bank: the margin still");
     }
 
     /// A held quest object survives every deposit-all; the daemon's lock

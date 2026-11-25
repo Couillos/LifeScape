@@ -2392,3 +2392,98 @@ Règle : une jambe de sort (`fight:magic/…`, `curse:…`) ne part qu'avec `siz
 Magasin d'abord, marché pour le reste (règle utilisateur) : `lifecycle::end_engagement` d'un obtain `shop:buy` resté ouvert pose `last_error = bans_scope::shop_part_error` (achat partiel) ; `resolve_obtain::shop_drained` = `shop_fell_short` (vendu rien ou partie) OU un site de magasin vendant l'objet refroidi pour ce bot (`shop_site::any_keeper_cooled`, après un `contended`) et le marché est possible : le reste va au marché (achat/enchère), jamais un second trajet vers un magasin vide ; l'étape 3 (« marchand quand rien d'autre ») respecte aussi `shop_drained`. Si l'enchère du marché reste sans preneur, `market_spent` renvoie au magasin comme avant. Pas de réservation entre bots.
 
 Tests : `a_spell_leg_needs_a_minimum_run_of_runes` (brain_input_gate), `a_spell_leg_obtain_covers_the_launch_floor` (session_resize_tests), `a_shop_trip_ending_open_leaves_the_part_sold_marker` (lifecycle_moves_tests), extension du test shop-first de `expand_tests` (partiel, contended, sans offre). Code cerveau/planner seulement : pas de changement scripts/SDK, pas de redéploiement des bots, le démon doit être relancé.
+
+- 2026-11-25 — Pêche à Karamja : `bank_withdraw Coins x60` refusé (« 139875 locked by open market orders ») chez luke_hill, dont la banque valait exactement ses offres d'achat ; la barque (`coins:60`) devenait inatteignable (12 NoRoute + 3 échecs par heure). Le mécanisme de frais (`kit::toll`, réserve gardée au déposer, retrait au guichet) existait déjà ; la cause était le verrou. Règle : le verrou d'argent laisse toujours `FARE_MARGIN` (100 pièces : péage et barque, aller-retour) retirables hors procédure d'échange (`locks::coin_cap`). Si la banque est vraiment vide, le blocage typé `coins:N` reste. Rejeté : exempter tout retrait de pièces du verrou, ou une réserve côté démon (le verrou resterait exact au quart près).
+
+## 2026-11-25 - Superheat demande aussi le niveau de Forge de la barre
+
+`superheat:<barre>` lance le sort (Magie 43) ET fond la barre : le robot doit
+avoir le niveau de Forge de `smelt:<barre>` (adamantite 70, etc., lu dans la
+voie de fonte, aucune table de plus). Vu en direct : sean_lane (Forge < 70)
+a échoué 8 fois sur `superheat:adamantite_bar`. Le planificateur écarte
+désormais la voie (`method_feasible`) et bloque sur `missing:level:smithing:N`
+quand rien d'autre ne sert ; les lignes d'entraînement de magie
+(`guide_prereq`) lisent la même porte (`planner/src/superheat_gate.rs`).
+
+## 2026-11-25 - Remplissage : le tirage ne porte que sur les lignes où le robot peut se placer
+
+Vu en direct : 10 219 des 15 086 fenêtres de remplissage tirées dans le guide
+n'ont pas tenu (« filler pick … not kept ») : la ligne tirée (mithril,
+adamantite, argent) n'avait plus aucun site libre (mines pleines, places de
+ramassage prises), le placement la refusait et la fenêtre retombait sur la
+première ligne placeable de l'ordre statique, parfois un ramassage au sol
+(rune d'eau, rune du chaos) loin du gain mesuré. Règle : `window_works` exige
+aussi un site (`combat::pick_site_for_loads`, mêmes charges que le placement) ;
+le tirage se fait donc parmi les lignes placeables et son choix tient
+(`from_guide`). Le classement statique reste celui du gain mesuré du guide
+(`resolve_obtain::profit_of`). Rien n'est plafonné ni planché ; le prix gonflé
+de la rune du chaos venait des offres orphelines (voir ci-dessous).
+
+## 2026-11-25 - Un besoin qui part avec sa méthode ferme son offre (`need_gone`)
+
+Vu en direct (ryan_park, ida_reed, leo_king, hana_91) : une montée de magie
+bloquée sur des runes du chaos dépose un achat « besoin » qui grimpe jusqu'à
+1 713 la pièce ; la montée re-choisit un sort sans rune du chaos, l'achat
+reste ouvert (son nœud d'obtention est encore une dépendance ouverte) et se
+remplit, la rune montant à ~1 000 au marché. Règle : un nœud d'obtention
+d'intrant dont tous les nœuds en attente sont des montées de niveau dont la
+méthode choisie ne brûle plus l'objet (rendement connu, compétence connue) est
+abandonné (`planner::need_withdraw`, cause `need_gone`) ; le balayage des
+besoins orphelins ferme alors l'offre avec la même raison, sauf si un autre
+nœud ouvert veut encore l'objet. Méthode inconnue, taux inconnu, nœud sans
+attendant ou en cours : le besoin reste. Aucun plafond de prix.
+
+## 2026-11-25 - Un intrant coûte le moins cher de l'achat ou de sa propre production
+
+Vu en direct (paul_rhodes, ambition rune_axe, 0 pièce libre : ses pièces sont
+déposées dans l'offre d'achat de la hache) : 889 lingots de fer résolus en
+`ground:iron_bar` (28 passages, 185 338 ticks, ~13 lingots par 6000 ticks)
+plutôt qu'en fonte. Cause : la fonte comptait son minerai comme un achat
+seulement (prix / gain de pièces par tick du robot, très grand pour un robot
+pauvre), alors que le robot mine ce minerai. Règle : dans
+`brain_plan::leg_costs`, chaque intrant d'une méthode coûte le plus petit de
+l'achat et du travail du robot lui-même (ses méthodes de récolte ou de butin
+sans intrant, au niveau et au rendement mesuré, `brain_input_make`). Une ligne
+au sol au rendement mesuré faible perd donc contre la production. Les pièces à
+0 sont correctes (réservées par l'ambition d'abord). Aucun plafond ni plancher.
+
+## 2026-11-25 — Une montée n'attend pas un lingot que personne ne vend
+
+Vu en direct (nathan_t, ambition forge 90, forge 86 -> 88, 1 326 lingots de fer
+en banque) : après un redémarrage, sans guide d'entraînement publié, la tranche
+statique a choisi `smith:rune_dagger` ; achat de 976 lingots de rune sans aucun
+vendeur, puis une heure de remplissage (bûcheron, mine). Deux règles.
+1) `brain_static_pick` : sans guide (ou sans ligne à portée), la tranche
+statique de forge regarde d'abord ce que le robot détient (au moins dix
+pressées de lingots ; la dernière méthode du nœud reprise tant que le stock
+dure), puis un métal que quelqu'un vend (boutique, offre, échange récent) ou
+que le robot fond ; la méthode statique seulement si elle est elle-même à portée
+ou si rien d'autre ne l'est.
+2) `brain_await` : un achat de marché qui alimente une montée et dont l'objet n'a
+aucun vendeur (ni offre, ni échange récent, ni boutique) libère la montée après
+un dixième de la phase marché : l'achat est clos avec ce qui est détenu, la montée
+reprend sa méthode à zéro (le choix est relu), l'ordre d'achat reste sur le
+carnet. Entraîner la compétence de l'ambition passe avant tout remplissage.
+
+### 2026-11-25 (suite) — La chaîne d'intrants sous une montée
+
+Le correctif du matin ne libérait pas nathan_t : la montée n3551 attend les
+lingots de rune (n3566), qui attendent le minerai de rune (n3568) ; seul le
+minerai était sans vendeur, et il n'est pas un intrant direct de la montée.
+Après les 6000 ticks, le « sauvetage par la production » le faisait miner dans
+la Wilderness. Trois règles.
+1) `planner::climb_release` : `climb_above` remonte la chaîne des dépendants
+jusqu'à la montée de niveau ; `release_climb` clôt les obtentions de la chaîne
+(Done, les ordres d'achat restent sur le carnet), fait lâcher sa méthode à la
+montée (nouveau choix) et réveille ce que son abandon avait entraîné.
+`brain_await` l'applique à tout achat sans vendeur placé n'importe où sous une
+montée.
+2) `upkeep_graph::market_rescue` : avant de produire un intrant dont l'achat
+n'a pas été servi, si la montée au-dessus peut s'entraîner sur ce que le robot
+détient (`RescueReader::climb_alternative`, côté cerveau `climb_on_stock` :
+zéro tick d'intrant contre des ticks de production), la montée est libérée et
+l'intrant n'est pas produit.
+3) `brain_static_pick::sweep_stale` (quantités : dix pressées, jamais une unité ; un échange ne compte que dans la dernière phase marché ; un achat parqué sur le carnet n'est pas un ouvrier), à chaque passage : une méthode de forge
+persistée dont les lingots ne sont ni détenus ni vendus, alors que le stock
+entraîne la même compétence, est abandonnée (chaîne close, nouveau choix) ; une
+chaîne avec un ouvrier actif attend la fin de son passage.

@@ -255,6 +255,18 @@ pub(crate) fn window_works(line: &GuideLine, ctx: &ReadyCtx, failed: &[String]) 
     !lifescape_planner::trade_craft::is_trade(&line.method)
         && !lifescape_planner::method_banned(&line.method, failed)
         && lifescape_planner::money_pick::class_of(line, ctx) == Some(0)
+        && has_site(&line.method, ctx)
+}
+
+/// True when the bot can stand somewhere for `method` now (a site no
+/// crowd fills, no cooldown holds, safe, with the fare covered): the
+/// draw is among the lines a window can place. A drawn line the
+/// placement then refused (2026-11-25: 10 219 of 15 086 windows drawn
+/// on a full mine) fell back on whatever the static order met first;
+/// now the draw itself is among the placeable, and its pick stands.
+fn has_site(method: &str, ctx: &ReadyCtx) -> bool {
+    use lifescape_planner::combat::{pick_site_for_loads, site_loads, SitePick, BANK_LOADS};
+    matches!(pick_site_for_loads(method, ctx, site_loads(method, BANK_LOADS)), SitePick::Anywhere | SitePick::At(_) | SitePick::Tolled(_) | SitePick::Boat { .. })
 }
 
 /// Resolves a filler window's coin node on `ctx` (levels, tools, wallet,

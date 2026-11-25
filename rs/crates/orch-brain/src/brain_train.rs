@@ -287,6 +287,7 @@ pub(crate) fn fill_ctx(ctx: &mut ReadyCtx, node: &Node, life: &Life, live: &Valu
     }
     let Some(set) = deps.guides.clone() else {
         crate::logln!("brain {}: {} {skill} {level}->{target}: no training guide published yet, static tranche", life.account, node.id);
+        crate::brain_static_pick::fill(ctx, node, skill, level, live, life, deps);
         return;
     };
     let locks = crate::brain_locks::locked_items_in(deps.market.as_deref(), &life.account);
@@ -338,7 +339,10 @@ pub(crate) fn fill_ctx(ctx: &mut ReadyCtx, node: &Node, life: &Life, live: &Valu
             *ctx.drawn.borrow_mut() = Some(found.choice);
             ctx.training = Some(found.pick);
         }
-        Err(error) => crate::logln!("brain {}: {} {skill} {level}->{target}: {error}, static tranche", life.account, node.id),
+        Err(error) => {
+            crate::logln!("brain {}: {} {skill} {level}->{target}: {error}, static tranche", life.account, node.id);
+            crate::brain_static_pick::fill(ctx, node, skill, level, live, life, deps);
+        }
     }
 }
 

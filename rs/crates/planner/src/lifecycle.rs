@@ -386,7 +386,17 @@ fn retarget_legs(life: &mut Life, index: usize, legs: Vec<crate::model::Alternat
     node.blocks = 0;
     node.spent_ticks = 0;
     node.last_error = format!("{cause} after: {}", node.last_error);
-    let mut revived = vec![node.id.clone()];
+    let first = node.id.clone();
+    changes.extend(revive_cascade_of(life, &first));
+    changes.extend(normalize(life));
+    changes
+}
+
+/// The nodes an abandonment cascaded to (`dependency <id> abandoned`,
+/// transitively from `start`) wait on it again; one line each.
+fn revive_cascade_of(life: &mut Life, start: &str) -> Vec<String> {
+    let mut changes = Vec::new();
+    let mut revived = vec![start.to_string()];
     let mut cursor = 0;
     while cursor < revived.len() {
         let cause = format!("dependency {} abandoned", revived[cursor]);
@@ -401,8 +411,13 @@ fn retarget_legs(life: &mut Life, index: usize, legs: Vec<crate::model::Alternat
         }
         cursor += 1;
     }
-    changes.extend(normalize(life));
     changes
+}
+
+/// `revive_cascade_of` for the node at `index`.
+pub(crate) fn revive_cascade(life: &mut Life, index: usize) -> Vec<String> {
+    let id = life.nodes[index].id.clone();
+    revive_cascade_of(life, &id)
 }
 
 /// A revived node starts from the planner's current legs: obtain legs

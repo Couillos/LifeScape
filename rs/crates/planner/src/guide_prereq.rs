@@ -23,13 +23,8 @@ fn compute_prereqs(method: &str, style: &str, tool: &str) -> Prereqs {
         levels.push((skill, crate::guide_methods::gate_level(method)));
     }
     // Superheat pays Smithing beside Magic: the smelt's own gate.
-    if let Some(bar) = method.strip_prefix("superheat:") {
-        let smelt = format!("smelt:{bar}");
-        if let Some((_, way)) = crate::method_way::method_way(&smelt) {
-            if let Some((skill, level)) = way.skill {
-                levels.push((skill, level.clamp(1, 99) as u8));
-            }
-        }
+    if let Some((skill, level)) = crate::superheat_gate::smelt_gate(method) {
+        levels.push((skill, level.clamp(1, 99) as u8));
     }
     let mut quests: Vec<String> = crate::quests::method_quest(method, None).into_iter().collect();
     if let Some((_, way)) = crate::method_way::method_way(method) {
