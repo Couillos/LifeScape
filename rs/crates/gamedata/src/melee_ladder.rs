@@ -21,9 +21,11 @@
 //! - one cluster at least sits outside every other hunter that would
 //!   attack this combat level, its bank too (`danger`, the target's own
 //!   NPC excluded: we came to fight it). A cluster with no bank within
-//!   `danger::BANK_TREK_LIMIT` is one trip that lasts until the food runs
-//!   out (user 2026-11-20: the Wilderness greater demons, 400 tiles from
-//!   Edgeville), its bank trip priced `FAR_BANK_TRIP_TICKS`;
+//!   route at all (`danger::site_route`) is one trip that lasts until the
+//!   food runs out, its bank trip priced `FAR_BANK_TRIP_TICKS`; a far one
+//!   (the Wilderness greater demons, 400 tiles from Edgeville) pays its
+//!   real walk, twice its route cost (user 2026-11-24: no distance
+//!   limit, the economy weighs the walk);
 //! - a risk camp (`combat_spots::risk_spot`: foes of level 45 and up)
 //!   asks its foes' level less two (lesser demons from 80, greater
 //!   demons from 90): there a death is accepted, the price of the drops.
@@ -369,10 +371,17 @@ fn cluster_surface(rung: &Rung, cluster: (i64, i64, i64)) -> Option<(i64, i64)> 
     crate::combat_spots::by_key(rung.key).and_then(|spot| spot.entrance).map(|entrance| entrance.surface)
 }
 
-/// True when the cluster banks within `danger::BANK_TREK_LIMIT`; false:
-/// a single trip that lasts until the food runs out.
+/// Route cost (tiles) to the bank serving the cluster, however far;
+/// `None`: no bank route at all, a single trip that lasts until the food
+/// runs out.
+pub fn cluster_route_cost(rung: &Rung, cluster: (i64, i64, i64)) -> Option<i64> {
+    let (x, z) = cluster_surface(rung, cluster)?;
+    crate::danger::site_route(x, z, cluster.2).map(|served| served.cost)
+}
+
+/// True when a bank route serves the cluster.
 pub fn cluster_banked(rung: &Rung, cluster: (i64, i64, i64)) -> bool {
-    cluster_surface(rung, cluster).is_some_and(|(x, z)| crate::danger::site_bank(x, z, cluster.2).is_some())
+    cluster_route_cost(rung, cluster).is_some()
 }
 
 /// Combat level a cluster needs: no other hunter (the rung's own NPCs
@@ -397,8 +406,8 @@ pub fn cluster_requirement(rung: &Rung, cluster: (i64, i64, i64)) -> u8 {
     };
     let floor = crate::combat_spots::risk_floor(rung.key).map(|floor| floor.clamp(3, i64::from(crate::danger::NEVER) - 1) as u8).unwrap_or(3);
     let site = required_at(x, z, level).max(floor);
-    match crate::danger::site_bank(surface.0, surface.1, level) {
-        Some(bank) => site.max(required_at(bank.x, bank.z, bank.level)),
+    match crate::danger::site_route(surface.0, surface.1, level) {
+        Some(served) => site.max(required_at(served.bank.x, served.bank.z, served.bank.level)),
         None => site,
     }
 }
@@ -420,9 +429,13 @@ pub fn rate(fighter: &Fighter, holdings: &Holdings) -> Vec<Rated> {
             .into_iter()
             .filter(|(x, z, level, _)| i64::from(cluster_requirement(&rung, (*x, *z, *level))) <= fighter.combat)
             .collect();
-        // One trip without a bank in reach: the long walk back is the
-        // bank trip (`FAR_BANK_TRIP_TICKS`).
-        let trip_ticks = if safe.iter().any(|(x, z, level, _)| cluster_banked(&rung, (*x, *z, *level))) { BANK_TRIP_TICKS } else { FAR_BANK_TRIP_TICKS };
+        // The nearest safe cluster's real walk out and back; no bank
+        // route at all: one trip, the long walk back (`FAR_BANK_TRIP_TICKS`).
+        let nearest = safe.iter().filter_map(|(x, z, level, _)| cluster_route_cost(&rung, (*x, *z, *level))).min();
+        let trip_ticks = match nearest {
+            Some(cost) => BANK_TRIP_TICKS.max(2.0 * cost as f64),
+            None => FAR_BANK_TRIP_TICKS,
+        };
         let fighting_share = if load_ticks.is_finite() { load_ticks / (load_ticks + trip_ticks) } else { 1.0 };
         let value = estimate.xp_per_tick * fighting_share + COIN_XP_WEIGHT * coins / estimate.cycle_ticks;
         let threats: Vec<Option<(&str, i64)>> = safe.iter().map(|(x, z, level, _)| approach_threat(&rung, (*x, *z, *level), fighter.combat, eat_line)).collect();

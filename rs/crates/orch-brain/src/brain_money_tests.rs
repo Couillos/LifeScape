@@ -335,8 +335,12 @@ fn a_crowded_ground_spawn_line_is_shared() {
     assert_eq!(alone.first().map(|line| line.profit_6000), Some(2400.0), "empty spawn: whole rate");
     ctx.seats = sites.iter().map(|site| (*site, "ground:waterrune".to_string(), 10)).collect();
     let crowded = judge(&none, |bot| lines_for(&rows, &ctx, bot, &[], 0.5, &|_| None, &guide_profit));
-    let profit = crowded.first().map(|line| line.profit_6000).expect("still a line");
-    assert!((profit - 2400.0 / 11.0).abs() < 1e-6, "10 bots on every tile: a eleventh, got {profit}");
+    assert!(crowded.is_empty(), "every spawn area seated (one seat each): no line for the next bot");
+    ctx.seats.truncate(0);
+    ctx.seats.push((sites[0], "ground:waterrune".to_string(), 10));
+    let free_area = judge(&none, |bot| lines_for(&rows, &ctx, bot, &[], 0.5, &|_| None, &guide_profit));
+    let area_count = sites.iter().filter(|site| !lifescape_planner::combat::site_full("ground:waterrune", **site, &[(sites[0], 10)])).count();
+    assert_eq!(free_area.is_empty(), area_count == 0, "a free area keeps the line");
 }
 
 /// Lot 3.4: the memoised choice of rows equals the uncached one for any

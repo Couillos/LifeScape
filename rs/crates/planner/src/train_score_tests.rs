@@ -299,3 +299,20 @@ fn a_lucrative_target_makes_the_bot_pay_for_a_faster_climb() {
     assert!((pulled - 5.0).abs() < 1e-9, "30 000 per 6000 ticks = 5 coins a tick: {pulled}");
     assert_eq!(pick(pulled), Supply::Market, "the target makes time worth more than the coins");
 }
+
+/// « il doit acheter en prio pour son ambition » (2026-11-24): an
+/// autarkic bot farms the yew while it must earn the coins; once its
+/// treasury funds the tranche it buys, the faster line.
+#[test]
+fn a_funded_autarkic_bot_buys_instead_of_farming() {
+    use super::score_row_funded;
+    let farm = line("fire:yew_logs", Supply::Autonomous, 30_000.0, 0.0);
+    let buy = line("fire:yew_logs", Supply::Market, 60_000.0, -30_000.0);
+    let per_coin = ticks_per_coin(Some(BEST_PROFIT));
+    let autarkic = bot(0.0, 0.5);
+    let unfunded = (score_row_funded(&farm, &autarkic, per_coin, false).unwrap().score, score_row_funded(&buy, &autarkic, per_coin, false).unwrap().score);
+    assert!(unfunded.0 < unfunded.1, "short of coins it farms");
+    let funded = score_row_funded(&buy, &autarkic, per_coin, true).unwrap();
+    assert!(funded.score < unfunded.0, "funded, the purchase is the faster line");
+    assert_eq!(funded.coin_ticks_per_xp, 0.0);
+}

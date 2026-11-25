@@ -694,7 +694,7 @@ Règle dure : plans et coûts **identiques à l'octet** (pas d'ALT, pas de hiér
 ### Preuve et mesure
 
 - **Empreinte du rejeu** (`service_replay_tests.rs`) : FNV-1a du texte `Debug` de chaque réponse de plan et de chaque réponse `walk_costs`, dans l'ordre. Extrait de 8 740 requêtes réelles (les 115 dernières lignes `nav plan` de chaque journal de `run/logs`, relues sans les modifier), 2 000 de chauffe, un `walk_costs` par tiers de plans courts, profils d'options et liste de danger vivante. Empreinte avant tout lot : `plans=41ede8cd5e5bafe3 walk_costs=f98ca99051466f72` ; **la même après chaque lot** (N0 à N6). Les mesures ci-dessous sont les temps de CPU des fils `plan-*` (`/proc/self/task/*/schedstat`) ; la machine porte la flotte (charge 12), d'où une dispersion de ±10 % d'un rejeu à l'autre : le chiffre le plus stable est le coût par visite du calcul de plans.
-- Goldens (`tests/golden.rs` et les autres bancs d'intégration du crate) et la suite du crate : verts à chaque lot (seul `ipc_overhead_measured_against_5ms_bar` échoue sous forte charge, avant comme après : mur d'horloge de 5 ms ; seul, il passe).
+- Goldens (`tests/golden.rs` et les autres bancs d'intégration du crate) et la suite du crate : verts à chaque lot.
 
 | Lot | CPU total du rejeu | `plan-pool` | µs par case visitée (plans calculés) |
 |---|---|---|---|

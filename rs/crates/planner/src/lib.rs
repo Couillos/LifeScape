@@ -23,6 +23,7 @@ pub mod alchemy;
 pub mod investment;
 pub mod bid_reach;
 pub mod bid_release;
+pub mod ambition_reserve;
 pub mod bid_trade;
 pub mod bid_response;
 pub mod bans_scope;
@@ -108,6 +109,8 @@ pub mod training;
 pub mod training_production;
 pub mod training_spells;
 pub mod tranches;
+pub mod spend_goal;
+pub mod overall_goal;
 pub mod train_score;
 pub mod work_rate;
 

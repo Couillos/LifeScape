@@ -24,12 +24,22 @@
 //! finishes without it): a level milestone resumes from the live levels;
 //! a production milestone is credited with what its goal made
 //! (`bid_trade::credit_made`) and asks the rest only.
+//!
+//! The milestone's resource stays its own (user 2026-11-24,
+//! `lifescape_planner::ambition_reserve`): the stock of its parked buys'
+//! items is noted at the set-aside; once the bot holds more, the answer
+//! closes at the next idle pick (`resume_when_filled`) and the draw
+//! returns to the milestone, no market answer weighed in between.
 
 use lifescape_json::Value;
 use lifescape_planner::Life;
 
 /// Last error of the nodes a set-aside goal abandons.
 pub const WAIT_CAUSE: &str = "ambition goal set aside: it waits on a buy, a market answer meanwhile";
+
+/// Last error of the nodes a closed answer abandons when the milestone's
+/// resource arrived.
+pub const RESUME_CAUSE: &str = "answer closed: the set-aside milestone's resource is in hand";
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|span| span.as_secs() as i64).unwrap_or(0)
@@ -41,6 +51,37 @@ pub(crate) fn answer_while_waiting(life: &mut Life, live: &Value, deps: &crate::
     let now = now_secs();
     let ticks_since = |stamp: i64| crate::brain_stuck::seconds_to_ticks(now - stamp);
     set_aside_with(life, live, &ticks_since, &|life| crate::brain_bids::whole_market_lot(life, live, deps), &mut |life| crate::brain_succession::draw_next_with(life, live, true, deps), deps)
+}
+
+/// The set-aside milestone's resource is in hand (the parked buy filled,
+/// `ambition_reserve::resource_in_hand`) while an answer runs: the answer
+/// is closed at this safe point (no node runs: the pick is idle, a node
+/// ends its own budget first) and the draw returns to the milestone, no
+/// market answer weighed (`brain_succession::draw_next_with`). True when
+/// the life changed (save it).
+pub(crate) fn resume_when_filled(life: &mut Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> bool {
+    if life.active.is_some() || lifescape_planner::goal_closed(&life.history) {
+        return false;
+    }
+    let Some((item, gained)) = in_hand(life, live) else { return false };
+    let answer = life.goal_origin.clone().unwrap_or_default();
+    let abandoned = lifescape_planner::abandon_goal_work(life, RESUME_CAUSE);
+    lifescape_planner::normalize(life);
+    crate::logln!("brain {}: milestone resource in hand ({gained} {item} gained since it was set aside): answer {answer} closed, {} nodes abandoned: {}", life.account, abandoned.len(), abandoned.join(","));
+    crate::brain_succession::close_goal(life, live, false, deps);
+    match crate::brain_succession::draw_next_with(life, live, false, deps) {
+        Some(label) => crate::logln!("brain {}: back to the ambition: next goal {label}", life.account),
+        None => crate::logln!("brain {}: nothing drawable back to the ambition (see the reason above)", life.account),
+    }
+    lifescape_planner::normalize(life);
+    true
+}
+
+/// The reserved item the bot holds above its stock at the set-aside, with
+/// the units gained (`ambition_reserve::resource_in_hand`).
+pub(crate) fn in_hand(life: &Life, live: &Value) -> Option<(String, i64)> {
+    let held_of = |item: &str| crate::brain_ambition::live_count(live, item);
+    lifescape_planner::ambition_reserve::resource_in_hand(life, &held_of)
 }
 
 /// True when the trigger holds (module doc), the lot aside.
@@ -86,6 +127,11 @@ fn set_aside_with(life: &mut Life, live: &Value, ticks_since: &dyn Fn(i64) -> u6
     life.goal_origin = None;
     let abandoned = lifescape_planner::abandon_goal_work(life, WAIT_CAUSE);
     lifescape_planner::normalize(life);
+    // What its parked buys wait for stays the milestone's (`ambition_reserve`).
+    let held_of = |item: &str| crate::brain_ambition::live_count(live, item);
+    if let Some(entry) = lifescape_planner::ambition_reserve::reserve_entry(life, &held_of) {
+        crate::brain::push_history(life, "goal", &entry);
+    }
     crate::logln!(
         "brain {}: milestone {milestone} waits on a buy, set aside for a market answer ({credited} units credited); {} nodes abandoned: {}",
         life.account,

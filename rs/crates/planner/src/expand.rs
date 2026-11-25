@@ -113,6 +113,12 @@ pub struct ReadyCtx {
     /// What this resolve drew from a guide (money here, training in the
     /// brain), read back by the brain to log and record it.
     pub drawn: std::cell::RefCell<Option<crate::guide_pick::Choice>>,
+    /// The goal is an ambition milestone's (origin `mN`): its purchases
+    /// are funded first (user 2026-11-24, « il doit acheter en prio pour
+    /// son ambition »); an obtain whose purchase the wallet covers weighs
+    /// its coins zero against the farm (`resolve_obtain`). False for a
+    /// bid answer, an alchemy goal, a side goal, a money pick.
+    pub ambition_funded: bool,
 }
 
 impl ReadyCtx {
@@ -151,6 +157,7 @@ impl ReadyCtx {
             money_guide: Vec::new(),
             draw_seed: 0,
             drawn: std::cell::RefCell::new(None),
+            ambition_funded: false,
         }
     }
 

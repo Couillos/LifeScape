@@ -166,6 +166,8 @@ impl Fx for LiveFx<'_> {
         let mut keep = crate::brain::cleanup_keep(life);
         keep.extend(crate::brain_tools::kept_tools(life, &inputs.stacks, &crate::brain_tools::level_refs(&levels)));
         keep.extend(crate::brain_gear::ladder_keep(job, life, live));
+        // A tool of a better line of a skill it trains (user 2026-11-24).
+        keep.extend(crate::brain_line_tools::keep_for(life, live, deps));
         // A caster's alchemy stock and runes (2026-11-15).
         keep.extend(crate::brain_alch::alch_keep(life, live, deps));
         // A quoting maker's slice is its trade (Q6): never sold nor
@@ -185,7 +187,8 @@ impl Fx for LiveFx<'_> {
             // at launch (a node drawn since) leaves the trip (live
             // 2026-11-22, owen_wood: 7 680 iron ore offered, its smelt
             // blocked `missing: iron_ore`).
-            let needed = crate::brain_sales::working_keep(life, &[]);
+            let mut needed = crate::brain_sales::working_keep(life, &[]);
+            needed.extend(crate::brain_line_tools::keep_for(life, live, deps));
             match plan.clone().without_kept(&needed) {
                 Some(trimmed) => ShopTrip::Trimmed { lines: trimmed.lines.len(), changed: trimmed != plan, args: trimmed.args() },
                 None => ShopTrip::Dropped,

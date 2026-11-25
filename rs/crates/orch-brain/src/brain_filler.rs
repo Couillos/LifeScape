@@ -367,7 +367,7 @@ pub(crate) fn launch_filler(orch: &Arc<dyn Fleet>, job: &Arc<Job>, life: &mut Li
         }
     };
     if !pick.from_guide {
-        crate::logln!("brain {}: {} no money guide line a window works now ({} kept): static money method {}", job.account, node.id, ctx.money_guide.len(), pick.method);
+        crate::logln!("brain {}: {} the guide's draw did not stand ({} lines kept; none drawable, or steered off a ban): static money method {}", job.account, node.id, ctx.money_guide.len(), pick.method);
     }
     let (method, through) = (pick.method, pick.through);
     let Some((script, mut args)) = lifescape_planner::map_method(&method, &node, Some((0, FILLER_TICKS))) else {

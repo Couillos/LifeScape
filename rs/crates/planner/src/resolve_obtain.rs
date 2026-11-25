@@ -85,7 +85,16 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
     let count = count.max(1);
     let need = (count - ctx.held).max(1);
     let legs = production_legs(item);
-    let candidates: Vec<String> = node.alternatives.iter().map(|alt| alt.method.clone()).collect();
+    let mut candidates: Vec<String> = node.alternatives.iter().map(|alt| alt.method.clone()).collect();
+    // A buy-only node (a market profile's input, `replan::buys_by_market`,
+    // or a life file frozen before) still sees the keeper that sells the
+    // object: live 2026-11-25, chaosrune bought on the market at 300-3200
+    // coins with Aubury selling it at 15 (the node listed `market:buy`
+    // alone, so the keeper was never weighed). Only a node that buys at
+    // all (the market leg is there) gains it: a production quota never.
+    if !ctx.ironman && candidates.iter().any(|method| method == "market:buy") && !candidates.iter().any(|method| method == "shop:buy") && crate::expand::source_flags(item).1 {
+        candidates.push("shop:buy".to_string());
+    }
     // Coins are earned, never bought with coins.
     let market_ok = !ctx.ironman && item != "coins" && tradeable_f2p(item) && candidates.iter().any(|method| method == "market:buy");
     let unit = ctx.best_ask.unwrap_or(ctx.price).max(1);
@@ -202,7 +211,11 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
     // production, the wallet short or not (the bot then earns the coins,
     // `missing:coins`). A measured yield near zero is a huge cost and
     // loses on its own (live 2026-11-23: 12 h of `farm:naturerune`).
-    let buy_ticks = cost_market_buy(ctx.trip_ticks, unit, need, ctx.coins_per_tick.max(0.01));
+    // An ambition's purchase the wallet covers weighs its coins zero
+    // (user 2026-11-24, « il doit acheter en prio pour son ambition »):
+    // the coins are in hand, no ticks to earn; only the trip counts.
+    let funded = ctx.ambition_funded && market_ok && budget >= unit.saturating_mul(need);
+    let buy_ticks = cost_market_buy(ctx.trip_ticks, if funded { 0 } else { unit }, need, ctx.coins_per_tick.max(0.01));
     let cheaper_to_buy = producible.as_ref().is_some_and(|alt| market_ok && alt.est_ticks > buy_ticks);
     let producible = producible.filter(|_| !cheaper_to_buy);
     // A light quest that unlocks a way (essence behind Rune Mysteries) or
@@ -221,10 +234,28 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
     // short of it is never chosen while the market can sell (live
     // 2026-11-18: gem shops stocking 1 uncut sapphire, 31 bots sent).
     let shop_covers = ctx.shop_window_units.is_none_or(|units| units >= need);
+    // A window short of the need still sells its part first (the market
+    // gets the rest on the next resolve) when that part saves more than
+    // the trip costs: units times the gap to the ask, against the coins
+    // the bot earns in the trip's ticks. No price band: the market's own
+    // ask sets the gap.
+    let shop_part_pays = ctx.best_ask.zip(ctx.shop_window_units).is_some_and(|(ask, units)| {
+        let saved = units.max(0) as f64 * (ask - ctx.shop_price.max(1)).max(0) as f64;
+        saved > 0.0 && saved >= ctx.trip_ticks as f64 * ctx.coins_per_tick.max(0.01)
+    });
+    // The keeper sold none on the last trip (a drained window the static
+    // ladder cannot see): the market takes the rest, no second trip.
+    let shop_drained = node.last_error.starts_with("shopbuy ") && node.last_error.contains(" sold none");
+    // The market leg already rested its deadline unfilled (`market_failed`,
+    // live 2026-11-25: 126 stuck goals, airrune/deathrune/thread/raw_beef/
+    // bronze_arrow all sold by a keeper): it had its chance, the keeper
+    // that sells the object is the way now, whatever its window against
+    // the need (the node replans for the rest) and whatever the ask.
+    let market_spent = market_ok && shop_listed && crate::bans_scope::market_failed(node);
     let pick: Option<String> = if granted.is_some() && quest_first {
         // The quest hands it over: no drop farm, no purchase.
         None
-    } else if shop_listed && shop_cover <= ctx.coins && ctx.best_ask.is_none_or(|ask| ask >= ctx.shop_price.max(1)) && shop_covers {
+    } else if shop_listed && shop_cover <= ctx.coins && (market_spent || (!shop_drained && ctx.best_ask.is_none_or(|ask| ask >= ctx.shop_price.max(1)) && (shop_covers || shop_part_pays))) {
         // 0. The keeper is the cheapest seller and the wallet pays it
         // (user 2026-11-15: every stocked object may be bought, the shop
         // price caps the market): buy there, like a player buying his
@@ -255,7 +286,7 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
         // 3b. A dialogue seller, same rule (the seller's site may add the
         // toll: `place_on_site` budgets it).
         Some("dialogue:buy".to_string())
-    } else if market_ok && budget >= unit && !quest_first {
+    } else if market_ok && budget >= unit && !quest_first && !market_spent {
         // 4. Resting bid for what the wallet covers, the brain waits for
         // the fill (no price floor, user 2026-11-18).
         Some("market:buy".to_string())
@@ -288,7 +319,7 @@ pub(crate) fn resolve_obtain(node: &mut Node, item: &str, count: i64, ctx: &Read
         } else if let (Some(cover), false, false) = (dialogue_cover, market_ok, shop_listed) {
             Some(format!("missing:coins:{}", wallet_for(ctx, cover)))
         } else if market_ok || shop_listed {
-            let price = if shop_listed && !market_ok { ctx.shop_price.max(1) } else { unit };
+            let price = if shop_listed && (!market_ok || market_spent) { ctx.shop_price.max(1) } else { unit };
             Some(format!("missing:coins:{}", wallet_for(ctx, price * need)))
         } else if let Some(quest) = quest_gap {
             Some(format!("missing:quest:{quest}"))
@@ -398,7 +429,15 @@ fn profit_of(ctx: &ReadyCtx, method: &str) -> f64 {
     if let Some(offer) = crate::trade_craft::offer_in(ctx, method) {
         return offer.profit_6000;
     }
-    ctx.method_profit.iter().find(|(known, _)| known == method).map(|(_, profit)| *profit).unwrap_or(0.0)
+    // The guide's measured line of the method when no rate was published
+    // for it (a ground pickup is only in the guide): the static ranking
+    // judges it on the same coins per tick, never as an unmeasured tie.
+    ctx.method_profit
+        .iter()
+        .find(|(known, _)| known == method)
+        .map(|(_, profit)| *profit)
+        .or_else(|| ctx.money_guide.iter().find(|line| line.method == method).map(|line| line.profit_6000))
+        .unwrap_or(0.0)
 }
 
 /// A money method the bot can work: a trade lot by its own rule (tools
@@ -506,7 +545,7 @@ pub(crate) fn resolve_money(node: &mut Node, ctx: &ReadyCtx) {
 
 #[cfg(test)]
 mod tests {
-    use super::{coins_per_kill, resolve_money};
+    use super::{coins_per_kill, resolve_money, resolve_obtain};
     use crate::expand::ReadyCtx;
     use crate::model::{Node, NodeKind};
 
@@ -529,6 +568,33 @@ mod tests {
         assert_ne!(broke.method.as_deref(), Some("alch:steel_platebody"), "no nature rune, no cast");
     }
 
+    /// Live 2026-11-25: ground pickups (waterrune 229 coins per 6000
+    /// ticks) ranked as unmeasured ties of the static methods and were
+    /// picked ahead of measured gathering. The static ranking reads the
+    /// guide's measured profit of a method with no published rate.
+    #[test]
+    fn the_static_ranking_reads_the_guides_profit_of_a_ground_line() {
+        use super::profit_of;
+        use crate::guide_pick::GuideLine;
+        let line = |method: &str, profit: f64| GuideLine { method: method.to_string(), family: "farm".to_string(), profit_6000: profit, weight: profit, runs: 200, feasible: true, lot: 0 };
+        let mut ctx = ReadyCtx::blind(0.5);
+        ctx.bank_known = true;
+        ctx.tools = vec!["bronze_axe".to_string()];
+        ctx.method_profit.push(("gather:woodcut/logs".to_string(), 3000.0));
+        ctx.money_guide = vec![line("ground:waterrune", 229.0)];
+        assert_eq!(profit_of(&ctx, "ground:waterrune"), 229.0);
+        let mut money = Node::new("n12", NodeKind::MakeMoney, Vec::new(), 0);
+        money.alternatives.push(crate::model::Alternative { method: "ground:waterrune".to_string(), est_ticks: 6000, est_coins: 0 });
+        money.excluded.push("fight:melee/chickens".to_string());
+        // Not drawable from the guide (no class): the static ranking runs.
+        ctx.quarantined.push("ground:waterrune".to_string());
+        resolve_money(&mut money, &ctx);
+        let order: Vec<&str> = money.alternatives.iter().map(|alt| alt.method.as_str()).collect();
+        let at = |method: &str| order.iter().position(|known| *known == method);
+        assert!(at("gather:woodcut/logs") < at("ground:waterrune"), "a measured 229 ranks behind 3000: {order:?}");
+        assert_ne!(money.method.as_deref(), Some("ground:waterrune"), "{order:?}");
+    }
+
     #[test]
     fn coin_targets_farm_coin_drops_first() {
         assert!((coins_per_kill("fight:melee/men") - 8.2).abs() < 0.1, "men drop ~8.2 coins: {}", coins_per_kill("fight:melee/men"));
@@ -544,6 +610,32 @@ mod tests {
         let mut money = Node::new("n10", NodeKind::MakeMoney, Vec::new(), 0);
         resolve_money(&mut money, &ctx);
         assert_ne!(money.method.as_deref(), Some("fight:melee/men"), "unmeasured ties keep the historic order");
+    }
+
+    /// « il doit acheter en prio pour son ambition » (2026-11-24): the
+    /// grind of the price (8 000 ticks at 0.5 coin per tick) makes the
+    /// bot farm its logs; with an ambition goal and a wallet that covers
+    /// the purchase the coins weigh zero and it buys. Another goal (a bid
+    /// answer, a money pick) and a short wallet keep the old weighing.
+    #[test]
+    fn an_ambition_buys_instead_of_farming_when_its_wallet_covers_the_purchase() {
+        let decide = |funded: bool, coins: i64| {
+            let mut ctx = ReadyCtx::blind(0.0);
+            ctx.bank_known = true;
+            ctx.tools = vec!["rune_axe".to_string()];
+            ctx.levels = vec![("woodcutting".to_string(), 60)];
+            ctx.best_ask = Some(40);
+            ctx.price = 40;
+            ctx.coins = coins;
+            ctx.ambition_funded = funded;
+            let mut node = Node::new("n1", NodeKind::ObtainItems { item: "oak_logs".to_string(), count: 100 }, Vec::new(), 100);
+            node.alternatives = crate::obtain_legs::obtain_alternatives("oak_logs", false);
+            resolve_obtain(&mut node, "oak_logs", 100, &ctx);
+            node.method.clone().unwrap_or_default()
+        };
+        assert!(decide(false, 5_000_000).starts_with("farm:"), "not the ambition's: farm, as before: {}", decide(false, 5_000_000));
+        assert!(decide(true, 1_000).starts_with("farm:"), "short wallet: farm");
+        assert_eq!(decide(true, 5_000_000), "market:buy", "funded ambition buys");
     }
 }
 

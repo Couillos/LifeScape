@@ -113,12 +113,13 @@ fn a_recipe_gain_is_bounded_by_the_stock_really_offered() {
     assert!((share - 3.0 / casts).abs() < 1e-9, "three plates offered: {share}");
 }
 
-/// smith:rune_axe as a chain: the runite is mined where no site has a bank
-/// in reach (`danger::NEVER`, game data): the row keeps its economy (no
-/// block) but carries the site condition, impossible today for every
-/// bot, a maxed one included.
+/// smith:rune_axe as a chain: the runite is mined in the Wilderness,
+/// 390 tiles from the bank. No distance limit any more (user 2026-11-24):
+/// the site is a combat requirement (its skeletons, the route's hunters)
+/// like any other, no longer the impossible `NoSite` condition. A maxed
+/// bot can do it, a fresh one is told the combat level.
 #[test]
-fn rune_axe_chain_carries_the_impossible_site_condition() {
+fn rune_axe_chain_reads_the_wilderness_runite_as_combat() {
     let mut fixture = Fixture::new();
     fixture.yields.insert("gather:mining/runite_ore", answer(&[("runite_ore", "product", 4.0)], &[("product", "runite_ore", 4.0)]));
     fixture.yields.insert("smelt:runite_bar", answer(&[("runite_bar", "product", 100.0), ("runite_ore", "input", -100.0), ("coal", "input", -800.0)], &[("product", "runite_bar", 100.0)]));
@@ -129,15 +130,9 @@ fn rune_axe_chain_carries_the_impossible_site_condition() {
     let chain = row(&rows, "smith:rune_axe", Family::Chain);
     assert!(chain.priced && chain.profit_6000 > 0.0, "its economy stays: {chain:?}");
     let listed = conditions(&chain.prereqs);
-    assert!(listed.contains(&Condition::NoSite), "{listed:?}");
-    assert!(listed.iter().any(|condition| condition.impossible() && condition.text().contains("no site within bank reach")));
-    let found = judged(chain, &maxed);
-    assert_eq!(found.state(), "infeasible", "{found:?}");
-    assert!(why_not(chain, &maxed).contains("no site within bank reach"));
-    // The catalogue view (each row at its gate) says the same: never
-    // "accessible" because no level is asked.
-    let (catalogue, _) = fixture.run(|engine| money_guide(engine, &GuideFilter::default()));
-    assert!(!reachable(row(&catalogue, "smith:rune_axe", Family::Chain), &GuideFilter::default()));
+    assert!(!listed.contains(&Condition::NoSite), "a far site is no impossible condition: {listed:?}");
+    assert!(chain.prereqs.combat > 3 && chain.prereqs.combat < lifescape_gamedata::danger::NEVER, "combat asked: {}", chain.prereqs.combat);
+    assert!(listed.iter().any(|condition| matches!(condition, Condition::Combat { .. })), "{listed:?}");
     // The market row: runite bars nothing prices (never traded, no ask,
     // no shop): listed, unpriced, never a made-up profit.
     let market = row(&rows, "smith:rune_axe", Family::Market);

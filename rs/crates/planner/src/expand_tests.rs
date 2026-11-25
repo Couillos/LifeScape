@@ -534,7 +534,7 @@ fn a_training_pick_locks_or_blocks_on_all_it_lacks() {
     let pick = crate::training::TrainPick { method: "smith:bronze_platebody".to_string(), batch: 0, missing: vec!["bronze_bar".to_string()], buys_inputs: false, cost_per_xp: 1.0, xp_per_tick: 3.9, profit_per_tick: -1.0 };
     ctx.training = Some(pick.clone());
     let mut node = Node::new("n3", NodeKind::ReachLevel { skill: "smithing".to_string(), level: 20 }, Vec::new(), 20);
-    node.alternatives.push(Alternative { method: reach_method("smithing", 18), est_ticks: 0, est_coins: 0 });
+    node.alternatives.push(crate::model::Alternative { method: reach_method("smithing", 18), est_ticks: 0, est_coins: 0 });
     node.status = NodeStatus::Ready;
     resolve_ready(&mut node, &ctx);
     assert_eq!(node.method.as_deref(), Some("smith:bronze_platebody"));
@@ -598,7 +598,7 @@ fn a_combat_level_climb_locks_the_guides_pick() {
     ctx.combat = 40;
     ctx.training = Some(crate::training::TrainPick { method: "fight:melee/cows".to_string(), batch: 0, missing: Vec::new(), buys_inputs: false, cost_per_xp: 0.0, xp_per_tick: 1.0, profit_per_tick: 0.1 });
     let mut node = Node::new("n7", NodeKind::ReachCombat { level: 45 }, Vec::new(), 45);
-    node.alternatives.push(Alternative { method: "fight:melee/chickens".to_string(), est_ticks: 0, est_coins: 0 });
+    node.alternatives.push(crate::model::Alternative { method: "fight:melee/chickens".to_string(), est_ticks: 0, est_coins: 0 });
     node.status = NodeStatus::Ready;
     resolve_ready(&mut node, &ctx);
     assert_eq!(node.method.as_deref(), Some("fight:melee/cows"), "{:?}", node.status);
@@ -644,6 +644,46 @@ fn a_keeper_short_of_the_need_is_not_the_first_seller() {
     assert_eq!(nodes[0].method.as_deref(), Some("shop:buy"), "the window covers the need: the keeper");
 }
 
+/// Live 2026-11-25 (126 stuck goals on 51 bots): `market order for 309
+/// airrune unfilled after 6000 ticks`, thrice, the keeper (Aubury) selling
+/// the rune all along; its window short of the need kept the market leg
+/// and its resting bid. Once the market leg went unfilled, the keeper
+/// that sells the object is the way, window or not.
+#[test]
+fn an_unfilled_market_leg_falls_back_to_the_keeper() {
+    let nodes = expand_goal(&GoalKind::Obtain { item: "uncut_sapphire".to_string(), count: 70 }, &profile());
+    let mut ctx = ReadyCtx::blind(0.72);
+    ctx.coins_per_tick = 2.0;
+    ctx.price = 450;
+    ctx.shop_price = 25;
+    ctx.coins = 100000;
+    ctx.best_ask = None;
+    ctx.shop_window_units = Some(2);
+    // The market's chance: a resting bid, no keeper (window short).
+    let mut fresh = nodes[0].clone();
+    resolve_ready(&mut fresh, &ctx);
+    assert_ne!(fresh.method.as_deref(), Some("shop:buy"), "{:?}", fresh.alternatives);
+    // The same node after its market leg rested unfilled: the keeper.
+    let mut spent = nodes[0].clone();
+    spent.last_error = crate::market_unfilled_error(70, "uncut_sapphire", 6000, 0, 0);
+    resolve_ready(&mut spent, &ctx);
+    assert_eq!(spent.method.as_deref(), Some("shop:buy"), "{:?}", spent.alternatives);
+    // With an ask the wallet covers too: the market had its chance.
+    let mut asked = ctx.clone();
+    asked.best_ask = Some(30);
+    let mut again = nodes[0].clone();
+    again.last_error = crate::market_unfilled_error(70, "uncut_sapphire", 6000, 0, 0);
+    resolve_ready(&mut again, &asked);
+    assert_eq!(again.method.as_deref(), Some("shop:buy"), "{:?}", again.alternatives);
+    // A wallet short of the keeper's price never re-bids: the drop farm.
+    let mut poor = ctx.clone();
+    poor.coins = 500;
+    let mut broke = nodes[0].clone();
+    broke.last_error = crate::market_unfilled_error(70, "uncut_sapphire", 6000, 0, 0);
+    resolve_ready(&mut broke, &poor);
+    assert_eq!(broke.method.as_deref(), Some("farm:uncut_sapphire"), "{:?} {:?}", broke.status, broke.alternatives);
+}
+
 /// Live 2026-11-23, david_clay: 100 uncut diamonds, 1.44M free coins,
 /// ask 632. The drop farm was picked beside the bid, no site was safe at
 /// the bot's combat level, and `prefer_purchase_over_combat` filed
@@ -663,4 +703,73 @@ fn a_covered_purchase_replaces_an_unsafe_farm() {
     resolve_ready(&mut nodes[0], &ctx);
     assert!(!matches!(&nodes[0].status, NodeStatus::Blocked { .. }), "got {:?} {:?}", nodes[0].status, nodes[0].alternatives);
     assert_eq!(nodes[0].method.as_deref(), Some("market:buy"));
+}
+
+/// Live 2026-11-25 (ryan_park, hana_91, arthur_hart): `bid 127/127
+/// chaosrune @ 1045` on the market while Aubury sells it at 15. A market
+/// profile's input node lists `market:buy` alone (`replan::buys_by_market`)
+/// and the keeper was never weighed. The resolve now sees the keeper that
+/// sells the object, and takes it when the ask is above its price.
+#[test]
+fn a_market_only_input_buys_at_the_keeper_when_the_ask_is_above_its_price() {
+    let buy_only = |count: i64| {
+        let mut node = Node::new("n9", NodeKind::ObtainItems { item: "chaosrune".to_string(), count }, Vec::new(), count);
+        node.alternatives.push(crate::model::Alternative { method: "market:buy".to_string(), est_ticks: 0, est_coins: 0 });
+        node
+    };
+    let mut ctx = ReadyCtx::blind(0.41);
+    ctx.coins_per_tick = 2.0;
+    ctx.price = 1045;
+    ctx.shop_price = 15;
+    ctx.coins = 500_000;
+    ctx.best_ask = Some(1045);
+    ctx.shop_window_units = Some(1000);
+    let mut node = buy_only(127);
+    resolve_ready(&mut node, &ctx);
+    assert_eq!(node.method.as_deref(), Some("shop:buy"), "{:?}", node.alternatives);
+    assert!(node.alternatives.iter().any(|alt| alt.method == "market:buy"), "the market stays a leg: {:?}", node.alternatives);
+    // No ask at all: the keeper too (the window covers).
+    let mut bare = ctx.clone();
+    bare.best_ask = None;
+    let mut none = buy_only(127);
+    resolve_ready(&mut none, &bare);
+    assert_eq!(none.method.as_deref(), Some("shop:buy"), "{:?}", none.alternatives);
+    // An ask under the keeper's price stays on the market: supply and
+    // demand, no cap either way.
+    let mut cheap = ctx.clone();
+    cheap.best_ask = Some(9);
+    let mut below = buy_only(127);
+    resolve_ready(&mut below, &cheap);
+    assert_eq!(below.method.as_deref(), Some("market:buy"), "{:?}", below.alternatives);
+    // The keeper sold none on the last trip: the market takes it.
+    let mut drained = buy_only(127);
+    drained.last_error = "shopbuy chaosrune: shop runeshop sold none at (3253, 3401, 0)".to_string();
+    resolve_ready(&mut drained, &ctx);
+    assert_eq!(drained.method.as_deref(), Some("market:buy"), "{:?}", drained.alternatives);
+}
+
+/// A window short of the need sells its part first when the part saves
+/// more than the trip costs (the market takes the rest on the next
+/// resolve); a window whose part saves less than the trip stays on the
+/// market (the two sapphires of the gem shops).
+#[test]
+fn a_partial_window_sells_its_part_when_it_pays_the_trip() {
+    let mut ctx = ReadyCtx::blind(0.41);
+    ctx.coins_per_tick = 2.0;
+    ctx.price = 1045;
+    ctx.shop_price = 15;
+    ctx.coins = 500_000;
+    ctx.best_ask = Some(1045);
+    let decide = |ctx: &ReadyCtx| {
+        let mut node = Node::new("n9", NodeKind::ObtainItems { item: "chaosrune".to_string(), count: 127 }, Vec::new(), 127);
+        node.alternatives.push(crate::model::Alternative { method: "market:buy".to_string(), est_ticks: 0, est_coins: 0 });
+        resolve_ready(&mut node, ctx);
+        node.method.clone().unwrap_or_default()
+    };
+    let mut part = ctx.clone();
+    part.shop_window_units = Some(40);
+    assert_eq!(decide(&part), "shop:buy", "40 of 127 at 1030 coins less each pays the trip");
+    let mut crumb = ctx.clone();
+    crumb.shop_window_units = Some(1);
+    assert_eq!(decide(&crumb), "market:buy", "one unit saves less than the trip costs");
 }

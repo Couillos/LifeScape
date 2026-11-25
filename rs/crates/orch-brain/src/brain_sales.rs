@@ -488,6 +488,8 @@ pub fn maybe_list_surplus(job: &Job, life: &Life, deps: &crate::brain_deps::Brai
     let levels = crate::brain_tools::live_levels(&live);
     let tools = crate::brain_tools::kept_tools(life, &stacks, &crate::brain_tools::level_refs(&levels));
     wished.extend(tools.iter().cloned());
+    // A tool of a better line of a skill it trains stays (user 2026-11-24).
+    wished.extend(crate::brain_line_tools::keep_for(life, &live, deps));
     let whole = working_keep(life, &wished);
     let mut keep = crate::brain_plan::merge_keep(whole.clone(), gear.clone());
     // An open quest keeps its objects (2026-11-14, bh99tw2f: its own

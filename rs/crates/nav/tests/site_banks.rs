@@ -3,7 +3,8 @@
 //! `gamedata/data/site_banks.json` prices every site of
 //! `gamedata::site_banks::catalogue()` against the F2P banks with the
 //! planner's own costs (`lifescape_nav::site_banks::serving_banks`) and
-//! keeps the cheapest route: the offline dumper. On mismatch the test
+//! keeps the cheapest route, with the highest danger met along it: the
+//! offline dumper. On mismatch the test
 //! fails; `LIFESCAPE_WRITE_SITE_BANKS=1` writes the table.
 
 use std::sync::Arc;
@@ -46,8 +47,14 @@ fn site_banks_match_the_map() {
     let sites = lifescape_gamedata::site_banks::catalogue();
     assert!(sites.len() > 1000, "catalogue read: {}", sites.len());
     let tiles: Vec<Tile> = sites.iter().map(|(x, z, level)| Tile { x: *x as i32, z: *z as i32, level: *level as i32 }).collect();
+    // The aggressive NPCs' squares, each with the combat level from which
+    // it is harmless: the route's own danger (user 2026-11-24).
+    let mut risk = lifescape_nav::route_risk::RouteRisk::new();
+    for hunter in lifescape_gamedata::danger::hunters() {
+        risk.paint(hunter.x as i32, hunter.z as i32, hunter.level as i32, hunter.radius as i32, lifescape_gamedata::danger::passive_from(hunter));
+    }
     let started = std::time::Instant::now();
-    let served = serving_banks(&world, &tables, &tiles, &stands, lifescape_gamedata::site_banks::PRICED_RADIUS as i32).expect("edges");
+    let served = serving_banks(&world, &tables, &tiles, &stands, &risk, lifescape_gamedata::site_banks::ROUTE_SEARCH_BOUND as i32).expect("edges");
     eprintln!("site_banks: {} sites priced in {:?}", sites.len(), started.elapsed());
     let bank_rows: Vec<String> = banks
         .iter()
@@ -57,7 +64,7 @@ fn site_banks_match_the_map() {
         .iter()
         .zip(&served)
         .map(|((x, z, level), served)| match served {
-            Some(served) => format!("[{x},{z},{level},{},{}]", served.bank, served.cost),
+            Some(served) => format!("[{x},{z},{level},{},{},{}]", served.bank, served.cost, served.risk),
             None => format!("[{x},{z},{level}]"),
         })
         .collect();
@@ -66,8 +73,8 @@ fn site_banks_match_the_map() {
     let draynor = banks.iter().position(|bank| bank.name == "draynor");
     assert!(swamp.flatten().map(|served| served.bank) == draynor, "the swamp mine banks at Draynor: {swamp:?}");
     let table = format!(
-        "{{\"_doc\":\"Bank serving each site by route cost (rs/crates/nav/tests/site_banks.rs): banks = the F2P banks (first booth, its first client stand); sites = [x,z,level,bank index,route cost], or [x,z,level] when no bank route within {} tiles.\",\n\"banks\":[\n{}\n],\n\"sites\":[\n{}\n]}}\n",
-        lifescape_gamedata::site_banks::PRICED_RADIUS,
+        "{{\"_doc\":\"Bank serving each site by route cost (rs/crates/nav/tests/site_banks.rs): banks = the F2P banks (first booth, its first client stand); sites = [x,z,level,bank index,route cost,highest combat requirement met on that route], or [x,z,level] when no bank route exists (compute bound {} tiles, never a refusal).\",\n\"banks\":[\n{}\n],\n\"sites\":[\n{}\n]}}\n",
+        lifescape_gamedata::site_banks::ROUTE_SEARCH_BOUND,
         bank_rows.join(",\n"),
         site_rows.join(",\n")
     );

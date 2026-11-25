@@ -288,31 +288,39 @@ impl crate::kit::load::LoopOps for FishOps<'_> {
         had: u32,
     ) -> Result<(WorkOutcome, u32), ScriptError> {
         let (spot_x, spot_z) = at;
-        if !ensure_gear(bot, spot, self.bank)? {
-            // Bait short after the bank: an ordered fish blocks on it by
-            // name; a manual run drops the baited tier for a while.
-            let bait = spot.bait.unwrap_or("bait");
-            if self.target.is_some() {
-                return Err(ScriptError::Blocked { missing: vec![bait.to_string()] });
-            }
-            self.bait_ban = bot.world.ticks + 1000;
-            self.short_bait = spot.bait;
-            return Ok((WorkOutcome::NoBait, 0));
-        }
-        // Trek to the spot: three tries, then the refusal ban. The old
-        // loop repicked between tries; retrying the same spot skips the
-        // repick without changing the ban or the waits.
+        // Gear then trek; a market pause during the trek banks the kit, so
+        // the pack is re-checked on arrival and the loop gears up again
+        // (twice at most, then the cast fails visibly).
         let mut arrived = false;
-        for _ in 0..3 {
-            match walk_checked(bot, spot_x, spot_z, 15000) {
-                Ok(true) => {
-                    arrived = true;
-                    break;
+        for _ in 0..2 {
+            if !ensure_gear(bot, spot, self.bank)? {
+                // Bait short after the bank: an ordered fish blocks on it by
+                // name; a manual run drops the baited tier for a while.
+                let bait = spot.bait.unwrap_or("bait");
+                if self.target.is_some() {
+                    return Err(ScriptError::Blocked { missing: vec![bait.to_string()] });
                 }
-                Ok(false) => wait_ticks(bot, 200)?,
-                Err(error) if crate::kit::survival::is_walk_abort(&error) => return Err(error),
-                Err(_) => return Ok((WorkOutcome::Gone, 0)),
+                self.bait_ban = bot.world.ticks + 1000;
+                self.short_bait = spot.bait;
+                return Ok((WorkOutcome::NoBait, 0));
             }
+            arrived = false;
+            // Trek to the spot: three tries, then the refusal ban.
+            for _ in 0..3 {
+                match walk_checked(bot, spot_x, spot_z, 15000) {
+                    Ok(true) => {
+                        arrived = true;
+                        break;
+                    }
+                    Ok(false) => wait_ticks(bot, 200)?,
+                    Err(error) if crate::kit::survival::is_walk_abort(&error) => return Err(error),
+                    Err(_) => return Ok((WorkOutcome::Gone, 0)),
+                }
+            }
+            if !arrived || crate::kit::fish_gear::pack_geared(bot, spot) {
+                break;
+            }
+            bot.log("kit banked during the trek, gearing up again");
         }
         if !arrived {
             return Ok((WorkOutcome::Unreachable, 0));

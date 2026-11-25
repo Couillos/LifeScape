@@ -366,13 +366,12 @@ fn fish_candidates(bot: &Bot, category: &str) -> Vec<(i32, i32, i32)> {
     cands
 }
 
-/// Bank trek gate of a fish spot: its bank's ROUTE within
-/// `danger::BANK_TREK_LIMIT` (the offline table, tour 3 point 2), unless
-/// the brain assigned the site (the pickers already keep only its spots).
-/// A Karamja site banks across the boat: the order is the proof the trip
-/// is worth it, never the limit.
+/// Bank gate of a fish spot: a bank ROUTE serves it (the offline table,
+/// tour 3 point 2), however long (user 2026-11-24: no distance limit, the
+/// economy weighs the walk), unless the brain assigned the site (the
+/// pickers already keep only its spots).
 fn bank_trek_ok(bot: &Bot, spot_x: i32, spot_z: i32, spot_level: i32) -> bool {
-    bot.assigned_site.is_some() || bank_route_cost(spot_x, spot_z, spot_level).is_some_and(|cost| cost <= knowledge::danger::BANK_TREK_LIMIT)
+    bot.assigned_site.is_some() || bank_route_cost(spot_x, spot_z, spot_level).is_some()
 }
 
 /// Route cost from the site at (`x`, `z`, `level`) to the bank serving it
@@ -647,9 +646,9 @@ mod tests {
             (i64::from(spot_x) - pinned.x).abs() + (i64::from(spot_z) - pinned.z).abs() > 12,
             "hopped away from the bank, got ({spot_x},{spot_z})"
         );
-        // Sane trek (route) from its own bank, and F2P like every tree hop.
+        // A bank route serves it, and F2P like every tree hop.
         assert!(
-            super::bank_route_cost(spot_x, spot_z, 0).is_some_and(|cost| cost <= knowledge::danger::BANK_TREK_LIMIT),
+            super::bank_route_cost(spot_x, spot_z, 0).is_some(),
             "trek sane from ({},{}) to ({spot_x},{spot_z})",
             bank.x,
             bank.z

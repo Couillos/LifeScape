@@ -63,10 +63,10 @@ fn levels_and_combat_are_prerequisites() {
     assert_eq!(trained.judge(&prereqs), Feasibility::Feasible);
 }
 
-/// No site within bank reach (`danger::NEVER`): impossible today for
-/// every bot, whatever its combat.
+/// No bank route at all (`danger::NEVER`): impossible today for every
+/// bot, whatever its combat.
 #[test]
-fn no_site_within_bank_reach_is_impossible_for_every_bot() {
+fn no_bank_route_is_impossible_for_every_bot() {
     let prereqs = Prereqs { levels: vec![("mining".to_string(), 85)], combat: lifescape_gamedata::danger::NEVER, ironman: true, ..Prereqs::default() };
     let listed = conditions(&prereqs);
     assert!(listed.contains(&Condition::NoSite), "{listed:?}");
@@ -76,7 +76,7 @@ fn no_site_within_bank_reach_is_impossible_for_every_bot() {
     maxed.combat = 126;
     let found = maxed.judge(&prereqs);
     assert_eq!(found.state(), "infeasible");
-    assert!(reasons(&found).iter().any(|reason| reason.contains("no site within bank reach")), "{found:?}");
+    assert!(reasons(&found).iter().any(|reason| reason.contains("no site with a bank route")), "{found:?}");
 }
 
 /// Quests and quest points: done first.

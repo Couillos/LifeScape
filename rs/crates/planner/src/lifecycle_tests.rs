@@ -298,3 +298,41 @@ fn progress_clears_the_block_count() {
     assert_eq!(life.nodes[0].blocks, 0, "levels gained: the load did its job");
     assert_eq!(life.nodes[0].progress_current, 9);
 }
+
+/// Live 2026-11-25 (thorn_vera): a shop buy reported `coins:10440` while
+/// 70746 coins were held and the resting buys committed most of them. The
+/// need is lifted by the committed coins, so the `have_coins` it files
+/// frees it and the held coins cannot close it at once.
+#[test]
+fn a_coin_block_from_a_report_files_a_have_coins_the_held_coins_do_not_close() {
+    let needs = crate::launch_leaf::report_block_needs(&["coins:10440".to_string()], 70746, 65000);
+    let mut life = life_of(vec![obtain("n1", "deathrune", NodeStatus::Active)], Some("n1"));
+    assert_eq!(record_block(&mut life, 0, &needs), FailureFold::Retry);
+    let earn = life.nodes.iter().find_map(|node| match node.kind {
+        NodeKind::HaveCoins { amount } => Some(amount),
+        _ => None,
+    });
+    assert_eq!(earn, Some(75440));
+    assert!(70746 < 75440, "held coins do not meet the lifted target");
+}
+
+/// The free wallet covers the need: nothing is filed, the block still
+/// counts and the node is abandoned past `MAX_BLOCKS` instead of
+/// relaunching for ever.
+#[test]
+fn a_coin_block_the_free_wallet_covers_counts_without_a_have_coins() {
+    let needs = crate::launch_leaf::report_block_needs(&["coins:10440".to_string()], 70746, 4598);
+    assert!(needs.is_empty());
+    let mut life = life_of(vec![obtain("n1", "deathrune", NodeStatus::Active)], Some("n1"));
+    assert_eq!(record_block(&mut life, 0, &needs), FailureFold::Retry);
+    assert_eq!(life.nodes.len(), 1, "no have_coins filed");
+    assert_eq!(life.nodes[0].blocks, 1);
+    assert_eq!(life.nodes[0].status, NodeStatus::Pending);
+    for _ in 0..crate::MAX_BLOCKS {
+        life.nodes[0].status = NodeStatus::Active;
+        if record_block(&mut life, 0, &needs) == FailureFold::Abandoned {
+            break;
+        }
+    }
+    assert_eq!(life.nodes[0].status, NodeStatus::Abandoned);
+}

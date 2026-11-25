@@ -207,6 +207,19 @@ impl crate::kit::load::LoopOps for MineOps<'_> {
         use crate::kit::deplete::DepletedChoice;
         use crate::kit::load::NoSpot;
         let Some((tier, rocks)) = self.depleted.take() else { return Ok(NoSpot::Idle) };
+        // Rocks beyond the stream range read mined out from a stale view
+        // (live 2026-11-25: 7 bots banked at Edgeville, 55 tiles from the
+        // Barbarian coal, then waited 1500 ticks at the booth on rocks
+        // they could not see respawn): go to the site first.
+        if let Some(&(rock_x, rock_z)) = nearest_far_rock(bot.world.x, bot.world.z, &rocks) {
+            bot.log(&format!("{} rocks read mined out from afar, walking to ({rock_x},{rock_z}) to see them", tier.product));
+            return Ok(match walk_checked(bot, rock_x, rock_z, 6000) {
+                Ok(true) => NoSpot::Repick,
+                Ok(false) => NoSpot::Idle,
+                Err(error) if crate::kit::survival::is_walk_abort(&error) => return Err(error),
+                Err(_) => NoSpot::Idle,
+            });
+        }
         let now = bot.world.ticks;
         let rate = rock_rate(&tier);
         for rock in &rocks {
@@ -289,6 +302,18 @@ impl crate::kit::load::LoopOps for MineOps<'_> {
     ) -> Result<(WorkOutcome, u32), ScriptError> {
         work_spot(bot, at.0, at.1, &self.ore_ids, had, state.until)
     }
+}
+
+/// Tiles past which a rock is outside the client's stream: its mined-out
+/// reading is a stale memory, not a sight.
+const ROCK_VIEW_TILES: i32 = 14;
+
+/// The nearest of `rocks` when every one lies beyond `ROCK_VIEW_TILES`
+/// of the bot (none seen live): the depleted reading is unreliable there.
+pub(crate) fn nearest_far_rock(bot_x: i32, bot_z: i32, rocks: &[(i32, i32)]) -> Option<&(i32, i32)> {
+    let dist = |rock: &(i32, i32)| (rock.0 - bot_x).abs().max((rock.1 - bot_z).abs());
+    let nearest = rocks.iter().min_by_key(|rock| dist(rock))?;
+    (dist(nearest) > ROCK_VIEW_TILES).then_some(nearest)
 }
 
 /// How a respawn watch ended.
@@ -392,7 +417,7 @@ pub fn mine_load(
 
 #[cfg(test)]
 mod tests {
-    use super::rock_stands;
+    use super::{nearest_far_rock, rock_stands};
     use crate::kit::harvest::operable_stand;
 
     /// Live 2026-11-13 (frank_lane Varrock SW iron, fiona_park Rimmington
@@ -411,5 +436,16 @@ mod tests {
         assert!(first_two.contains(&(3175, 3367)) && first_two.contains(&(3176, 3368)), "nearest sides first, got {stands:?}");
         assert!(rock_stands(3176, 3368, 3175, 3368, 1, 1).is_empty(), "east side already operable");
         assert!(rock_stands(3175, 3367, 3175, 3368, 1, 1).is_empty(), "south side already operable");
+    }
+
+    /// Live 2026-11-25: banked at Edgeville (3094,3489), the Barbarian
+    /// coal (3089,3434) read mined out from a stale view and the bot
+    /// waited at the booth: far rocks send the bot to them, near ones wait.
+    #[test]
+    fn far_rocks_read_stale_and_send_the_bot_to_them() {
+        let rocks = [(3089, 3434), (3087, 3432)];
+        assert_eq!(nearest_far_rock(3094, 3489, &rocks), Some(&(3089, 3434)));
+        assert_eq!(nearest_far_rock(3088, 3440, &rocks), None, "in view: a real wait");
+        assert_eq!(nearest_far_rock(3088, 3440, &[]), None);
     }
 }

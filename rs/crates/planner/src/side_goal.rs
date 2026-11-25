@@ -191,8 +191,31 @@ pub enum WorkSteer {
 pub fn steer_for_work(node: &mut Node, ctx: &ReadyCtx, banned: &[String], strict: &[String]) -> Result<WorkSteer, String> {
     let mut avoid: Vec<String> = banned.to_vec();
     avoid.extend(strict.iter().filter(|skill| !banned.contains(skill)).cloned());
-    let refusal = match steer_off_bans(node, ctx, &avoid) {
-        Ok(moved) => return Ok(WorkSteer::OffBans(moved)),
+    let mut off = node.clone();
+    let refusal = match steer_off_bans(&mut off, ctx, &avoid) {
+        Ok(moved) => {
+            // A ban is avoided while the way off it earns about what the
+            // way through it earns (the draw's own band, `guide_pick::
+            // in_band`); a way off that pays far less (2026-11-25: a
+            // ground pickup at 0.04 coins/tick instead of a banned ore at
+            // 2) loses to working through the ban: the same measured
+            // coins per tick as every other money choice.
+            if moved {
+                let mut through = node.clone();
+                if steer_off_bans(&mut through, ctx, strict).is_ok() {
+                    let skill = through.method.as_deref().and_then(method_skill).filter(|skill| skill_banned(skill, banned)).map(str::to_string);
+                    let worth = |method: &Option<String>| method.as_deref().map_or(0.0, |method| profit_of_alternative(node, method));
+                    if let Some(skill) = skill {
+                        if !crate::guide_pick::in_band(worth(&off.method), worth(&through.method)) {
+                            *node = through;
+                            return Ok(WorkSteer::ThroughBan(skill));
+                        }
+                    }
+                }
+            }
+            *node = off;
+            return Ok(WorkSteer::OffBans(moved));
+        }
         Err(reason) => reason,
     };
     match steer_off_bans(node, ctx, strict) {
@@ -205,6 +228,13 @@ pub fn steer_for_work(node: &mut Node, ctx: &ReadyCtx, banned: &[String], strict
         }
         Err(_) => Err(refusal),
     }
+}
+
+/// Profit per 6000 ticks a node's ranked alternative carries (its
+/// `est_ticks` inverts `money_pick::est_ticks`: 6000 = nothing known or
+/// earned), 0 for a method the node does not rank.
+fn profit_of_alternative(node: &Node, method: &str) -> f64 {
+    node.alternatives.iter().find(|alt| alt.method == method).map_or(0.0, |alt| (6000.0 * 1000.0 / alt.est_ticks.max(1) as f64 - 1000.0).max(0.0))
 }
 
 #[cfg(test)]

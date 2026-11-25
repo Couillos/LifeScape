@@ -160,6 +160,8 @@ pub(crate) fn ready_ctx_in(life: &Life, node: &Node, live: &Value, deps: &crate:
         money_guide: Vec::new(),
         draw_seed: 0,
         drawn: std::cell::RefCell::new(None),
+        // An ambition milestone's goal funds its purchases first.
+        ambition_funded: !life.profile.ironman && life.goal_origin.as_deref().is_some_and(lifescape_planner::is_milestone_origin),
     }
 }
 

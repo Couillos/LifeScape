@@ -420,7 +420,17 @@ fn alch_option(spell: &crate::alchemy::AlchSpell, casts_needed: i64, offer: &Alc
 /// tick first; when all lose, the smallest coin loss per XP (a loss per
 /// tick would crown the slowest method); then the fastest XP, the name.
 fn sort_best_first(picks: &mut [TrainPick]) {
-    picks.sort_by(|left, right| rank_key(left).total_cmp(&rank_key(right)).then_with(|| right.xp_per_tick.total_cmp(&left.xp_per_tick)).then_with(|| left.method.cmp(&right.method)));
+    // Keys equal to float noise tie (every product of a metal loses the
+    // same coins per XP: its bars): the documented XP tie-break applies.
+    let by_key = |left: &TrainPick, right: &TrainPick| {
+        let (left_key, right_key) = (rank_key(left), rank_key(right));
+        if (left_key - right_key).abs() <= 1e-9 * left_key.abs().max(right_key.abs()).max(1.0) {
+            std::cmp::Ordering::Equal
+        } else {
+            left_key.total_cmp(&right_key)
+        }
+    };
+    picks.sort_by(|left, right| by_key(left, right).then_with(|| right.xp_per_tick.total_cmp(&left.xp_per_tick)).then_with(|| left.method.cmp(&right.method)));
 }
 
 /// Ascending key: a paying method keys below every loss (its negated

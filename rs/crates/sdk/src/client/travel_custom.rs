@@ -66,6 +66,20 @@ fn fare_paid(bot: &Bot, seen: usize) -> bool {
     bot.world.messages.get(seen..).unwrap_or(&[]).iter().any(|line| line.to_lowercase().contains("you pay"))
 }
 
+/// The sailor to talk to: the nearest on the first talk, the next nearest
+/// on each retry (live 2026-11-25, 8 `never sailed` on the Port Sarim
+/// dock: two talks to the same sailor that never opened a dialogue, the
+/// bot not moving, while the others stood a tile away). Wraps around the
+/// list when fewer sailors than talks are in sight.
+pub(crate) fn pick_sailor(seen: &[(u16, i32, i32)], here: (i32, i32), attempt: usize) -> Option<(u16, i32, i32)> {
+    let mut sorted = seen.to_vec();
+    sorted.sort_by_key(|(slot, x, z)| ((x - here.0).abs() + (z - here.1).abs(), *slot));
+    if sorted.is_empty() {
+        return None;
+    }
+    Some(sorted[attempt % sorted.len()])
+}
+
 fn at(bot: &Bot, tile: Tile) -> bool {
     (bot.world.x, bot.world.z, bot.world.level) == (tile.x, tile.z, tile.level)
 }
@@ -160,8 +174,8 @@ impl Bot {
         }
         let names: Vec<&str> = edge.npcs.iter().map(String::as_str).collect();
         let mut last_error = None;
-        for _ in 0..FARE_TALKS {
-            match self.talk_fare_once(edge, &names, expect, deadline) {
+        for attempt in 0..FARE_TALKS as usize {
+            match self.talk_fare_once(edge, &names, expect, deadline, attempt) {
                 Ok(true) => return Ok(()),
                 Ok(false) => {}
                 Err(err @ (Error::Io(_) | Error::Login(_) | Error::Interrupted(_) | Error::Timeout(_) | Error::NeedsDialogueChoice(_) | Error::RideWrongDestination(_))) => return Err(err),
@@ -178,13 +192,13 @@ impl Bot {
 
     /// One talk: Ok(true) landed on `expect`, Ok(false) the dialogue
     /// closed without a sail (confiscated rum, wandered NPC).
-    fn talk_fare_once(&mut self, edge: &CustomEdgeRef, names: &[&str], expect: Tile, deadline: u64) -> Result<bool> {
+    fn talk_fare_once(&mut self, edge: &CustomEdgeRef, names: &[&str], expect: Tile, deadline: u64, attempt: usize) -> Result<bool> {
         let sight = self.world.ticks + NPC_SIGHT_WAIT;
         let slot = loop {
-            let mut seen = self.npcs_named(names);
-            seen.sort_by_key(|(_, x, z)| (x - self.world.x).abs() + (z - self.world.z).abs());
-            if let Some((slot, _, _)) = seen.first() {
-                break *slot;
+            let seen = self.npcs_named(names);
+            if let Some((slot, x, z)) = pick_sailor(&seen, (self.world.x, self.world.z), attempt) {
+                self.log(&format!("custom {}: talk {} to npc {slot} at ({x},{z}), we stand at {:?}", edge.name, attempt + 1, self.position()));
+                break slot;
             }
             if self.world.ticks >= sight {
                 return Err(Error::RideDidNotMove(format!("custom {}: no {:?} in sight at {:?}", edge.name, edge.npcs, self.position())));
@@ -292,7 +306,19 @@ mod tests {
         assert!(!super::landed_near(&bot, want), "other level");
     }
 
-    use super::{fare_pick, paid_allowed};
+    use super::{fare_pick, paid_allowed, pick_sailor};
+
+    /// The second talk goes to another sailor, never the same one twice.
+    #[test]
+    fn a_retry_talks_to_another_sailor() {
+        let seen = [(138u16, 3027, 3220), (140, 3026, 3218), (139, 3028, 3216)];
+        let first = pick_sailor(&seen, (3028, 3218), 0).expect("one");
+        let second = pick_sailor(&seen, (3028, 3218), 1).expect("two");
+        assert_ne!(first.0, second.0);
+        assert_eq!(first.0, 139, "nearest first (2 tiles, ties by slot)");
+        assert_eq!(pick_sailor(&seen[..1], (3028, 3218), 1).map(|row| row.0), Some(138), "a lone sailor is talked to again");
+        assert_eq!(pick_sailor(&[], (3028, 3218), 0), None);
+    }
 
     /// Fake game server: idle ticks (one per 20 ms) until the client
     /// hangs up.

@@ -94,7 +94,9 @@ fn trees_fall_as_the_server_fells_them() {
 #[test]
 fn bank_trips_follow_the_way_in_and_out() {
     let guild = method_prior(&at("gather:mining/coal", 70, "adamant_pickaxe", Some((3044, 9753, 0)))).expect("guild");
-    assert!(guild.bank_ticks_per_action * 27.0 < 200.0, "{guild:?}");
+    // The route cost of the offline table (145 tiles each way), not the
+    // crow-fly 100: still the ladder, never the 6400-row gap.
+    assert!(guild.bank_ticks_per_action * 27.0 < 400.0, "{guild:?}");
     let essence = method_prior(&at("essence:blankrune", 60, "adamant_pickaxe", None)).expect("essence");
     let trip = essence.bank_ticks_per_action * 27.0;
     assert!(trip > 9.0 && trip < 200.0, "{trip}");

@@ -129,6 +129,41 @@ fn a_money_window_works_through_a_ban_rather_than_idling() {
     assert!(steer_for_work(&mut node, &ctx, &none, &banned(&["attack", "woodcutting"])).is_err(), "nothing outside the failed fillers");
 }
 
+/// Live 2026-11-25 (1.5 M ticks in 6 h on ground pickups): mining and
+/// fishing banned, the first unbanned ranked line was a waterrune pickup
+/// at 229 coins per 6000 ticks while the banned ore paid 12965. A way off
+/// a ban that pays far less than the way through it loses; one in the
+/// band of the best stays off the ban.
+#[test]
+fn a_poor_ground_line_loses_to_working_through_a_ban() {
+    use super::{steer_for_work, WorkSteer};
+    let est = |profit: f64| (6000.0 * 1000.0 / (profit + 1000.0)) as u64;
+    let ranked = |ground: f64| {
+        let mut node = Node::new("fill-n7", NodeKind::HaveCoins { amount: 15 }, Vec::new(), 0);
+        for (method, profit) in [("gather:woodcut/logs", 12965.0), ("ground:waterrune", ground)] {
+            node.alternatives.push(Alternative { method: method.to_string(), est_ticks: est(profit), est_coins: 0 });
+        }
+        node.method = Some("gather:woodcut/logs".to_string());
+        node
+    };
+    let mut ctx = ReadyCtx::blind(0.5);
+    ctx.tools = vec!["bronze_axe".to_string()];
+    let none: Vec<String> = Vec::new();
+    let mut node = ranked(229.0);
+    let steer = steer_for_work(&mut node, &ctx, &banned(&["woodcutting"]), &none);
+    assert_eq!(steer, Ok(WorkSteer::ThroughBan("woodcutting".to_string())), "229 against 12965: the ban is worked through");
+    assert_eq!(node.method.as_deref(), Some("gather:woodcut/logs"));
+    // A ground line that earns about as much stays the way off the ban.
+    let mut node = ranked(12000.0);
+    assert_eq!(steer_for_work(&mut node, &ctx, &banned(&["woodcutting"]), &none), Ok(WorkSteer::OffBans(true)));
+    assert_eq!(node.method.as_deref(), Some("ground:waterrune"));
+    // A failed filler never runs again, however it pays.
+    let mut node = ranked(229.0);
+    let steer = steer_for_work(&mut node, &ctx, &banned(&["woodcutting"]), &banned(&["woodcutting"]));
+    assert_eq!(steer, Ok(WorkSteer::OffBans(true)));
+    assert_eq!(node.method.as_deref(), Some("ground:waterrune"));
+}
+
 /// Live 2026-11-21: uncut gems (no inputs, so a margin equal to the bid)
 /// were farmed by ~20 bots at a few hundredths of a coin per tick. A
 /// demand that does not pay for the bot's time is not drawn; the next

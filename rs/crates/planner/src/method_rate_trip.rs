@@ -1,6 +1,9 @@
 //! Geography of the rates prior (`method_rate`, split for rule 4): the
 //! bank walk of a site, the resources sharing a site, the essence trip.
-//! - bank walk: Chebyshev at one tile a tick to the nearest F2P bank
+//! - bank walk: the ROUTE cost of the offline table
+//!   (`gamedata::site_banks`, however far the bank: no distance limit,
+//!   user 2026-11-24, the rate prices the real walk), else (a site the
+//!   table does not hold) Chebyshev at one tile a tick to the nearest F2P bank
 //!   (through the toll gate across the Al Kharid fence); an
 //!   underground site (z ≥ 6400) climbs through the nearest link of
 //!   `gamedata::underground` (ladder, stairs, trapdoor), never across
@@ -55,9 +58,20 @@ fn surface_bank_walk(site: (i64, i64, i64)) -> Option<i64> {
     free.iter().map(walk).min()
 }
 
-/// One-way walk in tiles from `site` to the nearest F2P bank, through
-/// the nearest surface link when `site` is underground.
+/// One-way walk in tiles from `site` to its bank: the route cost of the
+/// offline table (the same route the site picking and the requirement
+/// read), else the crow-fly estimate (`crow_bank_walk`).
 pub fn bank_walk_tiles(site: (i64, i64, i64)) -> Option<i64> {
+    match lifescape_gamedata::site_banks::serving(site.0, site.1, site.2) {
+        Some(served) => Some(served.cost),
+        None => crow_bank_walk(site),
+    }
+}
+
+/// Estimate for a site the table holds no route for: Chebyshev to the
+/// nearest F2P bank, through the nearest surface link when `site` is
+/// underground.
+fn crow_bank_walk(site: (i64, i64, i64)) -> Option<i64> {
     if !is_underground(site.1) {
         return surface_bank_walk(site);
     }
@@ -236,7 +250,8 @@ mod tests {
     #[test]
     fn underground_banks_through_its_ladder() {
         let guild = bank_round_trip((3044, 9753, 0)).expect("guild");
-        assert!(guild > 40.0 && guild < 200.0, "{guild}");
+        // Route cost of the offline table: 145 tiles each way.
+        assert!(guild > 40.0 && guild < 400.0, "{guild}");
     }
 
     /// User 2026-11-21: an underground camp is a site like another. The

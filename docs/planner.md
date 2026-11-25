@@ -729,9 +729,11 @@ avant, les taux mesurés prennent le relais) ; les malédictions et les
 guides gardent les camps fixes (`tranches::starter_camp`) ; une échelle
 n'est jamais une activité de guide ni une méthode d'argent
 (`tranches::is_ladder`). Danger d'un site de combat :
-`danger::fight_site_requirement` (sans banque à `BANK_TREK_LIMIT`, le
+`danger::fight_site_requirement` (sans aucune route vers une banque, le
 site seul : un voyage qui dure jusqu'à la fin de la nourriture), une
-récolte garde `site_requirement` (`NEVER` sans banque). Ferme
+récolte garde `site_requirement` (`NEVER` sans route ; plus de limite de
+distance, utilisateur 2026-11-24 ; la marche à la banque se lit dans le
+coût de route de la table, `method_rate_trip::bank_walk_tiles`). Ferme
 par drop (`farm:<objet>`, `mapping::spot_for_drop` →
 `gamedata::combat_spots::drop_spots`) : le spot NON GARDÉ le plus faible
 dont un PNJ lâche l'objet (os ⇒ poulets), un spot à péage seulement s'il
@@ -1008,7 +1010,12 @@ respecté), but + `life.goal_origin = "mN"` + historique `goal:
 next:<libellé>`. Tous les jalons ouverts bannis : but d'APPOINT temporaire
 (`side_goal`, D-SIDE : demande à marge > 0 faisable hors bans, sinon
 argent hors compétences bannies ; origine `side:…`, ambition intacte,
-retour à l'ambition au tirage suivant). Sans ambition : AUCUN but
+retour à l'ambition au tirage suivant). Richesse en compétence (2026-11-24,
+`spend_goal`, `brain_spend`) : au même point de tirage (avant le jalon, une
+seule fois entre deux buts d'ambition ; les réponses d'offre et l'alchimie
+ne passent qu'après le jalon, 2026-11-24), un bot dont la trésorerie dépasse
+ce que son ambition réclame tire un but `spend:<compétence>` ; voir
+`docs/decisions.md`. Sans ambition : AUCUN but
 (`NoGoal::NoAmbition`, typé et loggé) ; le plus-bas-skill ne sert que le `generalist` explicite. Clôture
 (`brain_succession::close_goal` → `brain_ambition::after_close`) : quota
 ou équipement fait ⇒ jalon `done` ; but bloqué ⇒ `blocked`,
@@ -1642,9 +1649,37 @@ basse de `goals::OVERALL_SKILLS` (14 compétences ; les PV montent avec le
 combat), jusqu'au prochain multiple de 5 au moins 5 niveaux plus haut —
 une seule courbe d'XP, donc le niveau le moins cher du compte est
 toujours celui de la compétence la plus basse ; égalités tournées par la
-graine. Tenue pour épinglée (`pinned`) : jamais retirée, changée ni
+graine — **règle remplacée le 2026-11-24** (ci-dessous). Tenue pour épinglée (`pinned`) : jamais retirée, changée ni
 réparée ; jamais « achevée » ; jamais tirée par la flotte
 (`ladderless` exclu de `draw_kind` et `kind_weights`).
+
+### Overall : monnaie commune et raccourcis du marché (2026-11-24)
+
+Décision utilisateur : ces bots visent la première place (total des
+niveaux, puis XP) et n'utilisent le marché que pour prendre des
+raccourcis. Un seul étalon (`planner::overall_goal`) : progression du
+classement par tick, en niveaux tant qu'une compétence est sous 99, en XP
+quand tout est à 99 ; les pièces valent ce qu'elles achètent dans cet
+étalon (lignes d'entraînement du marché, temps de l'entraînement acheté
+compris), sans seuil de prix. À chaque frontière de but
+(`brain_overall::draw_goal`, appelé à la place de l'ordre jalon-d'abord) :
+(a) montée directe = le niveau le moins cher par les lignes du guide
+(origine `overall:climb`, cible au multiple de 5 suivant d'au moins 5
+niveaux), (b) but de dépense, (c) lot du marché, (d) lot avec
+entraînement d'abord (« vers » une activité), valeur = niveaux de
+l'entraînement + niveaux achetés avec les pièces des lots qu'il sert ;
+meilleur taux, montée directe à égalité. Un but d'argent (`bid:` +
+`overall:market:`/`overall:toward:` dans l'historique) est repesé tous les
+1 200 ticks au choix de nœud au repos (`review_goal`) et rendu sans
+bannissement s'il ne bat plus la montée directe ; la première revue vient
+1 200 ticks après le tirage. Depuis 2026-11-25 la revue couvre aussi un but
+de dépense (`spend:`, pesé sur la ligne achetée de la compétence à son
+niveau du moment) et rend UNE fois un but que le tirage overall ne produit
+pas (ancien tirage : sans origine, `bid:` sans étiquette) ; un but
+`overall:climb` n'est jamais repesé. Un lot déjà pris est pesé par
+`brain_bids::held_lot` (aucune porte de tirage). Tout à 99 : le taux d'XP
+est comparé mais aucun but d'XP n'existe encore (voir
+`docs/decisions.md`, 2026-11-24).
 
 ## Magie, ranged, demande servie, affluence (2026-11-15)
 

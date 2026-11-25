@@ -34,8 +34,13 @@ fn gate_inputs(method: &str) -> Vec<(String, i64)> {
     let mut inputs = way.inputs;
     // The dump lists thread among the carried tools, yet leatherwork
     // consumes one per five pieces and blocks when none is left.
+    // A run needs a pack load of it, not one spare thread: a leg that
+    // relaunches on the few it holds blocks `missing: thread` minutes
+    // later and files the same buy again (live 2026-11-25, unastorm: 107
+    // blocks while 351 thread were on order). Below a load the input is
+    // short, so the node waits on its obtain instead of launching.
     if way.tools.iter().any(|tool| tool == CONSUMED_TOOL) {
-        inputs.push((CONSUMED_TOOL.to_string(), 1));
+        inputs.push((CONSUMED_TOOL.to_string(), threads_for_load()));
     }
     inputs
 }
@@ -44,6 +49,12 @@ fn gate_inputs(method: &str) -> Vec<(String, i64)> {
 /// listed input must still be held for, to be worth withdrawing.
 pub fn input_each(method: &str, name: &str) -> i64 {
     gate_inputs(method).iter().find(|(input, _)| input == name).map_or(1, |(_, each)| (*each).max(1))
+}
+
+/// Threads one pack load of leather needs: 26 pieces (every free slot but
+/// the needle's and the thread's), one thread per `THREAD_USES`, one spare.
+fn threads_for_load() -> i64 {
+    i64::from(26u32.div_ceil(lifescape_scripts::activities::leatherwork::THREAD_USES) + 1)
 }
 
 /// A carried tool the leather script uses up (`leatherwork::THREAD`).
@@ -134,6 +145,13 @@ mod tests {
         assert!(short_inputs("cook/raw_beef", true, &nothing).contains(&"raw_beef".to_string()));
         assert!(short_inputs("craft:leather_chaps", true, &nothing).contains(&"thread".to_string()));
         assert!(short_inputs("curse:curse/cows", true, &|_| 99).is_empty());
+        // Live 2026-11-25: a few thread left relaunched the leg and
+        // blocked again (unastorm, 107 blocks): below a pack load the
+        // thread is short; a load starts.
+        let load = threads_for_load();
+        assert!(load > 1);
+        assert!(short_inputs("craft:leather_chaps", true, &|name| if name == "thread" { load - 1 } else { 99 }).contains(&"thread".to_string()), "a few thread: wait for the buy");
+        assert!(!short_inputs("craft:leather_chaps", true, &|name| if name == "thread" { load } else { 99 }).contains(&"thread".to_string()));
         assert!(short_inputs("curse:curse/cows", false, &nothing).is_empty());
     }
 

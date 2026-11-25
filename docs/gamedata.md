@@ -74,9 +74,10 @@ en fer, jamais ramassables). Wilderness ouverte à tous, toujours
 (utilisateur 2026-11-16) : plus de `Gate::Wilderness`, plus de `NEVER`
 de zone (`danger::site_requirement`, `melee_ladder`) ; ses chasseurs
 comptent comme les autres (`passive_from` = 2 × niveau + 1, ils attaquent
-toujours mais ce niveau les bat) ; seule la règle commune de distance à
-la banque (`BANK_TREK_LIMIT`) écarte le nord profond pour une récolte ;
-un combat y est un seul voyage (`danger::fight_site_requirement`,
+toujours mais ce niveau les bat) ; plus aucune limite de distance à la
+banque (utilisateur 2026-11-24 : l'ancienne `BANK_TREK_LIMIT` est
+supprimée, c'est l'économie qui juge la marche) ; un combat sans aucune
+route vers une banque est un seul voyage (`danger::fight_site_requirement`,
 `melee_ladder::cluster_requirement`, utilisateur 2026-11-20 : le danger
 reste une exigence de combat, jamais une zone refusée). Karamja :
 boutiques accessibles au planner (`shop_site::pick_shop`, aller-retour
@@ -197,7 +198,20 @@ ses autres cases, puis en sortie pour une porte de guilde), ou aucune.
 Recalculée par `rs/crates/nav/tests/site_banks.rs`
 (`LIFESCAPE_WRITE_SITE_BANKS=1` l'écrit, ~25 s). `site_banks::serving` :
 ligne exacte, sinon le site servi le plus proche de la même zone
-(`AREA_RADIUS` 15). `danger::site_bank` = cette banque si son coût ≤
-`BANK_TREK_LIMIT` (250, coût de route ; 150 Manhattan avant) et si le niveau
-a un guichet F2P (un étage se lit au rez-de-chaussée, `surface_of`).
+(`AREA_RADIUS` 15). `danger::site_route` / `site_bank` = la banque de la route la moins chère,
+aussi longue soit-elle (plus de limite : ni 250 ni 150 Manhattan), si le
+niveau a un guichet F2P (un étage se lit au rez-de-chaussée,
+`surface_of`) ; `NEVER` seulement sans aucune route. Ligne = `[x,z,niveau,
+banque,coût,risque]` : `risque` = plus haute exigence de combat des
+chasseurs rencontrés sur cette route (recherche hors ligne qui contourne
+les carrés de chasseurs comme le marcheur, sans compter les 20 cases
+autour de la banque, `route_risk::START_MARGIN`) ;
+`danger::site_requirement` = max(site, banque) : le risque de route est
+informatif, jamais une exigence (données vives 2026-11-24 : 73 bots ont
+miné 20,7 M de ticks dans la mine des nains sans mort notable ; passer
+quelques ticks dans un carré agressif n'est pas le danger modélisé).
+La borne de recherche (`ROUTE_SEARCH_BOUND` 3000) n'est qu'une borne de
+calcul ; plus de pré-filtre Chebyshev (il écartait toute la mine des
+nains, 6400 lignes sous la carte : 160 sites sans route avant, tous
+servis maintenant).
 Mine du marais (3244,3165) : Draynor (170), jamais Al Kharid.

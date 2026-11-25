@@ -498,6 +498,13 @@ impl Run<'_> {
         // lock no withdrawal freed (a deal in flight) is the plain
         // need. The block reads the measured plan (R7).
         let needs = crate::brain_tools::plain_needs(needs);
+        // A coin need on the free wallet (resolve path rule): lifted by the
+        // committed buys, dropped when the free wallet covers it (a block
+        // that counts, never a `have_coins` closed on the held coins).
+        let held_coins = crate::brain_plan::holdings_count(self.job, "coins", self.deps);
+        let committed = crate::brain_gear::committed_coins(account, None, self.deps);
+        let filed = lifescape_planner::launch_leaf::report_block_needs(&needs, held_coins, committed);
+        let coin_covered = filed.len() < needs.len();
         let report = self.report;
         let level_of = |skill: &str| reach_level(report, skill).unwrap_or(1);
         let live = self.job.inner.try_lock().map(|inner| inner.live_or_null()).unwrap_or_else(|_| crate::jobs::null_live());
@@ -508,8 +515,11 @@ impl Run<'_> {
         // the count stays zero).
         let made = if crate::errors_model::is_stock_out(report, &needs) { crate::errors_model::worked_units(report) } else { 0 };
         lifescape_planner::record_made(life, index, made);
-        let fold = crate::brain_plan_read::with_plan_read(&view, &live, |read| lifescape_planner::record_block_with(life, index, &needs, &level_of, read), self.deps);
+        let fold = crate::brain_plan_read::with_plan_read(&view, &live, |read| lifescape_planner::record_block_with(life, index, &filed, &level_of, read), self.deps);
         lifescape_planner::record_made(life, index, made);
+        if coin_covered && filed.is_empty() {
+            life.nodes[index].last_error = format!("Blocked: missing {} (the free wallet covers it)", needs.join(", "));
+        }
         push_history(life, id, crate::brain_launch::block_outcome(&fold));
         if let FailureFold::CycleBroken(line) = &fold {
             crate::logln!("brain {account}: {line}");

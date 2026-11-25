@@ -9,6 +9,12 @@ use crate::client::Bot;
 use crate::client::movement::STEP_CAP;
 use crate::error::{Error, Result};
 
+/// A travel failure that only lacks fare coins in the pack
+/// (`Error::missing_coins`): any other tile of the fan fails the same way.
+pub(crate) fn fare_shortfall(err: &Error) -> bool {
+    err.missing_coins().is_some()
+}
+
 impl Bot {
     pub fn approach(&mut self, x: i32, z: i32, level: i32, radius: i32, timeout: u64) -> Result<()> {
         let outermost = self.approach_depth == 0;
@@ -33,7 +39,7 @@ impl Bot {
         let exact_budget = timeout.min(dist as u64 * 10 + 60);
         let mut cause = String::new();
         if let Err(err) = self.walk_to(x, z, level, exact_budget) {
-            if crate::error::is_interrupted(&err) || matches!(err, Error::Io(_) | Error::Login(_)) {
+            if crate::error::is_interrupted(&err) || matches!(err, Error::Io(_) | Error::Login(_)) || fare_shortfall(&err) {
                 return Err(err);
             }
             cause = format!(" exact: {err}");
@@ -71,6 +77,11 @@ impl Bot {
                 // Dead socket, not a detour: surface it typed so the
                 // session reconnects instead of pacing 169 dead tiles.
                 Err(err) if matches!(err, Error::Io(_) | Error::Login(_)) => return Err(err),
+                // A fare the pack cannot pay is the walk's own typed
+                // answer: wrapped in `Unreachable` the caller lost its
+                // `missing_coins` and never fetched the fare (live
+                // 2026-11-25, 28 `NeedsRequirement coins:60`).
+                Err(err) if fare_shortfall(&err) => return Err(err),
                 Err(err) if cause.is_empty() => {
                     cause = format!(" via ({cx},{cz}): {err}");
                 }

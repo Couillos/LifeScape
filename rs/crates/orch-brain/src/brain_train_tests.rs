@@ -268,7 +268,7 @@ fn combat_climbs_take_their_own_style_from_the_guide() {
 #[test]
 fn feasible_lines_draw_first_and_a_blocked_pick_comes_back() {
     let mut harpoon = line("fishing", "gather:fishing/raw_swordfish", Supply::Autonomous, 90_000.0, 0.0);
-    harpoon.prereqs.tools = vec!["harpoon".to_string()];
+    harpoon.prereqs.tools = vec!["unsold_harpoon".to_string()];
     let close = set_with(vec![harpoon.clone(), line("fishing", "gather:fishing/raw_trout", Supply::Autonomous, 85_000.0, 0.0)]);
     let set = set_with(vec![harpoon, line("fishing", "gather:fishing/raw_trout", Supply::Autonomous, 50_000.0, 0.0)]);
     let life = life_with(0.5, 0.5);
@@ -277,9 +277,9 @@ fn feasible_lines_draw_first_and_a_blocked_pick_comes_back() {
         let found = pick_seeded(&close, "fishing", 58, 60, &life, &[], &none, &[], seed, None).expect("a line");
         assert_eq!((found.pick.method.as_str(), found.choice.class), ("gather:fishing/raw_trout", 0), "feasible now first within the band");
         let far = pick_seeded(&set, "fishing", 58, 60, &life, &[], &none, &[], seed, None).expect("a line");
-        assert_eq!((far.pick.method.as_str(), far.choice.class), ("gather:fishing/raw_swordfish", 2), "far ahead: the harpoon first");
+        assert_eq!((far.pick.method.as_str(), far.choice.class), ("gather:fishing/raw_swordfish", 2), "far ahead: the unsold harpoon first");
     }
-    let harpoon_held = |item: &str| i64::from(item == "harpoon");
+    let harpoon_held = |item: &str| i64::from(item == "unsold_harpoon");
     let back = pick_seeded(&set, "fishing", 58, 60, &life, &[], &harpoon_held, &[], 3, Some("gather:fishing/raw_swordfish")).expect("a line");
     assert!(back.choice.sticky && back.pick.method == "gather:fishing/raw_swordfish", "the previous pick, feasible, comes back");
     // A previous pick out of the band of the best line now (2026-11-20:
@@ -289,7 +289,7 @@ fn feasible_lines_draw_first_and_a_blocked_pick_comes_back() {
     assert!(!stale.choice.sticky && stale.pick.method == "gather:fishing/raw_swordfish", "a previous pick out of the band is no longer taken again: {:?}", stale.choice);
     let only_tool = set_with(vec![{
         let mut row = line("fishing", "gather:fishing/raw_swordfish", Supply::Autonomous, 90_000.0, 0.0);
-        row.prereqs.tools = vec!["harpoon".to_string()];
+        row.prereqs.tools = vec!["unsold_harpoon".to_string()];
         row
     }]);
     let found = pick(&only_tool, "fishing", 58, 60, &life, &[], &none).expect("after a tool");
@@ -428,4 +428,116 @@ fn iron_arrows_cover_the_bronze_arrows_of_a_ranged_pick() {
     assert!(alone.pick.missing.iter().any(|item| item == "bronze_arrow"), "the exact read is the bug: {:?}", alone.pick.missing);
     let staff = |name: &str| if name == "staff_of_air" { 1 } else { 0 };
     assert_eq!(super::family_units("airrune", &staff), 0, "a staff is not counted as units");
+}
+
+/// « il doit acheter en prio pour son ambition » (2026-11-24): an
+/// autarkic bot cuts its own yew while it lacks the coins; with the
+/// treasury covering the tranche it buys, the faster line.
+#[test]
+fn the_ambition_buys_when_its_treasury_covers_the_tranche() {
+    let set = set_with(vec![line("firemaking", "fire:yew_logs", Supply::Autonomous, 30_000.0, 0.0), line("firemaking", "fire:yew_logs", Supply::Market, 60_000.0, -30_000.0)]);
+    let life = life_with(0.0, 0.5);
+    let pick_with = |coins: Option<f64>, life: &Life| {
+        let level_of = |_: &str| 60u8;
+        let held = |_: &str| 0.0;
+        let asks = |_: &str| None;
+        let bot = BotState { level_of: &level_of, combat: 126, quests_done: &[], held: &held, coins, ironman: false, asks: &asks };
+        let never = |_: &str| false;
+        pick_from_guide(&set, &Climb { skill: "firemaking", level: 60, target: 65, previous: None, food: None, coin_rate: MONEY_LINE_RATE }, life, &bot, &[], 1, &never, &lifescape_planner::work_rate::prior_rate).expect("a line")
+    };
+    assert_eq!(pick_with(Some(1_000.0), &life).supply, Supply::Autonomous, "short of coins it farms");
+    assert_eq!(pick_with(Some(5_000_000.0), &life).supply, Supply::Market, "funded, it buys");
+    // A spend goal only ever buys: the market lines of the skill.
+    let mut spending = life_with(0.0, 0.5);
+    spending.goal_origin = Some("spend:firemaking".to_string());
+    assert_eq!(pick_with(None, &spending).supply, Supply::Market);
+}
+
+/// Smithing and magic climbs are `priced_at_resolve` in the planner, but
+/// every live climb of them takes its method from this guide pick
+/// (`fill_ctx` -> `ctx.training`; `training::best_pick` only serves bid
+/// answers): the funded rule and the spend goal's market-only rule reach
+/// them the same way.
+#[test]
+fn smithing_and_magic_climbs_follow_the_funded_and_spend_rules() {
+    let cases = [
+        ("smithing", 56u8, "smelt:iron_bar", "smith:steel_platebody"),
+        ("magic", 58, "fight:magic/fire_strike/cows", "teleport:varrock_teleport"),
+    ];
+    for (skill, level, farm_method, buy_method) in cases {
+        let set = set_with(vec![line(skill, farm_method, Supply::Autonomous, 30_000.0, 0.0), line(skill, buy_method, Supply::Market, 60_000.0, -30_000.0)]);
+        let pick_with = |coins: Option<f64>, origin: Option<&str>| {
+            let mut life = life_with(0.0, 0.5);
+            life.goal_origin = origin.map(str::to_string);
+            let level_of = |_: &str| level;
+            let held = |_: &str| 0.0;
+            let asks = |_: &str| None;
+            let bot = BotState { level_of: &level_of, combat: 126, quests_done: &[], held: &held, coins, ironman: false, asks: &asks };
+            let never = |_: &str| false;
+            pick_from_guide(&set, &Climb { skill, level, target: level + 5, previous: None, food: None, coin_rate: MONEY_LINE_RATE }, &life, &bot, &[], 1, &never, &lifescape_planner::work_rate::prior_rate).expect("a line")
+        };
+        assert_eq!(pick_with(Some(1_000.0), Some("m3")).supply, Supply::Autonomous, "{skill}: short of coins an autarkic bot works it itself");
+        assert_eq!(pick_with(Some(9_000_000.0), Some("m3")).pick.method, buy_method, "{skill}: funded ambition buys");
+        assert_eq!(pick_with(None, Some("spend:smithing")).pick.method, buy_method, "{skill}: a spend goal only buys");
+    }
+}
+
+/// The ambition funds its purchases (coins weigh zero: the faster, dearer
+/// line wins); a spend goal keeps the normal score (the cheap line wins).
+#[test]
+fn the_funded_rule_is_the_ambitions_only() {
+    let set = set_with(vec![
+        line("firemaking", "fire:yew_logs", Supply::Market, 60_000.0, -30_000.0),
+        line("firemaking", "fire:maple_logs", Supply::Market, 90_000.0, -2_250_000.0),
+    ]);
+    let pick_with = |origin: &str| {
+        let mut life = life_with(0.5, 0.5);
+        life.goal_origin = Some(origin.to_string());
+        let level_of = |_: &str| 60u8;
+        let held = |_: &str| 0.0;
+        let asks = |_: &str| None;
+        let bot = BotState { level_of: &level_of, combat: 126, quests_done: &[], held: &held, coins: Some(900_000_000.0), ironman: false, asks: &asks };
+        let never = |_: &str| false;
+        pick_from_guide(&set, &Climb { skill: "firemaking", level: 60, target: 65, previous: None, food: None, coin_rate: MONEY_LINE_RATE }, &life, &bot, &[], 1, &never, &lifescape_planner::work_rate::prior_rate).expect("a line").pick.method
+    };
+    assert_eq!(pick_with("m3"), "fire:maple_logs", "the funded ambition takes the faster line");
+    assert_eq!(pick_with("spend:firemaking"), "fire:yew_logs", "a spend goal weighs its coins");
+}
+
+/// A runecraft line crafting `rune` with the `talisman` tool.
+fn rune_line(rune: &str, talisman: &str, xp_6000: f64) -> TrainingRow {
+    let mut row = line("runecraft", &format!("runecraft:{rune}"), Supply::Market, xp_6000, 0.0);
+    row.prereqs.tools = vec![talisman.to_string()];
+    row
+}
+
+/// The pick of a runecraft climb of a bot holding `held` with `asks` on the book.
+fn rune_pick(set: &GuideSet, level: u8, held: &[&str], asks: &[(&str, f64)]) -> GuidePick {
+    let life = life_with(0.5, 0.5);
+    let level_of = |_: &str| level;
+    let held_units = |item: &str| f64::from(u8::from(held.contains(&item)));
+    let asked = |item: &str| asks.iter().find(|(name, _)| *name == item).map(|(_, units)| *units);
+    let bot = BotState { level_of: &level_of, combat: 126, quests_done: &[], held: &held_units, coins: Some(1_000.0), ironman: false, asks: &asked };
+    let never = |_: &str| false;
+    pick_from_guide(set, &Climb { skill: "runecraft", level, target: level + 5, previous: None, food: None, coin_rate: MONEY_LINE_RATE }, &life, &bot, &[], 1, &never, &lifescape_planner::work_rate::prior_rate).expect("a line")
+}
+
+/// User 2026-11-24 (runecraft 35 -> 45 on air runes while body talismans
+/// sat on the book at 1-2 coins): a tool buyable now is a step of the
+/// line, which competes in class 0; a tool nobody sells keeps class 2.
+#[test]
+fn a_tool_on_the_book_does_not_relegate_its_line() {
+    for (level, air, body) in [(60, 2771.0, 3803.0), (60, 2994.0, 7267.0)] {
+        let set = set_with(vec![rune_line("airrune", "air_talisman", air), rune_line("bodyrune", "body_talisman", body)]);
+        let sold = rune_pick(&set, level, &["air_talisman"], &[("body_talisman", 496.0)]);
+        assert_eq!((sold.pick.method.as_str(), sold.choice.class), ("runecraft:bodyrune", 0), "level {level}: body, bought on the book, class 0");
+        let unsold = rune_pick(&set, level, &["air_talisman"], &[]);
+        assert_eq!(unsold.choice.class, 2, "level {level}: no seller, the body line keeps its later class");
+        assert_eq!(unsold.pick.method, "runecraft:bodyrune");
+        // The air line itself, tool held, is class 0 beside it.
+        let close = set_with(vec![rune_line("airrune", "air_talisman", air), rune_line("bodyrune", "body_talisman", air * 1.05)]);
+        let found = rune_pick(&close, level, &["air_talisman"], &[("body_talisman", 496.0)]);
+        assert_eq!(found.choice.class, 0);
+        assert_eq!(found.choice.drawn.candidates, 2, "level {level}: both lines compete in class 0");
+    }
 }

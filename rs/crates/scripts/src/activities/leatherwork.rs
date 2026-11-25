@@ -186,7 +186,7 @@ fn fill_sew(bot: &mut Bot, bank: &lifescape_gamedata::banks::Bank, leather: u16,
 }
 
 /// Pieces one thread sews (`leather.rs2`: `%thread_used > 4`).
-const THREAD_USES: u32 = 5;
+pub const THREAD_USES: u32 = 5;
 
 /// Threads `pieces` need (one spare: the use count carries over).
 fn threads_for(pieces: u32) -> u32 {

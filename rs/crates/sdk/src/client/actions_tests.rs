@@ -101,6 +101,22 @@ fn a_fare_shortfall_reads_as_missing_coins() {
     assert_eq!(error.missing_coins(), Some(60));
 }
 
+/// Live 2026-11-25 (28 NoRoute, 7 bots): `approach` wrapped the fare
+/// shortfall in `Unreachable` ("no progress toward ..."), so no caller
+/// saw `missing_coins`. The fare shortfall passes through typed; a plain
+/// NoRoute and an Unreachable stay on the fan path.
+#[test]
+fn an_approach_lets_a_fare_shortfall_through() {
+    use crate::client::approach::fare_shortfall;
+    let mut error = travel_failure(TravelErrorKind::NoRoute);
+    assert!(!fare_shortfall(&error), "no missing tag: a plain NoRoute");
+    if let Error::TravelFailure(failure) = &mut error {
+        failure.missing = vec!["coins:60".to_string()];
+    }
+    assert!(fare_shortfall(&error));
+    assert!(!fare_shortfall(&Error::Unreachable("no progress".to_string())));
+}
+
 /// Spell-cast payloads lock the server decoder order (LostCity
 /// OpObjT/OpHeldT/OpLocTDecoder: g2 fields, big-endian): a swapped
 /// field ships a silent bad packet, so the bytes pin by hand.

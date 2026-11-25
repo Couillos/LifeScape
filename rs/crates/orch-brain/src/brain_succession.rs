@@ -198,23 +198,58 @@ pub(crate) fn draw_next_with(life: &mut Life, live: &Value, whole: bool, deps: &
         crate::brain_ambition::before_draw(life, live, deps);
     }
     let level_of = |skill: &str| live_level(live, skill);
-    // Producers respond to bids (point 7): a public bid this bot can make
-    // at a profit worth twice its time preempts the milestone, the
-    // ambition untouched (`brain_bids`, `planner::bid_response`); only in
-    // the bot's own trade (`planner::bid_trade`, 2026-11-20).
+    // Ambition before market (user 2026-11-24, « oui »; standing rule
+    // 2026-11-22): the milestone is drawn FIRST. A public bid the bot can
+    // make (`brain_bids`, `planner::bid_response`, only in its own trade
+    // `planner::bid_trade`) or an alchemy lot (`brain_alch`) is answered
+    // only when the ambition cannot be worked now: the milestone set aside
+    // waiting on a buy (`whole`), every open milestone banned or cooled,
+    // or no drawable milestone (generalist, overall, no ambition).
     // The alchemist (operator, 2026-11-18) answers no bid: its alchemy
     // first, else the planner's money that funds its buys.
     let alcher = lifescape_planner::is_alcher(life);
-    let answered = (!quoting && !alcher).then(|| crate::brain_bids::bid_goal_in(life, live, whole, deps)).flatten()
-        // Alchemy (2026-11-14): a stock that alchs for more than it sells,
-        // runes in hand, worth the bot's time like a bid.
-        .or_else(|| crate::brain_alch::alch_goal_for(life, live, deps))
-        .map(|(goal, origin)| (goal, Some(origin)));
+    // The set-aside milestone's resource is in hand (`ambition_reserve`):
+    // no market answer, the milestone is drawn (ambition before market).
+    let owed = crate::brain_wait_answer::in_hand(life, live).is_some();
     // A milestone none of whose ways launches now (quarantine, this bot's
     // cooldowns) is skipped for the next one (tour 3 point 5).
     let quarantined = crate::method_health::quarantined();
     let sick = |method: &str| quarantined.iter().any(|known| known == method);
-    let drawn = match answered.map(Ok).unwrap_or_else(|| lifescape_planner::draw_goal_origin_with(life, &level_of, &ticks_since, &sick)) {
+    // Market answers, lazy: a bid answer posts its claim on the board.
+    let market_answer = |life: &Life| {
+        (!quoting && !alcher && !owed)
+            .then(|| crate::brain_bids::bid_goal_in(life, live, whole, deps))
+            .flatten()
+            // Alchemy (2026-11-14): a stock that alchs for more than it sells,
+            // runes in hand, worth the bot's time like a bid.
+            .or_else(|| (!owed).then(|| crate::brain_alch::alch_goal_for(life, live, deps)).flatten())
+    };
+    // Wealth into skill (`brain_spend`, user 2026-11-24): the ambition
+    // is funded first, the surplus buys a climb in a consumer skill;
+    // a goal boundary, never mid-milestone, one at a time
+    // (`spend_goal::may_draw`: the goal after a spend goal is the
+    // ambition's). It keeps its slot ahead of the milestone draw.
+    let spend_answer = |life: &Life| (!quoting && !alcher && !owed).then(|| crate::brain_spend::spend_goal_for(life, live, deps)).flatten();
+    let planned = || lifescape_planner::draw_goal_origin_with(life, &level_of, &ticks_since, &sick);
+    // The overall bot (user 2026-11-24) weighs the direct climb, the spend
+    // goal and the market in one currency, highscore progress per tick
+    // (`brain_overall`): the milestone order below is for the others.
+    let overall = !whole && !alcher && !quoting && crate::brain_overall::is_overall(life);
+    let answered = if overall {
+        crate::brain_overall::draw_goal(life, live, deps)
+    } else {
+        crate::brain_draw_order::answered_first(
+            whole || alcher || quoting,
+            &|| spend_answer(life),
+            &|| match planned() {
+                Ok((goal, Some(origin))) => Some((goal, origin)),
+                _ => None,
+            },
+            &|| market_answer(life),
+        )
+    }
+    .map(|(goal, origin)| (goal, Some(origin)));
+    let drawn = match answered.map(Ok).unwrap_or_else(planned) {
         // No idle bot (D-SIDE): every open milestone banned draws a
         // temporary side goal, the ambition and its milestones untouched;
         // the next draw returns to the ambition once a milestone is free.
@@ -257,7 +292,9 @@ pub(crate) fn draw_next_with(life: &mut Life, live: &Value, whole: bool, deps: &
         Some(side)
             if side.starts_with(SIDE_PREFIX)
                 || side.starts_with(lifescape_planner::bid_response::BID_PREFIX)
-                || side.starts_with(crate::brain_alch::ALCH_PREFIX) =>
+                || side.starts_with(crate::brain_alch::ALCH_PREFIX)
+                || side.starts_with(lifescape_planner::spend_goal::SPEND_PREFIX)
+                || side == lifescape_planner::overall_goal::CLIMB_ORIGIN =>
         {
             format!("{label} ({side})")
         }
@@ -270,6 +307,11 @@ pub(crate) fn draw_next_with(life: &mut Life, live: &Value, whole: bool, deps: &
     // Opens the new goal in the history (`goal_closed` reads false), so
     // a goal met at once is closed before the next draw.
     push_history(life, "goal", &format!("{NEXT_TAG}{label}"));
+    // An overall bot's money goal (`brain_overall`): its tag follows the
+    // goal's entry, the review reads it.
+    if let Some(tag) = crate::brain_overall::take_money_tag(&life.account) {
+        push_history(life, "goal", &tag);
+    }
     // A bid answer weighed with the ambition's open milestones only
     // (`bid_reach`, 2026-11-20): never given back as an old-rule answer.
     if origin.as_deref().is_some_and(|side| side.starts_with(lifescape_planner::bid_response::BID_PREFIX)) {

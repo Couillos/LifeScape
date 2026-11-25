@@ -61,6 +61,13 @@ const PRE_OPEN_WAIT: u64 = 17;
 /// (ask, answer, then the 3-way choice), 25 covers the exchange plus a
 /// slow-pump margin.
 const TOLL_DIALOG_WAIT: u64 = 25;
+/// Al Kharid border guards (`border_guard.npc`: west and east side).
+const TOLL_GUARDS: [&str; 2] = ["borderguard1", "borderguard2"];
+
+/// Slot of the NPC nearest (Manhattan) to `here` among `(slot, x, z)`.
+pub(crate) fn nearest_slot(npcs: &[(u16, i32, i32)], here: (i32, i32)) -> Option<u16> {
+    npcs.iter().min_by_key(|(_, x, z)| (x - here.0).abs() + (z - here.1).abs()).map(|(slot, _, _)| *slot)
+}
 /// Post-pick drain: one chatplayer page streams in after the choice and
 /// the teleport follows the next continue, 10 covers the page plus a
 /// slow-pump margin.
@@ -1139,6 +1146,15 @@ impl Bot {
         if door.toll && self.take_toll_option()? {
             return self.finish_door(door, cross_to, deadline);
         }
+        // The gate script only starts the dialogue when a border guard
+        // stands within one tile of the clicker (`border_gate.rs2`
+        // `npc_find(coord, borderguard, 1, 0)`); a guard wandered off
+        // leaves the click silent (live 2026-11-25, 26 `never swung` on
+        // loc 2882, the next gate 2883 answering a tile later). The guard
+        // itself holds the same dialogue and the same passage.
+        if door.toll && self.talk_toll_guard()? {
+            return self.finish_door(door, cross_to, deadline);
+        }
         let mut watched = self.world.ticks + DOOR_SWING_WAIT;
         let target = (cross_to.x, cross_to.z, cross_to.level);
         // A traverse by someone else seen during the watch: our click found
@@ -1298,6 +1314,21 @@ impl Bot {
         )))
     }
 
+
+    /// Talk to the nearest streamed border guard and take the toll
+    /// option (`opnpc1,borderguard1/2` -> `talk_to_border_guard`, the
+    /// gate's own dialogue without the adjacency test). False when no
+    /// guard streams or no option came.
+    fn talk_toll_guard(&mut self) -> Result<bool> {
+        let guards = self.npcs_named(&TOLL_GUARDS);
+        let Some(slot) = nearest_slot(&guards, (self.world.x, self.world.z)) else { return Ok(false) };
+        if self.world.modal.is_some() {
+            self.close_modal()?;
+            self.pump(1)?;
+        }
+        self.talk_to(slot)?;
+        self.take_toll_option()
+    }
 
     /// Toll dialog after a paid-door click: the guard's lines stream in
     /// over several ticks (ask, answer, then the 3-way choice), so pump
@@ -1696,6 +1727,19 @@ mod tests {
     use super::*;
     use crate::client::travel_dossier::dossier_json;
     use crate::waits::tick_ms;
+
+    /// Live 2026-11-25 (26 `door loc 2882 never swung`, 18 bots): the gate
+    /// script starts its dialogue only with a border guard within one
+    /// tile; the click otherwise stays silent. The sdk then talks to the
+    /// nearest guard streamed.
+    #[test]
+    fn the_nearest_border_guard_takes_the_toll() {
+        let guards = [(7u16, 3262, 3230), (9, 3270, 3228), (11, 3280, 3200)];
+        assert_eq!(nearest_slot(&guards, (3268, 3227)), Some(9));
+        assert_eq!(nearest_slot(&guards, (3262, 3227)), Some(7));
+        assert_eq!(nearest_slot(&[], (3268, 3227)), None, "no guard streamed: no talk");
+        assert_eq!(TOLL_GUARDS, ["borderguard1", "borderguard2"]);
+    }
 
     fn empty_plan() -> Plan {
         Plan { segments: Vec::new(), cost: 0, adjusted_dest: None, dest_blocker: None }

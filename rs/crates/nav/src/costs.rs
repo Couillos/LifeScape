@@ -38,6 +38,7 @@ use crate::collision::{self, leaf_step_extra};
 use crate::plan::{EdgeId, NavOptions, SharedEdges, Tile, U64Map, DOOR_COST, TRANSITION_COST};
 use crate::dense::DenseMap;
 use crate::reach;
+use crate::route_risk::{RiskTrack, RouteRisk};
 use crate::search::Search;
 use crate::static_world::StaticWorld;
 use crate::tables::Tables;
@@ -45,6 +46,9 @@ use crate::tables::Tables;
 /// Search budget: explored tiles before the area reads disconnected,
 /// same bound as `plan.rs` (an exhaustive miss stops here, never hangs).
 const MAX_VISITS: usize = 500_000;
+/// Visit bound of the offline bank dumper (`plan_costs_routed` with a
+/// cap): the whole F2P map, surface and dungeons, several times over.
+const OFFLINE_MAX_VISITS: usize = 40_000_000;
 /// Cost horizon floor and factor (module doc).
 pub const COSTS_HORIZON_FLOOR: u32 = 64;
 pub const COSTS_HORIZON_FACTOR: u32 = 4;
@@ -101,7 +105,10 @@ fn goal_bound(here: Tile, pending: &[(Tile, u32)]) -> u32 {
         .unwrap_or(0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn relax(
+    track: &mut RiskTrack,
+    carried: u8,
     dist: &mut DenseMap<u32>,
     dist_open: &mut U64Map<u32>,
     heap: &mut BinaryHeap<(Reverse<u32>, Reverse<Key>, bool)>,
@@ -119,6 +126,7 @@ fn relax(
     } else {
         dist.set(at, cost);
     }
+    track.record(at, opened, carried);
     heap.push((Reverse(cost), Reverse(next), opened));
 }
 
@@ -165,6 +173,29 @@ pub(crate) fn plan_costs_capped(
     memo: Option<&crate::pocket::PocketMemo>,
     cap: u32,
 ) -> Vec<Option<u32>> {
+    plan_costs_routed(world, tables, from, dests, options, shared, memo, cap, None).into_iter().map(|priced| priced.map(|(cost, _)| cost)).collect()
+}
+
+/// `plan_costs_capped` that also returns, per target, the highest
+/// `risk` value met on its cheapest route (`route_risk`; 0 without a
+/// table). A capped search (`cap` below `u32::MAX`) is the offline
+/// dumper's: its visit bound is `OFFLINE_MAX_VISITS`, wide enough for the
+/// whole F2P map, never a work refusal.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plan_costs_routed(
+    world: &StaticWorld,
+    tables: &Tables,
+    from: Tile,
+    dests: &[Tile],
+    options: &NavOptions,
+    shared: &SharedEdges,
+    memo: Option<&crate::pocket::PocketMemo>,
+    cap: u32,
+    risk: Option<&RouteRisk>,
+) -> Vec<Option<(u32, u8)>> {
+    let visit_bound = if cap == u32::MAX { MAX_VISITS } else { OFFLINE_MAX_VISITS };
+    let mut track = RiskTrack::new(risk);
+    track.seed(from);
     let mut search = Search::new(world, tables, options, false, options.allow_paid, false);
     let danger = crate::plan::DangerMap::new(&options.danger);
     let (rides, customs) = shared;
@@ -202,7 +233,7 @@ pub(crate) fn plan_costs_capped(
             blocked.push(Blocked { dest: *dest, indices: vec![index], best: from, rank, floor });
         }
     }
-    let mut costs: Vec<Option<u32>> = vec![None; dests.len()];
+    let mut costs: Vec<Option<(u32, u8)>> = vec![None; dests.len()];
     let mut dist: DenseMap<u32> = DenseMap::new(u32::MAX);
     // Tiles reached through a door click (door stands open), apart from
     // the cheap walked-onto shut tiles (same rule as `dijkstra`). No prev
@@ -221,13 +252,14 @@ pub(crate) fn plan_costs_capped(
             continue;
         }
         visits += 1;
-        if visits > MAX_VISITS || cost > horizon {
+        let carried = track.get(tile_of(found), opened);
+        if visits > visit_bound || cost > horizon {
             horizon_cut = true;
             break;
         }
         if let Some(indices) = settle.remove(&tile_of(found).key()) {
             for index in indices {
-                costs[index] = Some(cost);
+                costs[index] = Some((cost, track.before(tile_of(found), opened)));
             }
             if settle.is_empty() && blocked.is_empty() {
                 crate::nav_meter::add_visits(visits);
@@ -260,7 +292,7 @@ pub(crate) fn plan_costs_capped(
             let prefix = (target.rank.0, target.rank.1, target.rank.2);
             if target.best == here && !opened && target.floor == Some(prefix) {
                 for index in &target.indices {
-                    costs[*index] = Some(cost);
+                    costs[*index] = Some((cost, track.before(here, opened)));
                 }
                 target.indices.clear();
                 finalized = true;
@@ -290,7 +322,7 @@ pub(crate) fn plan_costs_capped(
             // A step off a door tile, or anywhere no usable door stands,
             // walks when the shut view allows it (same rule as `dijkstra`).
             if search.usable_door(next).is_none() && search.step_closed(here, next) {
-                relax(&mut dist, &mut dist_open, &mut heap, next_key, cost + 1 + danger.extra(next) + leaf_step_extra(search.base(here), search.base(next), dx, dz), false);
+                relax(&mut track, carried, &mut dist, &mut dist_open, &mut heap, next_key, cost + 1 + danger.extra(next) + leaf_step_extra(search.base(here), search.base(next), dx, dz), false);
                 continue;
             }
             // Stop onto a usable door tile from a table-allowed side,
@@ -299,7 +331,7 @@ pub(crate) fn plan_costs_capped(
             if search.usable_door(here).is_none() {
                 if let Some((id, _, _)) = search.usable_door(next) {
                     if search.tables.side_ok(id, next, here) && search.step_closed(here, next) {
-                        relax(&mut dist, &mut dist_open, &mut heap, next_key, cost + 1 + danger.extra(next) + leaf_step_extra(search.base(here), search.base(next), dx, dz), false);
+                        relax(&mut track, carried, &mut dist, &mut dist_open, &mut heap, next_key, cost + 1 + danger.extra(next) + leaf_step_extra(search.base(here), search.base(next), dx, dz), false);
                     }
                 }
             }
@@ -357,10 +389,10 @@ pub(crate) fn plan_costs_capped(
             if options.excluded_edges.contains(&edge) {
                 continue;
             }
-            relax(&mut dist, &mut dist_open, &mut heap, next_key, cost + DOOR_COST, false);
+            relax(&mut track, carried, &mut dist, &mut dist_open, &mut heap, next_key, cost + DOOR_COST, false);
             // A real click opens the tile: same open state as `dijkstra`.
             if here != door_tile && next == door_tile {
-                relax(&mut dist, &mut dist_open, &mut heap, next_key, cost + DOOR_COST, true);
+                relax(&mut track, carried, &mut dist, &mut dist_open, &mut heap, next_key, cost + DOOR_COST, true);
             }
         }
         // Transition and custom rides from this stand. The shared L2 is
@@ -377,7 +409,7 @@ pub(crate) fn plan_costs_capped(
                     if options.excluded_edges.contains(&EdgeId::Ride(tables.transitions[edge.index].name.clone())) {
                         continue;
                     }
-                    relax(&mut dist, &mut dist_open, &mut heap, key_of(edge.dest), cost + edge.cost, false);
+                    relax(&mut track, carried, &mut dist, &mut dist_open, &mut heap, key_of(edge.dest), cost + edge.cost, false);
                 }
             }
         }
@@ -391,13 +423,13 @@ pub(crate) fn plan_costs_capped(
                 if options.excluded_edges.contains(&EdgeId::Custom(tables.customs[edge.index].name.clone())) {
                     continue;
                 }
-                relax(&mut dist, &mut dist_open, &mut heap, key_of(edge.dest), cost + edge.cost, false);
+                relax(&mut track, carried, &mut dist, &mut dist_open, &mut heap, key_of(edge.dest), cost + edge.cost, false);
             }
         }
     }
     crate::nav_meter::add_visits(visits);
     for target in &blocked {
-        let best = dist.cost(target.best);
+        let best = dist.cost(target.best).map(|cost| (cost, track.before(target.best, false)));
         for index in &target.indices {
             costs[*index] = best;
         }

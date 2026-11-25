@@ -44,7 +44,7 @@ use lifescape_planner::expand::ReadyCtx;
 use lifescape_planner::guide_feasible::{feasible_for, BotState, Feasibility, Pending};
 use lifescape_planner::guide_model::{GuideFilter, Supply, TrainingRow};
 use lifescape_planner::guide_pick::Choice;
-use lifescape_planner::train_score::{pick, rank_classed, ticks_per_coin, Classed, LineScore};
+use lifescape_planner::train_score::{pick, rank_classed_funded, rank_classed, ticks_per_coin, Classed, LineScore};
 use lifescape_planner::training::{missing_inputs_with, TrainPick};
 use lifescape_planner::work_rate::RateReader;
 use lifescape_planner::{Life, Node, NodeKind};
@@ -123,17 +123,33 @@ fn launchable(row: &TrainingRow, skill: &str) -> bool {
 /// The class of a line for the bot (`guide_pick::class_order`): feasible
 /// now 0, after a lot's coins 1, after a tool to obtain 2; `None` out of
 /// its reach (a level, a quest, a stock, an object nobody sells...).
+/// A tool that can be bought NOW (a stocked shop, an open ask: `Pending::
+/// Tool::buyable`) is a step of the line, not a reason to relegate it
+/// (user 2026-11-24, runecraft: body talismans at 1-2 coins on the book,
+/// the bot held an air one and never compared the faster lines): the line
+/// competes in the class its other needs give (0, or 1 with coins to
+/// earn); only a tool nobody sells keeps class 2.
 pub(crate) fn class_for(row: &TrainingRow, bot: &BotState) -> Option<u8> {
     match feasible_for(row, bot) {
         Feasibility::Feasible => Some(0),
-        Feasibility::AfterPrereqs(pending) if pending.iter().all(Pending::is_supply) => Some(if pending.iter().any(|need| matches!(need, Pending::Tool { .. })) { 2 } else { 1 }),
+        Feasibility::AfterPrereqs(pending) if pending.iter().all(Pending::is_supply) => {
+            let unsold_tool = pending.iter().any(|need| matches!(need, Pending::Tool { buyable: false, .. }));
+            let coins_short = pending.iter().any(|need| matches!(need, Pending::Coins { .. }));
+            Some(if unsold_tool {
+                2
+            } else if coins_short {
+                1
+            } else {
+                0
+            })
+        }
         _ => None,
     }
 }
 
 /// The bot's launchable lines of a `skill` climb at `level`, its quests
 /// and its own `stock` (the stock lines, R7 (a)).
-fn climb_lines(set: &GuideSet, skill: &str, level: u8, quests_done: &[String], stock: &[(String, f64)]) -> Vec<TrainingRow> {
+pub(crate) fn climb_lines(set: &GuideSet, skill: &str, level: u8, quests_done: &[String], stock: &[(String, f64)]) -> Vec<TrainingRow> {
     let filter = GuideFilter { skill: Some(skill.to_string()), level: Some(level), quests_done: quests_done.to_vec(), held: stock.to_vec(), ..GuideFilter::default() };
     let (rows, _) = set.training(&filter);
     rows.into_iter().filter(|row| launchable(row, skill)).collect()
@@ -186,11 +202,26 @@ fn stock_batch(row: &TrainingRow, level: u8, held: &dyn Fn(&str) -> i64, rate: R
 /// (`guide_pick::seed_for`); `sick`: methods that never launch now.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_from_guide(set: &GuideSet, climb: &Climb, life: &Life, bot: &BotState, stock: &[(String, f64)], seed: u64, sick: &dyn Fn(&str) -> bool, rate: RateReader) -> Result<GuidePick, String> {
-    let lines: Vec<TrainingRow> = climb_lines(set, climb.skill, climb.level, bot.quests_done, stock).into_iter().filter(|row| !sick(&row.method)).collect();
+    // A spend goal (`spend_goal`, user 2026-11-24) trains by BUYING: only
+    // the market lines of the skill.
+    let spending = lifescape_planner::spend_goal::is_spend_origin(life.goal_origin.as_deref());
+    let lines: Vec<TrainingRow> = climb_lines(set, climb.skill, climb.level, bot.quests_done, stock)
+        .into_iter()
+        .filter(|row| !sick(&row.method) && (!spending || row.supply == Supply::Market))
+        .collect();
     let best_profit = d17_of(set, climb.level, bot.quests_done);
     let food_short = |method: &str| climb.food.and_then(|food| food(method));
     let per_coin = Some(1.0 / climb.coin_rate.max(lifescape_planner::market_fit::MIN_COIN_RATE));
-    let ranked: Vec<Classed> = rank_classed(&lines, &life.profile, per_coin, &|row| class_for(row, bot).map(|class| if food_short(&row.method).is_some() { class.max(1) } else { class }));
+    // The treasury funds the tranche (user 2026-11-24, « il doit acheter
+    // en prio pour son ambition »): coins in hand are no ticks to earn, so
+    // such a line weighs its time alone (`score_row_funded`).
+    // Never for a spend goal: its coins are the surplus, weighed by the
+    // normal score (time + coin ticks, thrift, affinity), so abundant cheap
+    // inputs win unless a dear line is really worth its coins (live
+    // 2026-11-24: gem cutting took 600 000 coins for one level).
+    let funded = |row: &TrainingRow| !spending && lifescape_planner::spend_goal::tranche_funded(row.coins_per_xp, climb.level, bot.coins);
+    let ranked: Vec<Classed> =
+        rank_classed_funded(&lines, &life.profile, per_coin, &|row| class_for(row, bot).map(|class| if food_short(&row.method).is_some() { class.max(1) } else { class }), &funded);
     // The previous pick comes back only while it stays within the band of
     // the best line feasible now (D10, 2026-11-20): a pick the score now
     // ranks far behind is drawn again (live: bronze bars smelted for

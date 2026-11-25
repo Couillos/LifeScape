@@ -99,7 +99,7 @@ impl Condition {
         match self {
             Condition::Level { skill, level } => format!("{skill} {level}"),
             Condition::Combat { level } => format!("combat {level}"),
-            Condition::NoSite => "no site within bank reach (impossible today)".to_string(),
+            Condition::NoSite => "no site with a bank route (impossible today)".to_string(),
             Condition::Quest { quest } => format!("quest {quest}"),
             Condition::QuestPoints { points } => format!("{points} quest points"),
             Condition::Tool { tool, shop } => format!("{tool}{}", if *shop { " (shop)" } else { "" }),

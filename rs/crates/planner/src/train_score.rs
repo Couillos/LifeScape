@@ -92,6 +92,16 @@ pub fn ticks_per_coin(best_profit: Option<f64>) -> Option<f64> {
 /// Without an earning money line (`ticks_per_coin` `None`) the coins
 /// convert to nothing: time alone ranks.
 pub fn score_row(row: &TrainingRow, profile: &Profile, ticks_per_coin: Option<f64>) -> Option<LineScore> {
+    score_row_funded(row, profile, ticks_per_coin, false)
+}
+
+/// `score_row` for a line whose purchases the bot's treasury already
+/// covers (`funded`, user 2026-11-24, « il doit acheter en prio pour son
+/// ambition »): coins in hand are no ticks to earn, so the line's coins
+/// weigh nothing and a market line is no longer held back by the
+/// market-affinity lever (`buy_weight`): the ambition buys instead of
+/// farming whenever buying is faster in time. Same terms otherwise.
+pub fn score_row_funded(row: &TrainingRow, profile: &Profile, ticks_per_coin: Option<f64>, funded: bool) -> Option<LineScore> {
     if row.xp_6000 <= 0.0 {
         return None;
     }
@@ -103,9 +113,9 @@ pub fn score_row(row: &TrainingRow, profile: &Profile, ticks_per_coin: Option<f6
     // 2026-11-20): never a negative cost, never a slow line ahead; a
     // training fight pays its runes and arrows whatever its loot.
     let spent_per_xp = (row.coins_per_xp.max(0.0)).max(fight_consumables_per_xp(row));
-    let coins = ticks_per_coin.map(|per_coin| spent_per_xp * per_coin).unwrap_or(0.0);
+    let coins = if funded { 0.0 } else { ticks_per_coin.map(|per_coin| spent_per_xp * per_coin).unwrap_or(0.0) };
     let total = own + coin_weight(profile.thrift) * coins;
-    let score = if row.supply == Supply::Market { total * buy_weight(profile.market_affinity) } else { total };
+    let score = if row.supply == Supply::Market && !funded { total * buy_weight(profile.market_affinity) } else { total };
     Some(LineScore { own_ticks_per_xp: own, coin_ticks_per_xp: coins, score })
 }
 
@@ -154,7 +164,18 @@ pub struct Classed<'a> {
 /// gives each (`None`: out of the bot's reach, never drawn), best score
 /// first.
 pub fn rank_classed<'a>(rows: &'a [TrainingRow], profile: &Profile, ticks_per_coin: Option<f64>, class_of: &dyn Fn(&TrainingRow) -> Option<u8>) -> Vec<Classed<'a>> {
-    let mut out: Vec<Classed> = rows.iter().filter_map(|row| Some(Classed { class: class_of(row)?, score: score_row(row, profile, ticks_per_coin)?, row })).collect();
+    rank_classed_funded(rows, profile, ticks_per_coin, class_of, &|_| false)
+}
+
+/// `rank_classed` with the lines the treasury funds (`score_row_funded`).
+pub fn rank_classed_funded<'a>(
+    rows: &'a [TrainingRow],
+    profile: &Profile,
+    ticks_per_coin: Option<f64>,
+    class_of: &dyn Fn(&TrainingRow) -> Option<u8>,
+    funded: &dyn Fn(&TrainingRow) -> bool,
+) -> Vec<Classed<'a>> {
+    let mut out: Vec<Classed> = rows.iter().filter_map(|row| Some(Classed { class: class_of(row)?, score: score_row_funded(row, profile, ticks_per_coin, funded(row))?, row })).collect();
     out.sort_by(|left, right| left.score.score.total_cmp(&right.score.score));
     out
 }

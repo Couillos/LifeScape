@@ -214,6 +214,22 @@ fn bots_spread_over_windows_and_iron_never_answers() {
     assert_eq!(best_opportunity(&[("bronze_scimitar".to_string(), scimitar_bids())], &market, &iron), None);
 }
 
+/// The review of a lot already taken (`brain_bids::held_lot`) prices it
+/// with `opportunity`, not the draw's ranking: when the spread window
+/// rotates (live 2026-11-24: a herring lot vanished 2 minutes after its
+/// draw) the ranking drops it while the lot itself still pays.
+#[test]
+fn a_lot_taken_stays_priced_when_its_spread_window_rotates() {
+    let avoid: Vec<String> = Vec::new();
+    let seed = answering_seed("bronze_scimitar");
+    let mut bot = smith(&smith_levels, &hammer_only, &avoid, seed);
+    let books = vec![("bronze_scimitar".to_string(), scimitar_bids())];
+    assert!(super::ranked_opportunities(&books, &market, &bot).iter().any(|found| found.item == "bronze_scimitar"), "drawn in its window");
+    bot.tick = (0..64u64).map(|window| window * super::BID_WINDOW_TICKS).find(|tick| !answers_now(seed, "bronze_scimitar", *tick)).expect("a window it sits out");
+    assert!(super::ranked_opportunities(&books, &market, &bot).is_empty(), "another bot's turn: the ranking drops it");
+    assert!(opportunity("bronze_scimitar", &scimitar_bids(), &market, &bot).is_some(), "the lot itself still pays");
+}
+
 /// R7 suite (2026-11-17): the training a bid carries reads the MEASURED
 /// yields (`Producer::rate`, the planner's reader: n >= 3 blended with the
 /// prior, the prior below), never the prior alone: a smelt measured to

@@ -1719,9 +1719,10 @@ intrants).
 
 ## Producteurs qui répondent aux offres (point 7, 2026-11-14)
 
-À CHAQUE tirage de but (`brain_succession::draw_next`, avant le jalon
-de l'ambition, pas seulement quand les compétences sont bannies), le
-cerveau lit le carnet PUBLIC (`brain_bids` : ordres au repos du moteur,
+À un tirage de but (`brain_succession::draw_next`) où l'ambition ne peut
+pas être travaillée maintenant (jalon mis de côté sur un achat, tous les
+jalons bannis ou au repos, aucun jalon à tirer ; le jalon tirable passe
+TOUJOURS d'abord, 2026-11-24, `brain_draw_order`), le cerveau lit le carnet PUBLIC (`brain_bids` : ordres au repos du moteur,
 ses propres offres exclues, volume 24 h des exécutions) et demande au
 planner (`planner/src/bid_response.rs`, pur) s'il existe une offre
 d'achat que ce bot sait fabriquer avec profit :

@@ -329,26 +329,30 @@ fn mid_high_levels_reach_the_ice_camps() {
     assert!(rated_rung(&weak, &supplied(), "ice_dungeon").refused.is_some(), "combat {} stays off the ice", weak.combat);
 }
 
-/// Item 2 (user 2026-11-20): a camp with no bank within the trek limit
-/// is one trip until the food runs out, its danger still a combat
-/// requirement (the other hunters, the risk floor), never `NEVER`.
+/// Item 2 (user 2026-11-20): a camp far from its bank (the Wilderness
+/// greater demons, 400 tiles) pays its real walk, no longer a refusal or
+/// a flat far trip (user 2026-11-24: no distance limit); its danger is a
+/// combat requirement (the other hunters, the risk floor), never
+/// `NEVER`.
 #[test]
-fn a_camp_without_a_bank_is_one_trip() {
+fn a_far_camp_pays_its_walk() {
     let greater = rung_by_key("greater_demons").expect("greater");
     let clusters = rung_clusters(&greater);
     assert!(!clusters.is_empty());
     for (x, z, level, _) in &clusters {
-        assert!(!super::cluster_banked(&greater, (*x, *z, *level)), "no bank in reach of ({x},{z})");
+        if let Some(cost) = super::cluster_route_cost(&greater, (*x, *z, *level)) {
+            assert!(cost > 250, "({x},{z}) banks {cost} tiles away");
+        }
         let needed = super::cluster_requirement(&greater, (*x, *z, *level));
         assert!((90..crate::danger::NEVER).contains(&needed), "({x},{z}) needs {needed}");
     }
     let lesser = rung_by_key("lesser_demons").expect("lesser");
     let (x, z, level, _) = rung_clusters(&lesser)[0];
     assert!(super::cluster_banked(&lesser, (x, z, level)), "the volcano banks at Draynor by the boat");
-    // The far trip costs fighting time: the same camp with a bank would
-    // be worth more.
+    // The far trip is rated (its walk out and back, twice the route
+    // cost): the camp stays a rated rung, never a refusal.
     let rated = rated_rung(&fighter(80, 80, &RUNE), &supplied(), "greater_demons");
-    assert!(rated.value < rated.estimate.xp_per_tick, "{rated:?}");
+    assert!(rated.value > 0.0, "{rated:?}");
 }
 
 /// Item 4 (user 2026-11-20): archers and mages climb the same camps with

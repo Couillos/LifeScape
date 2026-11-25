@@ -42,6 +42,7 @@ pub mod site_reach;
 pub mod site_banks;
 pub mod route_cache;
 pub mod route_patch;
+pub mod route_risk;
 pub mod route_path;
 pub mod route_splice;
 pub mod service;

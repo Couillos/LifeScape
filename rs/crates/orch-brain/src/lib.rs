@@ -63,8 +63,14 @@ pub mod brain_stranded;
 pub mod brain_stuck;
 pub mod brain_succession;
 pub mod brain_tool_shop;
+pub mod brain_line_tools;
 pub mod brain_tools;
 pub mod brain_trade;
+pub mod brain_draw_order;
+#[cfg(test)]
+mod brain_draw_order_tests;
+pub mod brain_spend;
+pub mod brain_overall;
 pub mod brain_train;
 pub mod brain_tutorial;
 pub mod brain_upkeep_drive;

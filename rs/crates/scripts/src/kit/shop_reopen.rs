@@ -125,6 +125,12 @@ pub fn sell_units_stop(bot: &mut Bot, form: u16, obj_name: &str, shop: &str, cou
     Ok((sold, earned, stop))
 }
 
+/// A failed reopen: `Some(true)` when a market pause explains it (resume
+/// the sale loop), `Some(false)` a real failure, `None` the shop is open.
+fn reopen_failure(opened: bool, paused: bool) -> Option<bool> {
+    (!opened).then_some(paused)
+}
+
 /// Sells one lot (`qty` units carried as `form`), reopening the shop each
 /// time a hit closes it. `pause_seen` tells a market pause happened (the
 /// pack was banked: the lot stops there). Returns (units sold, coins).
@@ -147,7 +153,15 @@ pub fn sell_lot_reopening(bot: &mut Bot, keeper: &str, spawn: (i32, i32, i32), f
                 }
                 *reopens += 1;
                 bot.log(&format!("shopsell {}: the shop closed after {sold}/{}, reopening ({}/{SHOP_REOPEN_LIMIT})", lot.item, lot.qty, *reopens));
-                if !trade_to_keeper(bot, keeper, spawn)? {
+                let opened = trade_to_keeper(bot, keeper, spawn)?;
+                if let Some(resume) = reopen_failure(opened, pause_seen(bot)) {
+                    // A market pause during the reopen walk banked the lots
+                    // and moved the bot (live 2026-11-25, 5 bots: "failed
+                    // again at (3185,3436)", the Varrock booth): the sale
+                    // loop takes them again, never a failure.
+                    if resume {
+                        return Ok((sold, coins));
+                    }
                     return Err(ScriptError::Failed(format!("shopsell: trade with {keeper} failed again at {:?}", bot.position())));
                 }
             }
@@ -178,6 +192,14 @@ pub fn bank_after_failed_sale(bot: &mut Bot, error: &ScriptError) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reopen_cut_by_a_pause_resumes_instead_of_failing() {
+        assert_eq!(super::reopen_failure(true, false), None);
+        assert_eq!(super::reopen_failure(true, true), None);
+        assert_eq!(super::reopen_failure(false, true), Some(true), "pause: take the lots again");
+        assert_eq!(super::reopen_failure(false, false), Some(false), "real failure");
+    }
+
     use crate::tables_live::attach_live_tables;
     use lifescape_sdk::Bot;
 

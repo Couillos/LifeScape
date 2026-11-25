@@ -472,6 +472,12 @@ pub fn crowd_penalty(site: (i64, i64, i64), crowd: &[((i64, i64, i64), u32)]) ->
 /// for a fight camp or a station (no node count: the crowd penalty
 /// alone).
 pub fn site_capacity(method: &str, site: (i64, i64, i64)) -> Option<i64> {
+    // A ground spawn area gives one item per respawn to whoever is
+    // there: one picker sweeps it all (live 2026-11-24: 67 bots on one
+    // chaos rune spawn, 250-1200 ticks lost each), one seat per area.
+    if method.starts_with("ground:") {
+        return Some(1);
+    }
     let (kind, resource) = method_sites(method)?;
     if kind == "fight" {
         return None;
@@ -521,6 +527,9 @@ pub fn pick_site_for_loads(method: &str, ctx: &crate::expand::ReadyCtx, loads: i
 /// True when `left` and `right` work the same resource (`method_sites`:
 /// kind and resource, `farm:coal` as `gather:mining/coal`).
 pub fn same_resource(left: &str, right: &str) -> bool {
+    if left.starts_with("ground:") || right.starts_with("ground:") {
+        return left == right;
+    }
     match (method_sites(left), method_sites(right)) {
         (Some(left), Some(right)) => left == right,
         _ => false,

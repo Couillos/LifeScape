@@ -46,6 +46,18 @@ pub fn coin_need_met(need: &str, free_coins: i64) -> bool {
     need.strip_prefix("coins:").and_then(|amount| amount.parse::<i64>().ok()).is_some_and(|amount| amount <= free_coins)
 }
 
+/// The needs a REPORT's blocked stop files (the resolve path's rule on
+/// the report path, live 2026-11-25 thorn_vera: `coins:10440` with 70746
+/// held, the committed buys left the wallet short, the filed `have_coins`
+/// closed "done" on the HELD coins at once, 187 relaunches). A coin need
+/// the free wallet (`held` minus `committed`) covers is no shortage and
+/// is dropped; the others are lifted by the committed coins so the
+/// `have_coins` node really frees them.
+pub fn report_block_needs(needs: &[String], held: i64, committed: i64) -> Vec<String> {
+    let free = (held - committed.max(0)).max(0);
+    needs.iter().filter(|need| !coin_need_met(need, free)).map(|need| coin_need_lift(need, committed)).collect()
+}
+
 /// Ticks one pickup costs: the walk and the click (loot.rs: 98.9 % of
 /// the takes land within 20 ticks).
 pub const PICKUP_TICKS: f64 = 20.0;
@@ -133,6 +145,15 @@ mod tests {
         assert!(coin_need_met("coins:120", 120));
         assert!(!coin_need_met("coins:121", 120));
         assert!(!coin_need_met("level:fishing:5", 1000));
+    }
+
+    #[test]
+    fn a_report_block_is_lifted_or_dropped_on_the_free_wallet() {
+        let needs = vec!["coins:10440".to_string(), "hammer".to_string()];
+        // Free 66148 covers the need: only the item stays.
+        assert_eq!(report_block_needs(&needs, 70746, 4598), vec!["hammer".to_string()]);
+        // Committed 65000: free 5746 < 10440, lifted so held (70746) cannot close it.
+        assert_eq!(report_block_needs(&needs, 70746, 65000), vec!["coins:75440".to_string(), "hammer".to_string()]);
     }
 
     #[test]

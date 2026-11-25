@@ -689,7 +689,8 @@ Tour 3 (point 2) : la banque d'un SITE se lit dans la table hors ligne
 cerveau), `spots::nearest_bank_at` (pickers de spots, roue, péage),
 `foes` (camp de combat) et `danger::site_bank` (exigence de combat) lisent
 la même banque, au coût de route réel ; la garde de trajet d'un spot de
-pêche compare ce coût à `danger::BANK_TREK_LIMIT` (250, coût de route).
+pêche demande seulement qu'une route serve le spot (plus de limite de
+distance, utilisateur 2026-11-24).
 Seule la banque du BOT (`bank::nearest_bank`, position live quelconque)
 reste chiffrée en direct par `bank_route`.
 

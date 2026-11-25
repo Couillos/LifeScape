@@ -281,6 +281,30 @@ fn a_filler_never_draws_a_line_it_must_equip_or_buy_for() {
     assert!(!matches!(node.status, NodeStatus::Blocked { .. }), "never blocked on the net: {:?}", node.status);
 }
 
+/// Live 2026-11-25 (678 ground pickups, 1.54 M ticks in 6 h): the bot's
+/// woodcutting banned, the draw's yew moved off the ban onto the first
+/// unbanned ranked line, a waterrune pickup at 229 coins per 6000 ticks.
+/// A ground line that pays far less than the banned gathering loses to
+/// working through the ban (the same measured coins per tick as every
+/// other money choice); a ground line that pays as much stays.
+#[test]
+fn a_poor_ground_line_never_replaces_a_better_banned_filler() {
+    let banned = vec!["woodcutting".to_string()];
+    let pick_with = |ground: f64| {
+        let yews = line("gather:woodcut/yew_logs", "farm", 12965.0);
+        let pickup = line("ground:waterrune", "farm", ground);
+        let mut node = filler_node();
+        let mut ctx = cook_ctx();
+        let mut publish = |ctx: &mut ReadyCtx, _: &Node| ctx.money_guide = vec![yews.clone(), pickup.clone()];
+        super::pick_window(&mut node, &mut ctx, &mut publish, &banned, &[]).expect("a window works")
+    };
+    let poor = pick_with(229.0);
+    assert_eq!(poor.method, "gather:woodcut/yew_logs", "{poor:?}");
+    assert_eq!(poor.through.as_deref(), Some("woodcutting"), "worked through the ban: {poor:?}");
+    let level = pick_with(12000.0);
+    assert_eq!(level.method, "ground:waterrune", "{level:?}");
+}
+
 /// Review lot 3, point 1: a woodcutter whose guide lines are all logs
 /// and whose yew filler just failed (route error) never idles on "no
 /// filler: every workable money method trains a banned skill" for 500

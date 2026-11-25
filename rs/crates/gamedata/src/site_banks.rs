@@ -10,6 +10,8 @@
 //! seven F2P banks and keeps the cheapest route. Every bank choice reads
 //! it: `danger::site_bank` (the combat requirement of a site and the
 //! planner's site table), the scripts' spot pickers and serving bank.
+//! No distance refusal: the cheapest route serves a site however long,
+//! and each row carries the highest danger met on that route.
 //! Recomputed by `rs/crates/nav/tests/site_banks.rs`
 //! (`LIFESCAPE_WRITE_SITE_BANKS=1` writes it): never drifts from the map.
 //!
@@ -27,10 +29,12 @@ const RAW: &str = include_str!("../../../../gamedata/data/site_banks.json");
 /// Radius of a working area (the planner's `CROWD_RADIUS`): an untabled
 /// tile reads the nearest tabled site within it.
 pub const AREA_RADIUS: i64 = 15;
-/// Farthest bank (Chebyshev) a site is priced against: no route is
-/// shorter than its Chebyshev distance, so a bank past it can never sit
-/// within `danger::BANK_ROUTE_LIMIT`.
-pub const PRICED_RADIUS: i64 = 300;
+/// Compute bound of the offline route search (route cost, tiles): far
+/// above any real F2P route (the longest, the Wilderness runite, is about
+/// 400), it only stops a search that wanders. Never a work refusal: a
+/// site is served by its cheapest bank route however long (user
+/// 2026-11-24, `docs/decisions.md`).
+pub const ROUTE_SEARCH_BOUND: i64 = 3000;
 
 /// The bank serving a site and its route cost (tiles, doors and rides
 /// priced like a plan).
@@ -39,13 +43,17 @@ pub struct ServedBank {
     pub bank: crate::banks::Bank,
     pub name: String,
     pub cost: i64,
+    /// Highest combat requirement of the aggressive NPCs met along that
+    /// route (the offline dump paints `danger::hunters` squares: 0 when
+    /// none).
+    pub route_risk: u8,
 }
 
 type Key = (i64, i64, i64);
 
 struct Table {
     /// Site -> (bank index, cost); `None` for a site no bank route serves.
-    rows: HashMap<Key, Option<(usize, i64)>>,
+    rows: HashMap<Key, Option<(usize, i64, u8)>>,
     banks: Vec<(String, Key)>,
 }
 
@@ -65,8 +73,8 @@ fn table() -> &'static Table {
                 [x, z, level] => {
                     out.rows.insert((*x, *z, *level), None);
                 }
-                [x, z, level, bank, cost] if (*bank as usize) < out.banks.len() => {
-                    out.rows.insert((*x, *z, *level), Some((*bank as usize, *cost)));
+                [x, z, level, bank, cost, risk] if (*bank as usize) < out.banks.len() => {
+                    out.rows.insert((*x, *z, *level), Some((*bank as usize, *cost, *risk as u8)));
                 }
                 _ => {}
             }
@@ -75,11 +83,11 @@ fn table() -> &'static Table {
     })
 }
 
-fn served(row: Option<(usize, i64)>) -> Option<ServedBank> {
-    let (index, cost) = row?;
+fn served(row: Option<(usize, i64, u8)>) -> Option<ServedBank> {
+    let (index, cost, route_risk) = row?;
     let (name, (x, z, level)) = table().banks.get(index)?.clone();
     let bank = crate::banks::all_banks().into_iter().find(|bank| (bank.x, bank.z, bank.level) == (x, z, level))?;
-    Some(ServedBank { bank, name, cost })
+    Some(ServedBank { bank, name, cost, route_risk })
 }
 
 /// The bank serving the site at (`x`, `z`, `level`) and its route cost.

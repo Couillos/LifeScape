@@ -210,3 +210,20 @@ fn a_wait_spent_with_the_daemon_down_sets_nothing_aside() {
     assert!(!super::set_aside_with(&mut stopped, &Value::Null, &ticks_since, &|_| true, &mut never, deps), "110 ticks awake");
     lifescape_orch_core::downtime::set_for_test(Vec::new());
 }
+
+/// Live 2026-11-24 (nathan_t, owen_wood): the bones (steel bars) the
+/// parked buy brought were counted as the answer's product. The stock
+/// held at the set-aside is noted; what comes above it is the
+/// milestone's: the answer closes, the draw returns to the ambition.
+#[test]
+fn a_filled_parked_buy_is_the_set_aside_milestones() {
+    let deps = &crate::brain_deps::BrainDeps::live();
+    let mut life = lily(NOW - 2_000);
+    assert!(super::set_aside_with(&mut life, &Value::Null, &ticks_since, &|_| true, &mut draw_answer, deps));
+    assert!(life.history.iter().any(|item| item.node == "goal" && item.outcome == "wait_held:big_bones=0"), "{:?}", life.history);
+    assert_eq!(super::in_hand(&life, &Value::Null), None, "nothing filled: the answer runs");
+    let bones = lifescape_gamedata::objs_by_name("big_bones").into_iter().next().expect("in the dump");
+    let stack = lifescape_json::object(vec![("id", Value::Int(bones.obj_id as i64)), ("name", lifescape_json::str_value(bones.display.unwrap_or("big_bones"))), ("count", Value::Int(99))]);
+    let live = lifescape_json::object(vec![("bank", Value::Arr(vec![stack]))]);
+    assert_eq!(super::in_hand(&life, &live), Some(("big_bones".to_string(), 99)), "99 bones landed in the bank: the milestone's");
+}

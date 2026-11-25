@@ -192,6 +192,15 @@ pub fn gear_before_departure(bot: &mut Bot, tier: &knowledge::fishing::FishTier,
     Ok(())
 }
 
+/// True when the pack holds the tool and at least one bait right now. A
+/// market pause mid-trek banks the whole kit (live 2026-11-25: 21 `fish
+/// failed at (3239,3253)`, Lumbridge, 12 bots: two unanswered clicks
+/// without rod or feathers), so the gear is re-checked on arrival.
+pub fn pack_geared(bot: &Bot, tier: &knowledge::fishing::FishTier) -> bool {
+    let carried = |name: &str| obj_id(bot, name).map(|id| pack_total(bot, id)).unwrap_or(0);
+    carried(tier.tool) > 0 && tier.bait.is_none_or(|bait| carried(bait) > 0)
+}
+
 /// Bait back to `BAIT_WANT` from the bank only. True when any bait is
 /// carried afterwards (always true for unbaited tiers): a short stack
 /// fishes until it runs out, the next load blocks by name (live admin
@@ -295,5 +304,17 @@ pub(crate) mod tests {
         assert_eq!(departure_withdrawals(&thin, &trout), vec![(obj_id(&thin, "feather").expect("feather"), 50)], "capped by the bank");
         let dry = gear_bot(&[("fly_fishing_rod", 1), ("feather", 5)], &[]);
         assert!(departure_withdrawals(&dry, &trout).is_empty(), "nothing banked: no visit");
+    }
+
+    /// A market pause banks the kit mid-trek: the pack reads ungeared.
+    #[test]
+    fn a_banked_kit_reads_ungeared() {
+        let tier = ordered_tier("raw_trout", 40).expect("trout tier");
+        let packed = gear_bot(&[("fly_fishing_rod", 1), ("feather", 50)], &[]);
+        assert!(super::pack_geared(&packed, &tier));
+        let banked = gear_bot(&[("coins", 60)], &[("fly_fishing_rod", 1), ("feather", 500)]);
+        assert!(!super::pack_geared(&banked, &tier));
+        let no_bait = gear_bot(&[("fly_fishing_rod", 1)], &[("feather", 500)]);
+        assert!(!super::pack_geared(&no_bait, &tier));
     }
 }

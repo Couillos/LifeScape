@@ -18,13 +18,8 @@ pub const LETHAL_LEVEL: i64 = 5;
 /// Slack past `huntrange + wanderrange` (the hunter strays `wanderrange`
 /// off its spawn, then hunts `huntrange` around itself).
 pub const DANGER_MARGIN: i64 = 1;
-/// Farthest a gather site may sit from its bank, in ROUTE cost (the
-/// planner's tiles, doors and rides: `site_banks`), shared by the
-/// planner's requirement and the scripts' pickers. Tour 3 point 2: was
-/// 150 Manhattan; 250 keeps every site the old trek reached and a route
-/// serves (the swamp mine: Draynor at 170).
-pub const BANK_TREK_LIMIT: i64 = 250;
-/// Requirement of a place no combat level makes safe (no bank in reach).
+/// Requirement of a place no combat level makes safe (no route to any
+/// bank at all: no distance makes one, user 2026-11-24).
 /// The Wilderness is never one (user 2026-11-16: "le wilderness doit être
 /// accessible à tous, toujours") : its hunters count like any other.
 pub const NEVER: u8 = u8::MAX;
@@ -105,11 +100,13 @@ pub fn required_combat_at(x: i64, z: i64, level: i64) -> u8 {
     hunters().iter().filter(|hunter| covers(hunter, x, z, level)).map(passive_from).max().unwrap_or(3)
 }
 
-/// The bank serving a site: the cheapest ROUTE of the offline table
-/// (`site_banks`, tour 3 point 2: never the nearest booth as the crow
-/// flies), within the trek limit. A Karamja site reads from the Port
-/// Sarim dock its boat lands on (`access::mainland_anchor`).
-pub fn site_bank(x: i64, z: i64, level: i64) -> Option<crate::banks::Bank> {
+/// The cheapest bank route of the offline table (`site_banks`, tour 3
+/// point 2: never the nearest booth as the crow flies), however long
+/// (user 2026-11-24: the economy weighs the walk, the planner's trip
+/// rate; no distance refuses a site). `None` only when no route reaches
+/// any F2P bank. A Karamja site reads from the Port Sarim dock its boat
+/// lands on (`access::mainland_anchor`).
+pub fn site_route(x: i64, z: i64, level: i64) -> Option<crate::site_banks::ServedBank> {
     // A level with no F2P booth (an upper floor) has no bank of its own:
     // its callers read it at the ground tile below (`access::surface_of`).
     let (_, _, anchored) = crate::access::mainland_anchor(x, z, level);
@@ -117,30 +114,36 @@ pub fn site_bank(x: i64, z: i64, level: i64) -> Option<crate::banks::Bank> {
     if !LEVELS.get_or_init(|| crate::banks::all_banks().into_iter().filter(|bank| !bank.members).map(|bank| bank.level).collect()).contains(&anchored) {
         return None;
     }
-    crate::site_banks::serving(x, z, level).filter(|served| served.cost <= BANK_TREK_LIMIT).map(|served| served.bank)
+    crate::site_banks::serving(x, z, level)
+}
+
+/// The bank serving a site (`site_route`'s bank).
+pub fn site_bank(x: i64, z: i64, level: i64) -> Option<crate::banks::Bank> {
+    site_route(x, z, level).map(|served| served.bank)
 }
 
 /// Combat a bot needs to work this site and bank its output: the site
-/// and its bank must both sit outside every hunter it would meet.
-/// `NEVER` only without a reachable bank (the Wilderness is open).
+/// and its bank. The walk between them is NOT counted (coordinator,
+/// live data 2026-11-24: 73 bots mined 20.7M ticks in the Dwarven Mine
+/// with almost no deaths; crossing an aggro square for a few ticks is
+/// not the danger a requirement models); the table keeps its
+/// `route_risk` as information. `NEVER` only without any bank route
+/// (the Wilderness is open).
 pub fn site_requirement(x: i64, z: i64, level: i64) -> u8 {
-    let Some(bank) = site_bank(x, z, level) else {
+    let Some(served) = site_route(x, z, level) else {
         return NEVER;
     };
-    required_combat_at(x, z, level).max(required_combat_at(bank.x, bank.z, bank.level))
+    required_combat_at(x, z, level).max(required_combat_at(served.bank.x, served.bank.z, served.bank.level))
 }
 
 /// Combat a bot needs to FIGHT at this site (user 2026-11-20): with a
-/// bank in reach, the site and its bank (`site_requirement`); without
-/// one, the site alone: a fight is one trip that lasts until its food
-/// runs out, then the walk to the nearest bank (the deep Wilderness
-/// greater demons, 400 tiles from Edgeville). The danger stays a combat
-/// requirement, never a refused zone; a gather site still needs its bank
-/// (`site_requirement`: every load is banked).
+/// bank route, the site and its bank (`site_requirement`); without any, the site alone (a fight is one trip
+/// that lasts until its food runs out). The danger stays a combat
+/// requirement, never a refused zone.
 pub fn fight_site_requirement(x: i64, z: i64, level: i64) -> u8 {
     let site = required_combat_at(x, z, level);
-    match site_bank(x, z, level) {
-        Some(bank) => site.max(required_combat_at(bank.x, bank.z, bank.level)),
+    match site_route(x, z, level) {
+        Some(served) => site.max(required_combat_at(served.bank.x, served.bank.z, served.bank.level)),
         None => site,
     }
 }
@@ -266,23 +269,58 @@ mod tests {
         assert!(shrimp <= 15, "some shrimp water is safe from 15 on, got {shrimp}");
         assert!(in_wilderness(3090, 3540, 0));
         assert!(site_requirement(3090, 3540, 0) < NEVER, "the Wilderness is open to every bot (user 2026-11-16)");
-        // Deep north: the bank trek (`BANK_TREK_LIMIT`, a ROUTE cost since
-        // tour 3), the same rule as anywhere else, not the zone: 222 tiles
-        // from Edgeville is in reach, 281 is not, no route is never.
+        // Deep north: no distance limit (user 2026-11-24): the bank 281 or
+        // 419 route tiles away serves like any other; the requirement is
+        // the danger of the site, its bank and the walk.
         assert!(site_requirement(3050, 3704, 0) < NEVER);
-        assert_eq!(site_requirement(3079, 3767, 0), NEVER);
-        assert_eq!(site_requirement(3054, 3852, 0), NEVER);
+        assert!(site_requirement(3079, 3767, 0) < NEVER, "281 route tiles from Edgeville: far, not refused");
+        assert!(site_requirement(3059, 3885, 0) < NEVER, "the Wilderness runite, 418 route tiles");
     }
 
-    /// User 2026-11-20 (item 2): a fight site with no bank in reach is one
-    /// trip, its requirement the hunters covering it; a gather site there
-    /// still is `NEVER` (every load banked).
+    /// User 2026-11-24: « je trouve cette limite douteuse ». The only F2P
+    /// runite (two rocks in the Wilderness, 390 tiles from the bank) was
+    /// never mined: its sites were beyond the old 250-tile limit. The
+    /// requirement now is its danger (skeletons at the rocks), never
+    /// `NEVER`.
     #[test]
-    fn a_fight_far_from_any_bank_is_one_trip() {
-        assert_eq!(site_requirement(3054, 3852, 0), NEVER, "no bank for a gather");
+    fn runite_ore_is_workable_however_far_its_bank() {
+        let runite = method_requirement("mining", "runite_ore").expect("runite sites");
+        assert!(runite < NEVER, "runite requirement: {runite}");
+        let served = super::site_route(3059, 3885, 0).expect("a bank route serves the runite");
+        assert!(served.cost > 250, "past the old limit: {}", served.cost);
+        assert_eq!(served.name, "edgeville");
+    }
+
+    /// The whole Dwarven Mine used to read no bank route (the offline
+    /// search filtered targets by crow-fly distance, 6400 rows away
+    /// underground): it banks through its ladder.
+    #[test]
+    fn the_dwarven_mine_has_a_served_bank() {
+        let served = super::site_route(3035, 9734, 0).expect("the Dwarven Mine coal banks");
+        assert!(served.cost > 40 && served.cost < 400, "{served:?}");
+        assert_eq!(served.bank.level, 0);
+        assert!(super::site_requirement(3035, 9734, 0) < NEVER);
+    }
+
+    /// The route's danger is recorded, never a requirement: the Dwarven
+    /// Mine coal reads 3 at the rock and at the bank although its way down
+    /// lands among king scorpions (live 2026-11-24: 73 bots work it).
+    #[test]
+    fn the_route_risk_is_informational_only() {
+        let served = super::site_route(3035, 9734, 0).expect("served");
+        let ends = required_combat_at(3035, 9734, 0).max(required_combat_at(served.bank.x, served.bank.z, served.bank.level));
+        assert!(served.route_risk > ends, "route {} vs ends {ends}", served.route_risk);
+        assert_eq!(site_requirement(3035, 9734, 0), ends);
+    }
+
+    /// User 2026-11-20 (item 2), since 2026-11-24 without a distance
+    /// limit: a far fight site banks through its real route; its
+    /// requirement stays the hunters covering it and its bank.
+    #[test]
+    fn a_far_fight_is_read_at_its_site_and_bank() {
         let fight = super::fight_site_requirement(3054, 3852, 0);
-        assert!(fight < NEVER, "a fight there is one trip: {fight}");
-        assert_eq!(fight, required_combat_at(3054, 3852, 0));
+        assert!(fight < NEVER, "a fight there: {fight}");
+        assert!(fight >= required_combat_at(3054, 3852, 0));
         let greater = method_requirement("fight", "greater_demons").expect("greater demon sites");
         assert!(greater < NEVER, "the Wilderness greater demons: {greater}");
         // A site with a bank in reach reads the same either way.

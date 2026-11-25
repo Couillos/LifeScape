@@ -93,6 +93,12 @@ fn pause_cut(altar: &str, essence_name: &str, bot: &Bot) -> ScriptError {
     ScriptError::Failed(format!("{altar}: market pause cut the {essence_name} load, now at {:?}", bot.position()))
 }
 
+/// Pure: the bot `here` (x, z, level) stands in the altar's room, on its
+/// level within `TEMPLE_RADIUS` tiles (Chebyshev) of the altar.
+pub(crate) fn altar_in_reach(here: (i32, i32, i32), altar: (i32, i32, i32)) -> bool {
+    here.2 == altar.2 && (here.0 - altar.0).abs().max((here.1 - altar.1).abs()) <= TEMPLE_RADIUS
+}
+
 /// Click the altar from every orthogonal stand until the essence burns.
 /// A single `approach` stops at the first tile in range, which can be a
 /// no-reach corner (`I can't reach that!` with the pack untouched); the
@@ -111,6 +117,15 @@ pub(crate) fn craft_at_altar(bot: &mut Bot, essence: u16, essence_name: &str, al
         .first()
         .map(|entry| (entry.width as i32, entry.length as i32))
         .unwrap_or((3, 3));
+    // A market pause took the bot out of the temple (the Varrock square):
+    // the altar room is a different map section, no walk reaches it from
+    // outside (the ruins only open to a talisman click), every stand read
+    // `Disconnected` and filed a NoRoute dossier (live 2026-11-25,
+    // amber_moore, 10 events on the earth altar). The cycle retakes the
+    // load, nothing to ask the router.
+    if !altar_in_reach((bot.world.x, bot.world.z, bot.world.level), (loc_x, loc_z, level)) {
+        return Err(pause_cut(altar, essence_name, bot));
+    }
     let seen = bot.world.messages.len();
     let stands = stands_around(loc_x, loc_z, width, length, bot.world.x, bot.world.z);
     for (stand_x, stand_z) in &stands {
@@ -179,12 +194,26 @@ pub(crate) fn exit_temple(bot: &mut Bot, prefix: &str, portal: &str) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use super::{altar_step, craft_at_altar, in_temple, AltarStep, PORTALS};
+    use super::{altar_in_reach, altar_step, craft_at_altar, in_temple, AltarStep, PORTALS};
     use crate::kit::pack::obj_id;
     use crate::kit::site::pause_can_explain;
     use crate::tables_live::attach_live_tables;
     use crate::ScriptError;
     use lifescape_sdk::Bot;
+
+    /// Live 2026-11-25 (amber_moore, 10 NoRoute `(3185,3436) -> (2657,4839)
+    /// Disconnected`): after a market pause the bot stands at the Varrock
+    /// square, the earth altar room is no walk away. Inside the room (or at
+    /// its portal) the altar is in reach; at the square or on another level
+    /// it is not.
+    #[test]
+    fn the_altar_is_in_reach_only_inside_its_room() {
+        let altar = (2657, 4840, 0);
+        assert!(altar_in_reach((2656, 4829, 0), altar), "at the exit portal");
+        assert!(altar_in_reach((2657, 4838, 0), altar), "next to the altar");
+        assert!(!altar_in_reach((3185, 3436, 0), altar), "the Varrock square after a pause");
+        assert!(!altar_in_reach((2657, 4838, 1), altar), "another level");
+    }
 
     fn offline_bot() -> Bot {
         let mut bot = Bot::new("127.0.0.1", 43594, ".", ".");

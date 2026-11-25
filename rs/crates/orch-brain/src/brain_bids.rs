@@ -17,8 +17,9 @@
 //! engage`): the next bots read them gone (2026-11-20). An answer whose
 //! production every site refuses is given back (`brain_bid_release`).
 //!
-//! Called on EVERY goal draw (`brain_succession::draw_next`), before the
-//! ambition's milestone: the ambition and its milestones are untouched,
+//! Called on a goal draw (`brain_succession::draw_next`) once the
+//! milestone cannot be drawn (`brain_draw_order`, 2026-11-24): the ambition
+//! and its milestones stay untouched,
 //! the next draw weighs them again. The product sells through the
 //! default listing path once the quota is done (`brain_sales`). CPU: the
 //! whole market is weighed once per account per `CHOICE_TTL_SECS` (a
@@ -639,13 +640,72 @@ pub fn bid_goal_in(life: &Life, live: &Value, whole: bool, deps: &crate::brain_d
     let (found, rate) = cached_choice(life, live, whole, deps)?;
     // Taken: the next draw weighs the market again.
     choices().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&choice_key(&life.account, whole));
+    Some(take_lot(life, &found, rate, deps))
+}
+
+/// Every lot of the whole market this bot would make now, best coin rate
+/// first (the overall bot weighs them in its own currency,
+/// `brain_overall`), with the bot's coin rate; nothing for an Ironman or
+/// without a market. No claim is posted.
+pub(crate) fn ranked_lots(life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> Vec<(Opportunity, f64)> {
+    if life.profile.ironman || deps.market.clone().is_none() {
+        return Vec::new();
+    }
+    let reader = MarketReader::live_answering(&life.account, deps);
+    let rate = bot_rate(life);
+    with_bot_state(
+        life,
+        live,
+        |state| {
+            state.with_producer(life, rate, |producer| {
+                let market = |item: &str| reader.view(item);
+                let mut books = reader.value_books(producer.alch_net);
+                books.retain(|(item, _)| !state.shunned.contains(item));
+                lifescape_planner::bid_response::ranked_opportunities(&books, &market, producer).into_iter().map(|found| (found, rate)).collect()
+            })
+        },
+        deps,
+    )
+}
+
+/// The lot of `item` as the bot that already holds it weighs it again
+/// (`brain_overall::review_goal`): the same books, claims (the others'
+/// only: its own claim is its own supply, never a rival's), purchases and
+/// make path as `ranked_lots`, but none of the gates that only choose a
+/// NEW draw (the spread window `answers_now`, the preempt floor, the
+/// shunned objects): the lot it took must not vanish from the review
+/// because its window rotated or its inputs are already being bought.
+/// `None` when it cannot make the lot now or nothing is bid or sold.
+pub(crate) fn held_lot(life: &Life, live: &Value, item: &str, deps: &crate::brain_deps::BrainDeps) -> Option<Opportunity> {
+    if life.profile.ironman || deps.market.clone().is_none() {
+        return None;
+    }
+    let reader = MarketReader::live_answering(&life.account, deps);
+    let rate = bot_rate(life);
+    with_bot_state(
+        life,
+        live,
+        |state| {
+            state.with_producer(life, rate, |producer| {
+                let market = |name: &str| reader.view(name);
+                let view = reader.view(item)?;
+                lifescape_planner::bid_response::opportunity(item, &view, &market, producer)
+            })
+        },
+        deps,
+    )
+}
+
+/// Takes a chosen lot: its claim, its purchases and seats reserved on the
+/// public board, one log line with its numbers; the goal it becomes.
+pub(crate) fn take_lot(life: &Life, found: &Opportunity, rate: f64, deps: &crate::brain_deps::BrainDeps) -> (GoalKind, String) {
     let secs = crate::market_claims::claim_secs(found.ticks, deps.clock.tick_ms());
     crate::market_claims::claim(&life.account, &found.item, found.count, secs);
     // What the lot buys and the gathering seats it takes are no other
     // producer's to count (2026-11-20).
     let purchases = found.purchases();
     crate::market_claims::claim_purchases(&life.account, &purchases, secs);
-    let seats = engaged_seats(&found);
+    let seats = engaged_seats(found);
     crate::site_crowd::engage(&life.account, &seats, secs);
     if !purchases.is_empty() || !seats.is_empty() {
         let bought: Vec<String> = purchases.iter().map(|(item, units)| format!("{units} {item}")).collect();
@@ -671,7 +731,7 @@ pub fn bid_goal_in(life: &Life, live: &Value, whole: bool, deps: &crate::brain_d
         found.unit.train,
         found.unit.plan.join(" < ")
     );
-    Some(bid_goal(&found))
+    bid_goal(found)
 }
 
 #[cfg(test)]

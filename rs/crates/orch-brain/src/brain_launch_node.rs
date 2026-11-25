@@ -16,6 +16,16 @@ pub(crate) fn pick_next_ready(pass: &mut LaunchPass) -> Result<usize, Save> {
     let deps = &pass.deps.clone();
     let (orch, job) = (pass.orch, pass.job);
     pass.dirty |= crate::brain_plan_read::resize_session_inputs(&mut pass.life, &pass.live, deps);
+    // The set-aside milestone's resource arrived (its parked buy filled):
+    // the answer closes here, the ambition goes first (`ambition_reserve`).
+    if crate::cpu_profile::timed("wait_resume", || crate::brain_wait_answer::resume_when_filled(&mut pass.life, &pass.live, deps)) {
+        return Err(Save::Always);
+    }
+    // An overall bot's money goal that no longer beats its direct climb is
+    // given back here, at a safe point (`brain_overall`).
+    if crate::cpu_profile::timed("overall_review", || crate::brain_overall::review_goal(&mut pass.life, &pass.live, deps)) {
+        return Err(Save::Always);
+    }
     let waiting = &pass.waiting;
     let Some(position) = crate::cpu_profile::timed("next_ready", || lifescape_planner::next_ready_except(&pass.life, waiting)) else {
         // The hybrid (2026-11-20): an ambition goal waiting on a buy past

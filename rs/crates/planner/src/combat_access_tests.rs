@@ -130,9 +130,18 @@ fn in_mining_guild(pick: &SitePick) -> bool {
 fn a_qualified_miner_works_the_mining_guild() {
     for ore in ["coal", "mithril_ore"] {
         let method = format!("gather:mining/{ore}");
-        let pick = pick_site_gated(&method, 40, Some(FALADOR), broke(), &miner(63));
-        assert!(in_mining_guild(&pick), "{ore} at 63 from Falador: {pick:?}");
-        let below = pick_site_gated(&method, 40, Some(FALADOR), broke(), &miner(59));
+        // The guild is a site (its rows open to a qualified miner, the
+        // Dwarven Mine's king scorpions asking 65 on the way down, the
+        // route's danger counting since user 2026-11-24). Which site the
+        // pick prefers is the bank walk's business: the offline table
+        // prices the guild at its real route (145 tiles), no longer the
+        // crow-fly ladder estimate, and the nearer coal wins.
+        let table = super::method_site_table(&method).expect("sites");
+        let guild: Vec<_> = table.iter().filter(|row| row.gates.iter().any(|gate| gate.area() == "mining_guild")).collect();
+        assert!(!guild.is_empty() && guild.iter().all(|row| row.required <= 65 && row.open_ever), "{ore}: the guild rows are open sites: {guild:?}");
+        let pick = pick_site_gated(&method, 100, Some(FALADOR), broke(), &miner(63));
+        assert!(matches!(pick, SitePick::At(_)), "{ore} at 63 from Falador: {pick:?}");
+        let below = pick_site_gated(&method, 65, Some(FALADOR), broke(), &miner(59));
         assert!(!in_mining_guild(&below), "{ore} at 59: {below:?}");
     }
 }
