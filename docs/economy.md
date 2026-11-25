@@ -129,7 +129,7 @@ constat live, 9 700 ordres créés et 9 000 annulés par heure pour 689
 échanges, 21 % des échanges à 1 pièce sur 24 h, 66 offres « gear » sur
 l'amulette de pouvoir de 1 740 à 2,6 M. Aucun plancher ni plafond de
 marché : seule la valeur PROPRE de l'acheteur borne sa montée.
-- B1 (`planner::gear_plan::own_value`, `GearWant::own_ceiling`,
+- B1 [remplacé le 2026-11-25 : le plafond d'équipement est la seule part du budget, voir `decisions.md`] (`planner::gear_plan::own_value`, `GearWant::own_ceiling`,
   `brain_gear`) : plafond d'un équipement = `min(part de portefeuille du
   plan, taux × hausse × horizon)`, `taux` = valeur du temps du bot
   (`brain_d17::coin_rate`, pièces par tick), `hausse` = gain de score de

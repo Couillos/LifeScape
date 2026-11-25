@@ -251,15 +251,6 @@ pub fn next_gear_cost(job: &Job, life: &Life, live: &Value, deps: &crate::brain_
     wants.iter().map(|want| want.expected.max(0)).sum()
 }
 
-/// A resting gear bid of the account on `item` whose piece is no longer
-/// worth a coin to it: withdrawn (B1, review lot 3).
-fn withdraw_unworthy_bid(service: &crate::market_service::MarketService, account: &str, item: i64) {
-    let rows = service.read_store().account_orders(account).unwrap_or_default();
-    for row in rows.iter().filter(|row| row.item_id == item && cancellable(row) && row.motive == crate::market_lineage::GEAR) {
-        cancel_order(service, account, row.order_id);
-    }
-}
-
 fn cancel_order(service: &crate::market_service::MarketService, account: &str, order: i64) -> bool {
     let reply = service.handle(&lifescape_json::object(vec![
         MarketOp::Cancel.field(),
@@ -478,7 +469,6 @@ pub(crate) fn gear_pass(job: &Job, life: &mut Life, live: &Value, deps: &crate::
     let wanted: Vec<String> = wants.iter().map(|want| want.item.clone()).collect();
     cancel_stale_bids(job, life, &wanted, deps);
     let stepping = crate::brain_wishlist::wanted_names(life);
-    let rate = crate::brain_d17::coin_rate(&job.account);
     for want in &wants {
         if stepping.contains(&want.item) {
             continue;
@@ -498,21 +488,17 @@ pub(crate) fn gear_pass(job: &Job, life: &mut Life, live: &Value, deps: &crate::
             continue;
         }
         let (Some(service), Some(id)) = (service.as_ref(), id) else { continue };
-        // B1 (lot 3 marché): the bid climbs to the piece's value for THIS
-        // bot (its work rate x the uplift), never to its wallet.
-        let Some(own_ceiling) = want.own_ceiling(rate) else {
-            crate::logln!("brain {}: gear {} worth under one coin to this bot (uplift {:.5}, rate {rate:.3} coin/tick): no bid", job.account, want.item, want.uplift);
-            withdraw_unworthy_bid(service, &job.account, id);
-            continue;
-        };
-        match crate::market_reprice::keep_bid_from(service, &job.account, id, 1, want.expected, own_ceiling, crate::market_lineage::GEAR) {
+        // User 2026-11-25: the bid climbs to the piece's share of the
+        // gear budget, never to an income-based value.
+        match crate::market_reprice::keep_bid_from(service, &job.account, id, 1, want.expected, want.ceiling, crate::market_lineage::GEAR) {
             Ok(crate::market_reprice::StandingBid::Placed { price, .. }) => {
                 crate::logln!(
-                    "brain {}: gear {} bid @ {price} (expected {}, ceiling {own_ceiling} = own value, wallet share {}, budget {budget}), waiting for a producer",
+                    "brain {}: gear {} bid @ {price} (expected {}, ceiling {} = wallet share, budget {budget}, combat gain {}), waiting for a producer",
                     job.account,
                     want.item,
                     want.expected,
-                    want.ceiling
+                    want.ceiling,
+                    want.gain
                 );
             }
             Ok(crate::market_reprice::StandingBid::Kept { .. }) => {}

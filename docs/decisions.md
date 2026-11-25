@@ -2487,3 +2487,41 @@ l'intrant n'est pas produit.
 persistée dont les lingots ne sont ni détenus ni vendus, alors que le stock
 entraîne la même compétence, est abandonnée (chaîne close, nouveau choix) ; une
 chaîne avec un ouvrier actif attend la fin de son passage.
+
+### 2026-11-25 — L'équipement se choisit sur le vrai combat, sans plafond de revenu
+
+Décision de l'utilisateur : « un bot doit chercher à avoir la meilleure armure et
+arme ; la force uniquement ne suffit pas, y'a aussi l'attaque, le type de dégât en
+fonction de l'ennemi ». Constat : le plan d'équipement classait les pièces par une
+somme plate (défenses + 2 × force + meilleure attaque), la même contre tous les
+ennemis, et plafonnait chaque offre à « revenu du bot × durée × gain » : un
+combattant qui gagne peu mais qui a des millions ne misait presque rien, et les
+armures de haut niveau n'étaient jamais voulues.
+1) `planner::gear_target` : le bot a des cibles, les camps que l'échelle de combat
+(`melee_ladder::rate`, le même choix que la boucle de combat) lui fait chasser :
+le meilleur camp qu'il tient aujourd'hui (poids 2) et le camp juste au-dessus qu'il
+ne supporte pas encore (poids 1, celui vers lequel il monte). Contre chaque cible,
+une tenue vaut les points d'expérience par tick (`melee_math::estimate`, jets
+d'attaque contre les défenses poignard / taille / écrasement de l'ennemi, coup
+maximal) moins 8 points par point de vie perdu par tick (nourriture, morts, camps
+plus durs à portée). Corps à corps, tir et magie utilisent le même modèle.
+2) `planner::gear_choice` : pour chaque emplacement, chaque pièce portable est
+essayée à la place de celle que le bot porte, et son gain est la différence de
+valeur ; les pièces classées par gain décroissant. L'arme suit donc la faiblesse
+de l'ennemi (une masse contre un ennemi faible à l'écrasement, une lame contre un
+ennemi faible à la taille) et une armure qui encaisse mieux est voulue même sans
+force. Sans cible connue, l'ancien score plat sert de repli.
+3) Plafond : une offre d'équipement monte jusqu'à sa part du budget d'équipement
+(50 % du portefeuille, répartie au prorata des prix attendus), rien d'autre. Plus
+de `own_value` ni de `own_ceiling`, aucun prix plancher ni plafond de boutique ou
+d'alchimie. L'escalier de budget (la pièce la plus chère descend d'un cran
+jusqu'à ce que la somme tienne) est inchangé (`gear_budget::step_down`).
+4) Règle sur l'existant : le passage `gear_pass` annule déjà les offres
+d'équipement que le plan ne veut plus (`cancel_stale_bids`, délai de grâce) et
+réajuste le plafond des offres encore voulues (`keep_bid_from`) ; les nouvelles
+envies sont posées dans la même passe. Les outils (`tool_kit`) ne changent pas.
+Limites : les cibles supposent les portes ouvertes et la nourriture disponible
+(comme `rung_fit`) ; les pièces d'un emplacement sont évaluées une à une contre
+la tenue déjà portée, pas en ensembles complets.
+
+- 2026-11-25 (suite, mesure en direct) : la vie perdue compte en dégâts bruts, jamais nets de la régénération. Nette, elle valait zéro dans la plupart des camps travaillés et l'armure ne valait plus rien : la flotte ne voulait plus qu'une masse en rune et une amulette de force.
