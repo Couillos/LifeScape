@@ -665,9 +665,11 @@ mod tests {
         assert_eq!(crumble.skill, Some(("magic".to_string(), 39)));
         assert!(crumble.inputs.contains(&("chaosrune".to_string(), 1)));
         let all = super::all_methods();
-        for method in ["teleport:lumbridge_teleport", "curse:bind/cows", "bananas:bones", "fight:magic/crumble_undead/wild_skeletons"] {
+        for method in ["teleport:lumbridge_teleport", "bananas:bones", "fight:magic/crumble_undead/wild_skeletons"] {
             assert!(all.contains(&method.to_string()), "{method} listed");
         }
+        // Curses ride the fights since 2026-11-25: no standalone method listed.
+        assert!(!all.iter().any(|method| method.starts_with("curse:")), "no curse method listed");
         let state = object(vec![("skills", Value::Arr(vec![object(vec![("id", Value::Int(6)), ("xp", Value::Int(1234))])]))]);
         assert_eq!(super::measure(&state, &teleport), 1234, "judged on magic XP");
     }

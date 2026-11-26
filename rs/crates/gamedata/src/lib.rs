@@ -27,6 +27,7 @@ pub mod obtain;
 pub mod methods;
 pub mod melee_ladder;
 pub mod melee_math;
+pub mod melee_style;
 pub mod npc_combat;
 pub mod npc_ranges;
 pub mod player_design;

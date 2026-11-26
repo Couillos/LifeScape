@@ -149,7 +149,7 @@ pub fn any_spell_funded(bot: &Bot) -> bool {
 }
 
 /// Debug name of the NPC in `slot`, if streamed and known.
-fn target_npc_name(bot: &Bot, slot: u16) -> Option<String> {
+pub(crate) fn target_npc_name(bot: &Bot, slot: u16) -> Option<String> {
     let npc = bot.world.npcs.get(&slot)?;
     lifescape_gamedata::npc_by_id(usize::from(npc.npc_type)).and_then(|entry| entry.name).map(str::to_string)
 }

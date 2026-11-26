@@ -5,10 +5,9 @@
 //!
 //! - `teleport:<spell>`: Varrock (25), Lumbridge (31), Falador (37),
 //!   cast anywhere (`teleport.rs2`: lands within 2 tiles of the city);
-//! - `curse:<spell>/<spot>`: confuse (3), weaken (11), curse (19), bind
-//!   (20) on the NPCs of a combat spot (`player_magic.rs2`: XP at the
-//!   cast, splash or not; a foe whose stat is already lowered, or held,
-//!   refuses the cast);
+//! - `curse:<spell>/<spot>` (confuse 3, weaken 11, curse 19, bind 20):
+//!   RETIRED 2026-11-25, no longer offered (`is_retired`); the curses are
+//!   cast by the fighters on their own foe (`kit::foe_curse`);
 //! - `bananas:bones`: bones to bananas (15), one cast converts every
 //!   carried bone (`convert_bones.rs2`, a spellbook button);
 //! - crumble undead (39) rides the fights (`fight:magic/crumble_undead/
@@ -164,15 +163,45 @@ pub fn curse_method(spell: &str, level: u8) -> String {
     format!("curse:{spell}/{}", curse_spot(level))
 }
 
-/// Every D18 method the planner may launch: each teleport, each debuff
-/// on the camp its level casts on, bananas, crumble undead on each undead
-/// surface spot (check-method lists them beside the obtain legs).
+/// Prefix of the standalone curse methods, withdrawn 2026-11-25 (user:
+/// a curse complements the fight, `kit::foe_curse`; thirteen bots at
+/// once on the cows left every foe "already lowered", 150-240 blocked
+/// sessions an hour). Their way and rate stay readable for old stats.
+pub const RETIRED_CURSE_PREFIX: &str = "curse:";
+
+/// True for a standalone curse method: never offered, never launched; a
+/// node that still carries one is re-resolved (`expand`, the brain's
+/// launch pass).
+pub fn is_retired(method: &str) -> bool {
+    method.starts_with(RETIRED_CURSE_PREFIX)
+}
+
+/// Rule applies to existing state (user 2026-11-25): a node still
+/// carrying a standalone curse as its method or an alternative drops it
+/// and goes back to Pending, to be resolved again onto another method
+/// (the guide's pick for a climb). True when something changed.
+pub fn withdraw_retired(node: &mut crate::model::Node) -> bool {
+    let before = node.alternatives.len();
+    node.alternatives.retain(|alt| !is_retired(&alt.method));
+    let mut changed = node.alternatives.len() != before;
+    if node.method.as_deref().is_some_and(is_retired) {
+        node.method = None;
+        node.site = None;
+        node.alt_site = None;
+        node.blocked_by = None;
+        if !matches!(node.status, crate::model::NodeStatus::Done | crate::model::NodeStatus::Abandoned | crate::model::NodeStatus::Active) {
+            node.status = crate::model::NodeStatus::Pending;
+        }
+        changed = true;
+    }
+    changed
+}
+
+/// Every D18 method the planner may launch: each teleport, bananas,
+/// crumble undead on each undead surface spot (check-method lists them
+/// beside the obtain legs). No standalone curse (`is_retired`).
 pub fn all_spell_methods() -> Vec<String> {
     let mut out: Vec<String> = teleport_spells().into_iter().map(|spell| format!("teleport:{spell}")).collect();
-    for spell in debuff_spells() {
-        let level = f2p_spell(&spell).map(|row| u8::try_from(row.level.clamp(1, 99)).unwrap_or(99)).unwrap_or(1);
-        out.push(curse_method(&spell, level));
-    }
     out.push(format!("bananas:{BANANA_BONES}"));
     for spell in lifescape_gamedata::spells::all_spells().into_iter().filter(|row| !row.members && row.deals_damage() && lifescape_gamedata::spells::target_param(&row.spell).is_some()) {
         out.extend(spell_spots(&spell.spell).into_iter().map(|spot| format!("fight:magic/{}/{spot}", spell.spell)));
@@ -183,3 +212,7 @@ pub fn all_spell_methods() -> Vec<String> {
 #[cfg(test)]
 #[path = "spell_methods_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "spell_retired_tests.rs"]
+mod retired_tests;

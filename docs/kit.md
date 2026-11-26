@@ -483,9 +483,17 @@ une boucle. Équiper ne logge que les emplacements qui changent
 
 Plan d'arme : en mêlée une hache de bûcheron ou une pioche
 (`gamedata::gear::is_tool`) passe derrière toute vraie arme possédée
-(seule, elle reste mieux que les poings) ; masses (`weapon_spiked`)
-pesées comme les armes contondantes, boutons `combat_spiked`
-attaque/force/défense. Distance : jamais d'arme de mêlée en main
+(seule, elle reste mieux que les poings). L'arme de mêlée se classe
+depuis le 2026-11-26 par le modèle de combat, le même classement que
+l'achat et le cerveau (`planner::gear_weapon::best_set`) : vitesse du
+coup (`attackrate` des données : hache de bataille 6, masse 5,
+cimeterre 4), type de dégât du bouton pressé contre la défense de
+l'ennemi (`gamedata::melee_style` : contrôlé quand la catégorie en
+offre un, sinon la compétence la plus faible ; une masse « spiked » en
+contrôlé pique), bonus invisible du style. Plus de coefficient par
+catégorie (`weapon_weight` supprimé) ; le journal écrit
+`weapon ranking: <arme> <valeur> (then ...)` quand plusieurs armes
+concourent. Distance : jamais d'arme de mêlée en main
 (`off_style_weapon` la retire sans arc). `equip <style>` lit le kit
 possédé (sac + porté + banque connue, `gear::owned_gear`) et va
 chercher en banque les pièces prévues qui n'y sont que là (plus la pile

@@ -17,7 +17,6 @@ use lifescape_sdk::Bot;
 use crate::kit::combat_bank::{kit_to_withdraw, style_ammo_ids};
 use crate::kit::gear::{equip_logged, gear_plan, owned_gear, worn_snapshot};
 use crate::kit::pack::{banked_usable, pack_total};
-use crate::kit::style::{fight_weapon_style, style_damage_key};
 use crate::{ScriptError, ScriptResult};
 
 /// Styles the brain orders (planner `EquipBest`); anything else is a
@@ -50,7 +49,7 @@ pub fn run_equip(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let style = parse_style(args)?;
     // The kit scores for the asked style (bows + arrows, staves, robes).
     bot.combat_style = style.clone();
-    let plan = gear_plan(bot, &owned_gear(bot), fight_weapon_style, style_damage_key);
+    let plan = gear_plan(bot, &owned_gear(bot));
     let wants = banked_wants(bot, &plan);
     if !wants.is_empty() {
         let bank = crate::kit::bank::nearest_bank(bot)?;
@@ -124,7 +123,7 @@ mod tests {
         let bank_com = (bot.tables.com_id)("bank_main:inv").expect("bank com");
         let (bow, body, bronze) = (id(&bot, "shortbow"), id(&bot, "leather_armour"), id(&bot, "bronze_arrow"));
         bot.world.inv_closed.insert(bank_com, HashMap::from([(0u8, (bow, 2u32)), (1, (body, 1)), (2, (bronze, 1379)), (3, (dagger, 25))]));
-        let plan = crate::kit::gear::gear_plan(&bot, &crate::kit::gear::owned_gear(&bot), crate::kit::style::fight_weapon_style, crate::kit::style::style_damage_key);
+        let plan = crate::kit::gear::gear_plan(&bot, &crate::kit::gear::owned_gear(&bot));
         let mut wants = super::banked_wants(&bot, &plan);
         wants.sort();
         let mut expected = vec![(bow, 1), (body, 1)];

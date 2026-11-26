@@ -15,7 +15,6 @@ use lifescape_sdk::Bot;
 
 use crate::kit::bans::same_side;
 use crate::kit::gear::{equip_plan, gear_plan, prepare_at_bank_for};
-use crate::kit::style::{fight_weapon_style, style_damage_key};
 use crate::kit::survival::{food_count, FOOD_TARGET};
 use crate::skill_walk::walk_checked_at;
 use crate::ScriptError;
@@ -306,7 +305,7 @@ pub fn run_spot_with(
                 }
             } else {
                 let available = crate::kit::gear::available_gear(bot);
-                equip_plan(bot, &gear_plan(bot, &available, fight_weapon_style, style_damage_key))?;
+                equip_plan(bot, &gear_plan(bot, &available))?;
             }
             // Never walk into a spot that bites without food (user rule:
             // food everywhere but cows and chickens).

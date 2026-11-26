@@ -213,13 +213,17 @@ chemin de dépendance) que si elle change. Tests :
 `web_brain_tests.rs`, `web_brain_view_tests.rs`, `node orchestration/static/brain.test.js`.
 Serveur de jeu via `LIFESCAPE_SERVER_HOST` / `LIFESCAPE_SERVER_PORT`
 (défaut `127.0.0.1:43594`), données engine via `LIFESCAPE_ENGINE_DIR`
-(défaut `../lostcity/engine`). Par `127.0.0.1`, chaque paquet passe par
+(défaut `../lostcity/engine`). Lancer le démon avec
+`LIFESCAPE_SERVER_HOST=172.19.0.2` (IP du conteneur `lostcity`, à relire
+avec `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' lostcity`
+si le conteneur est recréé) : par `127.0.0.1`, chaque paquet passe par
 `docker-proxy` (relais en espace utilisateur, 8 à 17 % d'un cœur pour 74
-bots à 60 ms/tick). Le chemin direct (`LIFESCAPE_SERVER_HOST=172.19.0.2`,
-IP du conteneur) supprime ce coût mais a fait monter les désynchros de
-protocole (`io: protocol desync`, 0/h par le relais contre ~83/h en direct,
-2026-11-24) : rester sur `127.0.0.1` tant que la lecture des trames du
-client n'est pas corrigée.
+bots à 60 ms/tick). Les désynchros de protocole du direct (~83/h le
+2026-11-24) venaient d'écritures partielles côté serveur, corrigées dans
+`lostcity/engine/src/server/tcp/TcpClientSocket.ts` ; remesuré le
+2026-11-26 : 0 désynchro en 1 h en direct, `docker-proxy` à 0 CPU.
+Le démon passe l'adresse à ses ouvriers : après changement, redémarrer le
+démon puis `redeploy` chaque compte.
 
 Ne jamais lancer un bot en direct hors orchestrateur (ni rescue manuel) :
 sessions orphelines et états faux. Diagnostics aussi via l'orchestrateur

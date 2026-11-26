@@ -151,7 +151,7 @@ fn the_day_volume_equals_the_store_sum_at_any_clock() {
     }
 }
 
-fn live_of(level: u8) -> Value {
+pub(crate) fn live_of(level: u8) -> Value {
     let skills: Vec<Value> = (0u8..23).map(|stat| object(vec![("id", Value::Int(i64::from(stat))), ("xp", Value::Int(xp_of_level(level))), ("level", Value::Int(i64::from(level)))])).collect();
     object(vec![("skills", Value::Arr(skills)), ("inv", Value::Arr(Vec::new())), ("bank", Value::Arr(Vec::new())), ("worn", Value::Arr(Vec::new()))])
 }

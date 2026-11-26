@@ -147,6 +147,11 @@ pub fn gear_ok(item: &str, ctx: &ReadyCtx) -> bool {
 /// True when the bot can work `method` now: its quest done, no gear
 /// needed or the tool (and bait) held.
 pub fn method_feasible(method: &str, ctx: &ReadyCtx) -> bool {
+    // A standalone curse is withdrawn (2026-11-25): the curses ride the
+    // fights now (`spell_methods::is_retired`).
+    if crate::spell_methods::is_retired(method) {
+        return false;
+    }
     // A quarantined method (broken live, `method_health`) never launches,
     // nor one this bot cooled after abandoning it (`cooldown`, P1).
     if ctx.sick(method).is_some() {

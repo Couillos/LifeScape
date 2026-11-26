@@ -26,6 +26,7 @@ pub mod bid_release;
 pub mod ambition_reserve;
 pub mod bid_trade;
 pub mod bid_response;
+pub mod scan_memo;
 pub mod bans_scope;
 pub mod catalog;
 pub mod chains;
@@ -34,6 +35,7 @@ pub mod cooldown;
 pub mod cost;
 pub mod dialogue_site;
 pub mod equip_wait;
+pub mod equip_buy_wait;
 pub mod expand;
 pub mod food_gate;
 pub mod gear_budget;
@@ -41,7 +43,9 @@ pub mod gear_choice;
 pub mod gear_keep;
 pub mod gear_ladder;
 pub mod gear_plan;
+pub mod gear_smith;
 pub mod gear_target;
+pub mod gear_weapon;
 pub mod guide_chain;
 pub mod guide_cost;
 pub mod guide_engine;
@@ -144,7 +148,7 @@ pub use profit::{chain_profit, ChainProfit, ProfitError};
 pub use quests::{method_quest, missing_quest, quests_done_from, quests_done_in_graph};
 pub use quest_hold::{cooled_quest_nodes, cooled_quests, node_quest, open_quests, quest_ban_key, quest_shortfalls, reserved_quest_objects, withhold_reserved, QuestShortfall, QUEST_BAN_PREFIX};
 pub use side_goal::{goal_feasible, method_banned, pays_its_way, side_goal, side_goal_with, steer_for_work, steer_off_bans, WorkSteer, SIDE_PREFIX};
-pub use goals::{append_goal, append_goal_with, draw_goal, draw_goal_origin, draw_goal_origin_with, goal_closed, goal_root_done, goal_skills, lowest_skill_goal, serves_goal, next_goal, NoGoal, DONE_TAG, OVERALL_SKILLS, STUCK_TAG, TRAINABLE};
+pub use goals::{append_goal, append_goal_with, draw_goal, draw_goal_origin, draw_goal_origin_held, draw_goal_origin_with, goal_closed, goal_root_done, goal_skills, lowest_skill_goal, serves_goal, next_goal, NoGoal, DONE_TAG, OVERALL_SKILLS, STUCK_TAG, TRAINABLE};
 pub use ambition::{
     achieved, ambition_from_value, describe as describe_ambition, ambition_to_value, drop_stale_products, extend as extend_ambition, goal_for_milestone, mark_drawn, may_change, new_ambition,
     new_ambition_extended, new_ambition_extended_supplied, new_ambition_supplied, refresh_supplied, next_milestone, open_count, resume_set_aside, set_aside, drawable, pinned, pinned_ambition, release_pin, AmbitionError, BotNow, Pin,

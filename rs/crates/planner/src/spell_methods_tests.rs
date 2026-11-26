@@ -1,4 +1,4 @@
-use super::{all_spell_methods, cast_spell, cast_xp, curse_method, debuff_spells, spell_fits_spot, spell_spots, teleport_spells, BANANA_BONES_PER_CAST};
+use super::{is_retired, all_spell_methods, cast_spell, cast_xp, curse_method, debuff_spells, spell_fits_spot, spell_spots, teleport_spells, BANANA_BONES_PER_CAST};
 use crate::method_way::{action_xp, best_combat_spell, best_combat_spell_at, method_way};
 use crate::sizing::{tranche_actions, tranche_consumption, tranche_need, xp_per_action};
 
@@ -96,10 +96,11 @@ fn crumble_undead_hits_the_undead_only() {
 #[test]
 fn every_spell_method_is_listed() {
     let all = all_spell_methods();
-    for method in ["teleport:varrock_teleport", "teleport:falador_teleport", "curse:confuse/chickens", "curse:bind/cows", "bananas:bones", "fight:magic/crumble_undead/wild_skeletons"] {
+    for method in ["teleport:varrock_teleport", "teleport:falador_teleport", "bananas:bones", "fight:magic/crumble_undead/wild_skeletons"] {
         assert!(all.contains(&method.to_string()), "{method} listed: {all:?}");
     }
-    assert_eq!(curse_method("weaken", 11), "curse:weaken/cows");
+    assert!(!all.iter().any(|method| is_retired(method)), "no standalone curse offered");
+    assert_eq!(curse_method("weaken", 11), "curse:weaken/cows", "the way stays readable for old stats");
     for method in all.iter().filter(|method| !method.starts_with("fight:")) {
         assert!(method_way(method).is_some(), "{method} has a way");
     }

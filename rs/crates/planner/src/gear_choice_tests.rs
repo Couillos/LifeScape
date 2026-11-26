@@ -23,12 +23,13 @@ fn frame_against(foe: &str) -> Frame {
 }
 
 /// The weapon follows the foe's defences (same tier, so only the attack
-/// type differs): a foe weak to crush gets the mace, a foe weak to slash
-/// a slashing blade, and the pick moves with the foe.
+/// type differs): a foe weak to stab gets the sword, a foe weak to slash
+/// the battleaxe (its aggressive and defensive buttons slash), and the
+/// pick moves with the foe.
 #[test]
 fn the_weapon_follows_the_foes_weakness() {
     let base = npc("skeleton_unarmed").expect("skeleton");
-    let tier = ["adamant_mace", "adamant_scimitar", "adamant_longsword", "adamant_sword", "adamant_dagger"];
+    let tier = ["adamant_battleaxe", "adamant_sword"];
     let owned: Vec<String> = vec![];
     let allowed = |item: &str| tier.contains(&item);
     let inputs = Inputs { style: Style::Melee, levels: &FIGHTER, quests_done: &[], owned: &owned, price_of: &alch_price, allowed: &allowed };
@@ -38,8 +39,8 @@ fn the_weapon_follows_the_foes_weakness() {
         let wants = plan_for_frame(&inputs, &frame, 1_000_000);
         wants.iter().find(|want| want.wearpos == WEAPON).expect("a weapon is wanted").item.clone()
     };
-    assert_eq!(weapon_against([40, 40, -30]), "adamant_mace", "crush weapon against a foe weak to crush");
-    assert_ne!(weapon_against([40, -30, 40]), "adamant_mace", "a foe weak to slash gets a blade");
+    assert_eq!(weapon_against([-60, 150, 150]), "adamant_sword", "a stabbing sword against a foe weak to stab");
+    assert_eq!(weapon_against([150, -60, 150]), "adamant_battleaxe", "a slashing battleaxe against a foe weak to slash");
 }
 
 /// A body with more defence is wanted for the damage it spares, even

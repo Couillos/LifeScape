@@ -47,6 +47,7 @@ pub mod fireline;
 pub mod fish;
 pub mod fish_gear;
 pub mod foes;
+pub mod foe_curse;
 pub mod gates;
 pub mod gear;
 pub mod hunt;

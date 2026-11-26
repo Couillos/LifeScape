@@ -6,6 +6,8 @@
 use lifescape_gamedata::equipment::Wearable;
 use lifescape_gamedata::gear::{score, wieldable, Style, SHIELD};
 
+use crate::gear_weapon::{best_set, flat_set, rank_weapons, swapped};
+
 use crate::gear_plan::{candidates, is_tool, quest_points, reachable_with, GearWant, PLAN_SLOTS};
 use crate::gear_target::Frame;
 
@@ -22,29 +24,31 @@ pub struct Inputs<'a> {
 /// Combat gain is stored as thousandths of the target's worth (`GearWant::gain`).
 const GAIN_SCALE: f64 = 1000.0;
 
-/// The best owned wearable per slot the bot may wear now (flat style score).
-fn worn_set(inputs: &Inputs) -> Vec<Wearable> {
-    let mut best: Vec<(i64, Wearable)> = Vec::new();
-    for name in inputs.owned.iter().filter(|name| !is_tool(name)) {
-        let Some(entry) = lifescape_gamedata::equipment::by_name(name) else { continue };
-        let value = score(&entry, inputs.style);
-        if value <= 0 || !wieldable(&entry, inputs.levels, inputs.quests_done) || !PLAN_SLOTS.contains(&entry.wearpos) {
-            continue;
-        }
-        match best.iter_mut().find(|(_, held)| held.wearpos == entry.wearpos) {
-            Some(slot) if slot.0 >= value => {}
-            Some(slot) => *slot = (value, entry),
-            None => best.push((value, entry)),
-        }
-    }
-    best.into_iter().map(|(_, entry)| entry).collect()
+/// Owned wearables the bot may wear now (level and quest gates), tools out.
+fn wearable_owned(inputs: &Inputs) -> Vec<Wearable> {
+    inputs
+        .owned
+        .iter()
+        .filter(|name| !is_tool(name))
+        .filter_map(|name| lifescape_gamedata::equipment::by_name(name))
+        .filter(|entry| wieldable(entry, inputs.levels, inputs.quests_done) && PLAN_SLOTS.contains(&entry.wearpos))
+        .collect()
 }
 
-/// `base` with `piece` in its slot.
-fn swapped(base: &[Wearable], piece: &Wearable) -> Vec<Wearable> {
-    let mut out: Vec<Wearable> = base.iter().filter(|held| held.wearpos != piece.wearpos).cloned().collect();
-    out.push(piece.clone());
-    out
+/// The set the bot wears from what it owns: the best piece per slot by
+/// the flat style score, the melee weapon by the combat model
+/// (`gear_weapon::rank_weapons` against `frame`'s foes, the same ranking
+/// the equip script and `unworn_upgrade` use).
+fn worn_set(inputs: &Inputs, frame: &Frame) -> Vec<Wearable> {
+    let owned = wearable_owned(inputs);
+    let flat = flat_set(inputs.style, &owned);
+    if inputs.style != Style::Melee || !frame.has_targets() {
+        return flat;
+    }
+    match rank_weapons(frame, &flat, &owned).first() {
+        Some(top) => swapped(&flat, &top.piece),
+        None => flat.into_iter().filter(|piece| piece.wearpos != lifescape_gamedata::gear::WEAPON).collect(),
+    }
 }
 
 /// One upgrade option of a slot: item, scaled gain, relative gain, price.
@@ -69,7 +73,8 @@ pub fn plan_gear_from(
         return Vec::new();
     }
     let inputs = Inputs { style, levels, quests_done, owned, price_of, allowed };
-    let frame = Frame::for_bot(style, levels, &worn_set(&inputs));
+    let owned_wearables = wearable_owned(&inputs);
+    let frame = best_set(style, levels, &owned_wearables).frame;
     plan_for_frame(&inputs, &frame, budget)
 }
 
@@ -79,7 +84,7 @@ pub fn plan_for_frame(inputs: &Inputs, frame: &Frame, budget: i64) -> Vec<GearWa
     if budget < 1 {
         return Vec::new();
     }
-    let base = worn_set(inputs);
+    let base = worn_set(inputs, frame);
     let base_worth = frame.worth(&base);
     let points = quest_points(inputs.quests_done);
     let mut slots: Vec<(i64, bool, Vec<Option_>)> = Vec::new();

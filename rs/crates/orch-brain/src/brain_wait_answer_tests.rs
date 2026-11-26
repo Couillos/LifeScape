@@ -20,7 +20,11 @@ fn entry(node: &str, outcome: &str, at: i64) -> HistoryEntry {
 /// The priest on her first milestone, its bones bid parked since
 /// `parked_at`, a ready bury node behind it.
 fn lily(parked_at: i64) -> Life {
-    let held = new_ambition("priest", "need", &BotNow { level_of: &|_| 30, coins: 0, held: &|_| 0 }, 7, &[], Stamp { tick: 0, secs: 0 }).expect("a priest");
+    let mut held = new_ambition("priest", "need", &BotNow { level_of: &|_| 30, coins: 0, held: &|_| 0 }, 7, &[], Stamp { tick: 0, secs: 0 }).expect("a priest");
+    // A level milestone (an equip one waiting on a buy is set aside differently, `tom_king`).
+    if let Some(stone) = held.milestones.first_mut() {
+        stone.target = Target::Level { skill: "prayer".to_string(), level: 70 };
+    }
     let first = held.milestones.first().map(|stone| stone.id.clone()).expect("a milestone");
     let mut bones = Node::new("n1433", NodeKind::ObtainItems { item: "big_bones".to_string(), count: 500 }, Vec::new(), 500);
     bones.status = NodeStatus::Ready;
@@ -226,4 +230,70 @@ fn a_filled_parked_buy_is_the_set_aside_milestones() {
     let stack = lifescape_json::object(vec![("id", Value::Int(bones.obj_id as i64)), ("name", lifescape_json::str_value(bones.display.unwrap_or("big_bones"))), ("count", Value::Int(99))]);
     let live = lifescape_json::object(vec![("bank", Value::Arr(vec![stack]))]);
     assert_eq!(super::in_hand(&life, &live), Some(("big_bones".to_string(), 99)), "99 bones landed in the bank: the milestone's");
+}
+
+/// User 2026-11-26 (« ne pas bloquer la magie si une pièce d'équipement est
+/// introuvable »), tom_king: « équiper le meilleur magic » waits on a
+/// black_robe bid, magic 60 pending behind it. The bid stays, no market
+/// lot is asked for, and the draw goes to magic 60, not to a bid answer.
+fn tom_king(parked_at: i64) -> Life {
+    let mut life = lily(parked_at);
+    life.account = "wait_tom_king".to_string();
+    let mut held = new_ambition("mage", "need", &BotNow { level_of: &|_| 57, coins: 0, held: &|_| 0 }, 7, &[], Stamp { tick: 0, secs: 0 }).expect("a mage");
+    let stone = |id: &str, target: Target, status: MilestoneStatus| Milestone { id: id.to_string(), label: id.to_string(), target, status, progress: (0, 1), blocked_count: 0, origin: "ladder".to_string() };
+    held.milestones = vec![
+        stone("m1", Target::Equip { style: "magic".to_string() }, MilestoneStatus::Active),
+        stone("m2", Target::Level { skill: "magic".to_string(), level: 60 }, MilestoneStatus::Pending),
+        stone("m3", Target::Level { skill: "magic".to_string(), level: 70 }, MilestoneStatus::Pending),
+    ];
+    life.ambition = Some(held);
+    life.goal_origin = Some("m1".to_string());
+    life.goal = GoalKind::EquipBest { style: "magic".to_string() };
+    life.nodes[0] = {
+        let mut robe = Node::new("n1433", NodeKind::ObtainItems { item: "black_robe".to_string(), count: 1 }, Vec::new(), 1);
+        robe.status = NodeStatus::Ready;
+        robe.method = Some("market:buy".to_string());
+        robe
+    };
+    life
+}
+
+/// The planner's own draw, what `draw_next_with` appends for a milestone.
+fn draw_planned(life: &mut Life) -> Option<String> {
+    let (goal, origin) = lifescape_planner::draw_goal_origin_held(life, &|_| 57, &ticks_since, &|_| false, &|_| 0).ok()?;
+    life.goal = goal;
+    life.goal_origin = origin;
+    life.history.push(entry("goal", "next:planned", NOW));
+    Some("planned".to_string())
+}
+
+#[test]
+fn an_equip_milestone_waiting_on_a_buy_leaves_the_ambition_going() {
+    let deps = &crate::brain_deps::BrainDeps::live();
+    let mut life = tom_king(NOW - 2_000);
+    // No lot pays (the market has nothing): the equip set-aside does not need one.
+    assert!(super::set_aside_with(&mut life, &Value::Null, &ticks_since, &|_| false, &mut draw_planned, deps));
+    assert_eq!(life.goal_origin.as_deref(), Some("m2"), "magic 60, not a bid answer");
+    assert_eq!(life.goal, GoalKind::MaxSkills { skills: vec!["magic".to_string()], level: 60 });
+    assert!(!lifescape_planner::bid_trade::drawn_while_waiting(&life.history), "no market answer");
+    let status = |id: &str| life.nodes.iter().find(|node| node.id == id).map(|node| node.status.clone());
+    assert_eq!(status("n1433"), Some(NodeStatus::Ready), "the black_robe bid stays on the book");
+    let m1 = life.ambition.as_ref().and_then(|held| held.milestones.iter().find(|stone| stone.id == "m1")).cloned().expect("m1");
+    assert_eq!((m1.status == MilestoneStatus::Done, m1.blocked_count), (false, 0), "neither done nor blocked");
+    // The persisted state keeps it skipped on later draws, until the robe is held.
+    assert_eq!(lifescape_planner::equip_buy_wait::waiting_keys(&life, &|_| 0), vec!["milestone:mage/m1".to_string()]);
+    assert!(lifescape_planner::equip_buy_wait::waiting_keys(&life, &|item| i64::from(item == "black_robe")).is_empty());
+}
+
+#[test]
+fn an_equip_milestone_without_other_work_keeps_the_market_answer() {
+    let deps = &crate::brain_deps::BrainDeps::live();
+    let mut life = tom_king(NOW - 2_000);
+    life.ambition.as_mut().expect("ambition").milestones.truncate(1);
+    // The old path: the lot check applies, the answer is the whole market's.
+    let mut never = |_: &mut Life| -> Option<String> { panic!("no draw expected") };
+    assert!(!super::set_aside_with(&mut life, &Value::Null, &ticks_since, &|_| false, &mut never, deps));
+    assert!(super::set_aside_with(&mut life, &Value::Null, &ticks_since, &|_| true, &mut draw_answer, deps));
+    assert_eq!(life.goal_origin.as_deref(), Some("bid:steel_platebody"));
+    assert!(lifescape_planner::equip_buy_wait::waiting_keys(&life, &|_| 0).is_empty(), "no marker");
 }

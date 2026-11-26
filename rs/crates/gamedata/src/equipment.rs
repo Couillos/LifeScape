@@ -15,6 +15,7 @@ pub(crate) struct StaticWearable {
     pub quest: Option<&'static str>,
     pub tier: i64,
     pub rangebonus: i64,
+    pub attackrate: i64,
 }
 
 mod generated {
@@ -43,6 +44,9 @@ pub struct Wearable {
     pub tier: i64,
     /// Arrow ranged strength (`rangebonus`); -1 when absent.
     pub rangebonus: i64,
+    /// Ticks between two swings (`attackrate` param, default 4):
+    /// battleaxe 6, mace and longsword 5, 2h sword 7, scimitar 4.
+    pub attackrate: i64,
 }
 
 /// Level-gated stats, mirroring `equipment.STATS`.
@@ -80,6 +84,7 @@ fn wearable_from_static(row: &StaticWearable) -> Wearable {
         quest: row.quest.map(str::to_string),
         tier: row.tier,
         rangebonus: row.rangebonus,
+        attackrate: row.attackrate,
     }
 }
 

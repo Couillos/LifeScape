@@ -104,16 +104,12 @@ pub fn equip_logged(bot: &mut Bot, plan: &HashMap<i64, Vec<knowledge::equipment:
     Ok(changed)
 }
 
-/// Best wearable per slot among the available obj ids. The style used for
-/// the weapon score is the one `fight` will press (controlled when the
-/// category offers it, else the weakest skill): `kit::fight` owns the
-/// rotation, this only scores through the callback.
-pub fn gear_plan(
-    bot: &Bot,
-    available: &HashMap<u16, String>,
-    weapon_style: impl Fn(&Bot, &str) -> &'static str,
-    style_damage_key: impl Fn(&str, &str) -> Option<&'static str>,
-) -> HashMap<i64, Vec<knowledge::equipment::Wearable>> {
+/// Best wearable per slot among the available obj ids. The melee weapon
+/// is ranked by the combat model, the same ranking the brain's buy plan
+/// and `unworn_upgrade` use (`planner::gear_weapon`: swing speed, the
+/// foe's stab/slash/crush defence for the damage type of the button the
+/// run presses, that button's boost); armour keeps its defence score.
+pub fn gear_plan(bot: &Bot, available: &HashMap<u16, String>) -> HashMap<i64, Vec<knowledge::equipment::Wearable>> {
     let levels = levels_by_name(bot);
     let refs: Vec<(&str, i64)> = levels.iter().map(|(name, level)| (name.as_str(), *level)).collect();
     let ids: std::collections::HashSet<u16> = available.keys().copied().collect();
@@ -148,15 +144,14 @@ pub fn gear_plan(
             plan.entry(entry.wearpos).or_default().push(entry.clone());
         }
     }
+    let weapon_order = melee_weapon_order(bot, &refs, &plan);
     for (slot, cands) in plan.iter_mut() {
         // Best score wins, ties keep the cheaper kit (death far from a
         // bank drops the pack: risk without a bonus is just cost).
         cands.sort_by(|a, b| {
-            gear_score(bot, b, *slot, &weapon_style, &style_damage_key)
-                .partial_cmp(&gear_score(bot, a, *slot, &weapon_style, &style_damage_key))
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| loss_cost(&a.name).cmp(&loss_cost(&b.name)))
-                .then_with(|| a.name.cmp(&b.name))
+            let rank = |entry: &knowledge::equipment::Wearable| weapon_order.iter().position(|name| *name == entry.name).unwrap_or(usize::MAX);
+            let by_score = if *slot == WEAPON_SLOT && bot.combat_style == "melee" { rank(a).cmp(&rank(b)) } else { gear_score(bot, b, *slot).partial_cmp(&gear_score(bot, a, *slot)).unwrap_or(std::cmp::Ordering::Equal) };
+            by_score.then_with(|| loss_cost(&a.name).cmp(&loss_cost(&b.name))).then_with(|| a.name.cmp(&b.name))
         });
         if *slot == WEAPON_SLOT && bot.combat_style == "melee" {
             // Melee prefers a one-handed weapon so the shield slot stays
@@ -177,6 +172,22 @@ pub fn gear_plan(
         }
     }
     plan
+}
+
+/// Melee weapon names best first (`planner::gear_weapon::best_set` over
+/// every candidate the plan holds: the frame needs the armour too);
+/// empty for ranged and magic runs, which keep the flat score.
+fn melee_weapon_order(bot: &Bot, levels: &[(&str, i64)], plan: &HashMap<i64, Vec<knowledge::equipment::Wearable>>) -> Vec<String> {
+    if bot.combat_style != "melee" {
+        return Vec::new();
+    }
+    let owned: Vec<knowledge::equipment::Wearable> = plan.values().flatten().cloned().collect();
+    let pick = lifescape_planner::gear_weapon::best_set(knowledge::gear::Style::Melee, levels, &owned);
+    if let (Some(top), true) = (pick.ranked.first(), pick.ranked.len() > 1) {
+        let rest: Vec<String> = pick.ranked.iter().skip(1).take(2).map(|row| format!("{} {:.2}", row.piece.name, row.worth)).collect();
+        bot.log(&format!("weapon ranking: {} {:.2} (then {})", top.piece.name, top.worth, rest.join(", ")));
+    }
+    pick.ranked.into_iter().map(|row| row.piece.name).collect()
 }
 
 /// True unless `entry` is a weapon the run's style never fights with
@@ -284,39 +295,21 @@ fn take_off(bot: &mut Bot, slot: i64, name: &str) -> Result<(), ScriptError> {
     Err(ScriptError::Failed(format!("{} run still wears {name} after Remove", bot.combat_style)))
 }
 
-/// Gear score, slot by slot. Weapon: the style's own attack bonus plus
-/// twice the strength bonus (expected DPS at the current style), scaled
-/// by the category speed proxy. Armour: summed defence plus twice
-/// strength plus prayer (survival). Level gates come from
-/// equipment.json requirements via requirements_met (wield gates in
+/// Gear score of a non-weapon slot (and of every slot for a ranged or
+/// magic run). Armour: summed defence plus twice strength plus prayer
+/// (survival). The melee weapon is not scored here: the combat model
+/// ranks it (`melee_weapon_order`). Level gates come from equipment.json
+/// requirements via requirements_met (wield gates in
 /// content/scripts/skill_combat/configs/levelrequire/scripts/tier1|5|10|20|30|40.rs2:
 /// iron attack 1, steel 5, black 10, mithril 20, adamant 30, rune 40 —
 /// bronze ungated outside the tutorial); ties keep the cheaper kit.
-fn gear_score(
-    bot: &Bot,
-    entry: &knowledge::equipment::Wearable,
-    slot: i64,
-    weapon_style: impl Fn(&Bot, &str) -> &'static str,
-    style_damage_key: impl Fn(&str, &str) -> Option<&'static str>,
-) -> f64 {
+fn gear_score(bot: &Bot, entry: &knowledge::equipment::Wearable, slot: i64) -> f64 {
     // Ranged and magic runs score through the gear resolver (bow, arrow
     // strength, robes): the melee formula below would always pick a
     // sword over a bow (PRD3 lot 6).
-    if bot.combat_style != "melee" {
+    if bot.combat_style != "melee" || slot == WEAPON_SLOT {
         let style = knowledge::gear::Style::parse(&bot.combat_style);
         return knowledge::gear::score(entry, style) as f64;
-    }
-    if slot == WEAPON_SLOT {
-        let category = entry.category.as_deref().unwrap_or("");
-        // Controlled trains everything when the category offers it,
-        // otherwise the weakest skill right now: the same button fight()
-        // will press, so the bonus scored is the bonus trained with.
-        let style = weapon_style(bot, category);
-        let attack = match style_damage_key(category, style) {
-            Some(key) => entry.attack.iter().find(|(name, _)| *name == key).map(|(_, bonus)| *bonus).unwrap_or(0),
-            None => entry.attack.iter().map(|(_, bonus)| *bonus).max().unwrap_or(0),
-        } as f64;
-        return (attack + 2.0 * entry.strength as f64) * crate::kit::style::weapon_weight(category);
     }
     entry.defence.iter().map(|(_, bonus)| *bonus).sum::<i64>() as f64 + 2.0 * entry.strength as f64
         + entry.prayer as f64
@@ -462,7 +455,7 @@ pub fn current_weapon_category(bot: &Bot) -> String {
 /// Logs the slots that changed, quiet when nothing does.
 pub fn rewear(bot: &mut Bot, why: &str) -> Result<(), ScriptError> {
     let available = available_gear(bot);
-    let plan = gear_plan(bot, &available, crate::kit::style::fight_weapon_style, crate::kit::style::style_damage_key);
+    let plan = gear_plan(bot, &available);
     equip_logged(bot, &plan, &format!("{why}: now wearing"))?;
     Ok(())
 }
@@ -492,7 +485,6 @@ mod tests {
     }
 
     use super::{loss_cost, prepare_at_bank, WEAPON_SLOT};
-    use crate::kit::style::{fight_weapon_style, style_damage_key};
     use crate::tables_live::attach_live_tables;
     use lifescape_sdk::Bot;
 
@@ -530,41 +522,6 @@ mod tests {
         );
     }
 
-    fn slash_weapon(slash: i64, stab: i64) -> lifescape_gamedata::equipment::Wearable {
-        lifescape_gamedata::equipment::Wearable {
-            name: "test_slash".to_string(),
-            wearpos: 3,
-            wearpos2: -1,
-            wearpos3: -1,
-            category: Some("weapon_slash".to_string()),
-            attack: vec![("stab".to_string(), stab), ("slash".to_string(), slash)],
-            defence: Vec::new(),
-            strength: 0,
-            prayer: 0,
-            requirements: Vec::new(),
-            quest: None,
-            tier: -1,
-            rangebonus: -1,
-        }
-    }
-
-    /// Style bonus, not max bonus: a slash weapon on controlled trains
-    /// stab (dbrow slash_table button 2), so the stab-heavy blade wins
-    /// even when its slash is worse.
-    #[test]
-    fn weapon_score_uses_the_trained_bonus() {
-        let bot = stat_bot(5, 5, 5);
-        let slashy = slash_weapon(8, 0);
-        let stabby = slash_weapon(0, 8);
-        assert_eq!(style_damage_key("weapon_slash", "controlled"), Some("stab"));
-        assert_eq!(style_damage_key("weapon_slash", "attack"), Some("slash"));
-        assert!(
-            super::gear_score(&bot, &stabby, WEAPON_SLOT, fight_weapon_style, style_damage_key)
-                > super::gear_score(&bot, &slashy, WEAPON_SLOT, fight_weapon_style, style_damage_key),
-            "controlled trains stab: the stab blade must win"
-        );
-    }
-
     fn plan_names(plan: &std::collections::HashMap<i64, Vec<lifescape_gamedata::equipment::Wearable>>, slot: i64) -> Vec<String> {
         plan.get(&slot).map(|cands| cands.iter().map(|entry| entry.name.clone()).collect()).unwrap_or_default()
     }
@@ -581,13 +538,13 @@ mod tests {
         let bow = crate::kit::pack::obj_id(&bot, "shortbow").expect("shortbow id");
         let pickaxe = crate::kit::pack::obj_id(&bot, "bronze_pickaxe").expect("pickaxe id");
         let both = std::collections::HashMap::from([(bow, "Shortbow".to_string()), (pickaxe, "Bronze pickaxe".to_string())]);
-        let plan = super::gear_plan(&bot, &both, fight_weapon_style, style_damage_key);
+        let plan = super::gear_plan(&bot, &both);
         assert_eq!(plan_names(&plan, WEAPON_SLOT), vec!["bronze_pickaxe".to_string()]);
         assert!(plan.values().flatten().all(|entry| entry.name != "shortbow"), "no slot holds the bow: {plan:?}");
         let bow_only = std::collections::HashMap::from([(bow, "Shortbow".to_string())]);
-        assert!(super::gear_plan(&bot, &bow_only, fight_weapon_style, style_damage_key).is_empty(), "bow alone: unarmed");
+        assert!(super::gear_plan(&bot, &bow_only).is_empty(), "bow alone: unarmed");
         bot.combat_style = "ranged".to_string();
-        let plan = super::gear_plan(&bot, &both, fight_weapon_style, style_damage_key);
+        let plan = super::gear_plan(&bot, &both);
         assert_eq!(plan_names(&plan, WEAPON_SLOT), vec!["shortbow".to_string()], "ranged wields the bow only");
         assert!(plan_names(&plan, 5).is_empty(), "the bow is no shield candidate");
     }
@@ -609,15 +566,33 @@ mod tests {
         bot.combat_style = "magic".to_string();
         assert_eq!(super::off_style_armour(&bot), vec![(4, "studded_body".to_string()), (5, "mithril_kiteshield".to_string())], "the arrows stay in the quiver");
         let available = std::collections::HashMap::from([(body, "studded_body".to_string()), (shield, "mithril_kiteshield".to_string()), (hat, "bluewizhat".to_string())]);
-        let plan = super::gear_plan(&bot, &available, fight_weapon_style, style_damage_key);
+        let plan = super::gear_plan(&bot, &available);
         assert!(plan_names(&plan, 4).is_empty() && plan_names(&plan, 5).is_empty(), "no studded body, no kiteshield for magic: {plan:?}");
         assert_eq!(plan_names(&plan, 0), vec!["bluewizhat".to_string()]);
         bot.combat_style = "melee".to_string();
         assert!(super::off_style_armour(&bot).is_empty(), "melee keeps its armour");
         // Studded body needs ranged 20 (unmet here); the kiteshield
         // (defence 20) is melee armour.
-        let plan = super::gear_plan(&bot, &available, fight_weapon_style, style_damage_key);
+        let plan = super::gear_plan(&bot, &available);
         assert_eq!(plan_names(&plan, 5), vec!["mithril_kiteshield".to_string()]);
+    }
+
+    /// The equip script wears what the shared ranking says (the buy plan
+    /// and the brain use it too): kevin_ellis-like levels, rune mace and
+    /// adamant battleaxe owned, the plan's first weapon is the ranking's
+    /// first, and the old flat pick (battleaxe) is not forced.
+    #[test]
+    fn melee_plan_wears_the_ranked_weapon() {
+        let mut bot = stat_bot(80, 75, 80);
+        bot.world.stats.insert(3, (80, 0));
+        bot.combat_style = "melee".to_string();
+        let names = ["rune_mace", "adamant_battleaxe", "rune_full_helm", "rune_platelegs", "rune_kiteshield", "amulet_of_strength", "adamant_platebody"];
+        let plan = super::gear_plan(&bot, &owned(&bot, &names));
+        let wearable: Vec<_> = names.iter().filter_map(|name| lifescape_gamedata::equipment::by_name(name)).collect();
+        let levels = [("attack", 80), ("strength", 80), ("defence", 75), ("hitpoints", 80)];
+        let ranked = lifescape_planner::gear_weapon::best_set(lifescape_gamedata::gear::Style::Melee, &levels, &wearable).ranked;
+        assert_eq!(plan_names(&plan, WEAPON_SLOT).first(), ranked.first().map(|row| &row.piece.name), "script and ranking agree: {ranked:?}");
+        assert_eq!(plan_names(&plan, WEAPON_SLOT).len(), 2, "both stay candidates");
     }
 
     /// A wielded bow is off-style for melee only (the unwield trigger).
@@ -643,20 +618,21 @@ mod tests {
 
     /// Live 2026-11-14 (pia_brown, leo_king) : la hache de bûcheron est
     /// un outil, jamais l'arme de combat quand une vraie arme est
-    /// possédée (masse, épée, dague) ; seule, elle reste mieux que les
+    /// possédée (masse, épée, dague ; le classement du modèle de combat
+    /// place la dague de fer, 4 ticks, devant la masse, 5 ticks) ; seule, elle reste mieux que les
     /// poings.
     #[test]
     fn melee_plan_demotes_woodcutting_axes() {
         let mut bot = stat_bot(54, 54, 54);
         bot.combat_style = "melee".to_string();
-        let plan = super::gear_plan(&bot, &owned(&bot, &["steel_axe", "iron_mace", "iron_dagger"]), fight_weapon_style, style_damage_key);
-        assert_eq!(plan_names(&plan, WEAPON_SLOT).first().map(String::as_str), Some("iron_mace"), "{:?}", plan_names(&plan, WEAPON_SLOT));
+        let plan = super::gear_plan(&bot, &owned(&bot, &["steel_axe", "iron_mace", "iron_dagger"]));
+        assert_eq!(plan_names(&plan, WEAPON_SLOT).first().map(String::as_str), Some("iron_dagger"), "{:?}", plan_names(&plan, WEAPON_SLOT));
         assert_eq!(plan_names(&plan, WEAPON_SLOT).last().map(String::as_str), Some("steel_axe"), "the axe is the last resort");
-        let plan = super::gear_plan(&bot, &owned(&bot, &["bronze_axe", "bronze_sword", "iron_dagger"]), fight_weapon_style, style_damage_key);
+        let plan = super::gear_plan(&bot, &owned(&bot, &["bronze_axe", "bronze_sword", "iron_dagger"]));
         assert_eq!(plan_names(&plan, WEAPON_SLOT).first().map(String::as_str), Some("bronze_sword"));
-        let plan = super::gear_plan(&bot, &owned(&bot, &["steel_axe"]), fight_weapon_style, style_damage_key);
+        let plan = super::gear_plan(&bot, &owned(&bot, &["steel_axe"]));
         assert_eq!(plan_names(&plan, WEAPON_SLOT), vec!["steel_axe".to_string()], "alone, the axe beats fists");
-        let plan = super::gear_plan(&bot, &owned(&bot, &["black_battleaxe", "iron_dagger"]), fight_weapon_style, style_damage_key);
+        let plan = super::gear_plan(&bot, &owned(&bot, &["black_battleaxe", "steel_axe"]));
         assert_eq!(plan_names(&plan, WEAPON_SLOT).first().map(String::as_str), Some("black_battleaxe"), "a battleaxe is a weapon");
     }
 
@@ -670,8 +646,6 @@ mod tests {
         let plan = super::gear_plan(
             &bot,
             &owned(&bot, &["iron_dagger", "shortbow", "longbow", "leather_armour", "bronze_med_helm", "iron_arrow", "bronze_arrow"]),
-            fight_weapon_style,
-            style_damage_key,
         );
         assert_eq!(plan_names(&plan, WEAPON_SLOT).first().map(String::as_str), Some("shortbow"));
         assert!(!plan_names(&plan, WEAPON_SLOT).contains(&"iron_dagger".to_string()));

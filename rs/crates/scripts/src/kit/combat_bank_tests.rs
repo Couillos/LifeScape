@@ -7,7 +7,6 @@ use lifescape_sdk::Bot;
 use super::{combat_keep_ids, food_load, kept_food_surplus, kit_to_withdraw, pack_surplus, planned_kit, trip_verdict, GearPlan, HUNT_MIN_FREE};
 use crate::kit::gear::{gear_plan, owned_gear, WORN_COM_NAME};
 use crate::kit::pack::obj_id;
-use crate::kit::style::{fight_weapon_style, style_damage_key};
 use crate::tables_live::attach_live_tables;
 
 /// Bot hors ligne : niveaux (attaque, défense, force, distance), style.
@@ -62,7 +61,7 @@ fn open_bank(bot: &mut Bot, items: &[(&str, u32)]) {
 }
 
 fn plan_of(bot: &Bot) -> GearPlan {
-    gear_plan(bot, &owned_gear(bot), fight_weapon_style, style_damage_key)
+    gear_plan(bot, &owned_gear(bot))
 }
 
 fn names(bot: &Bot, ids: &[u16]) -> Vec<String> {

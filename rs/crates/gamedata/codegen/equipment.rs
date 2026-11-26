@@ -17,7 +17,7 @@ pub fn generate(manifest_dir: &str) {
         generated.push_str(&format!(
             "    super::StaticWearable {{ name: \"{}\", wearpos: {}, wearpos2: {}, wearpos3: {}, \
              category: {}, attack: {}, defence: {}, strength: {}, prayer: {}, requirements: {}, \
-             quest: {}, tier: {}, rangebonus: {} }},\n",
+             quest: {}, tier: {}, rangebonus: {}, attackrate: {} }},\n",
             crate::escape_for_rust_literal(name),
             crate::int_or(row, "wearpos", -1),
             crate::int_or(row, "wearpos2", -1),
@@ -31,6 +31,7 @@ pub fn generate(manifest_dir: &str) {
             crate::render_opt_str(row.get("quest")),
             crate::int_or(row, "tier", -1),
             crate::int_or(row, "rangebonus", -1),
+            crate::int_or(row, "attackrate", 4),
         ));
     }
     generated.push_str("];\n");

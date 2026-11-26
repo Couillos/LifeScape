@@ -125,6 +125,9 @@ pub fn fight(
     let mut engaged_at = bot.world.ticks;
     let mut attempts = 0u32;
     let mut cold_clicks = 0u32;
+    // The foe the opening debuff went to (`kit::foe_curse`): one cast per foe.
+    let mut cursed_foe: Option<u16> = None;
+    let mut rune_gap_logged = false;
     // Controlled (all three at once) when the wielded category offers it,
     // else the weakest skill right now: unarmed has no controlled entry.
     let mut style: String = if controlled_button(&current_weapon_category(bot)).is_some() {
@@ -362,6 +365,16 @@ pub fn fight(
                         // silently converted to walks and prove nothing, so
                         // they must not burn the cold-click budget (the
                         // approach above is still closing).
+                        // A fresh foe first takes the debuff (user 2026-11-25),
+                        // whatever its answer the attack follows.
+                        if cursed_foe != Some(slot) {
+                            cursed_foe = Some(slot);
+                            let cast = crate::kit::foe_curse::curse_foe(bot, slot)?;
+                            if cast == crate::kit::foe_curse::CastResult::Skipped && !rune_gap_logged && crate::kit::foe_curse::lacks_runes(bot) {
+                                rune_gap_logged = true;
+                                bot.log("no debuff runes in the pack, fighting without curses");
+                            }
+                        }
                         if !attack_npc(bot, slot, no_bank)? {
                             return Ok((kills, true, false));
                         }

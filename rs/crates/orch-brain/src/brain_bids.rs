@@ -547,13 +547,16 @@ pub fn production_costs_for(life: &Life, live: &Value, items: &[(String, i64)], 
         // whatever the seats now: the fleet's seats only gate a bid answer.
         state.with_producer_on(life, rate, &[], |producer| {
             let market = |name: &str| reader.view(name);
-            items
-                .iter()
-                .filter_map(|(item, units)| {
-                    let unit = lifescape_planner::bid_response::production_cost(item, *units, &market, producer)?;
-                    Some((item.clone(), unit.total_for(*units, rate)))
-                })
-                .collect()
+            // One scan: the shared inputs of the items priced once (`scan_memo`).
+            lifescape_planner::scan_memo::scoped(|| {
+                items
+                    .iter()
+                    .filter_map(|(item, units)| {
+                        let unit = lifescape_planner::bid_response::production_cost(item, *units, &market, producer)?;
+                        Some((item.clone(), unit.total_for(*units, rate)))
+                    })
+                    .collect()
+            })
         })
     }, deps)
 }

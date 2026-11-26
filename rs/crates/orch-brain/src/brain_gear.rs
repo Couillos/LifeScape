@@ -45,7 +45,7 @@ use std::sync::{Mutex, OnceLock};
 
 use lifescape_json::Value;
 use lifescape_gamedata::gear::Style;
-use lifescape_planner::{gear_ladder, gear_plan};
+use lifescape_planner::{gear_ladder, gear_plan, gear_smith};
 use lifescape_planner::Life;
 
 use crate::brain::push_history;
@@ -199,6 +199,11 @@ fn gear_free_coins(job: &Job, deps: &crate::brain_deps::BrainDeps) -> i64 {
     drop(store);
     let other: Vec<lifescape_store::Order> = rows.into_iter().filter(|row| !name_of(row.item_id).is_some_and(|name| gear_wearable(&name))).collect();
     (coins - committed_from(&other, None) - deal_coins_from(&job.account, &deals)).max(0)
+}
+
+/// True for a weapon (right-hand wearable): the pieces smithing is weighed for.
+fn gear_weapon(item: &str) -> bool {
+    lifescape_gamedata::equipment::by_name(item).is_some_and(|entry| entry.wearpos == lifescape_gamedata::gear::WEAPON)
 }
 
 /// Expected price of a piece: the median of its last five fills (the
@@ -464,7 +469,16 @@ pub(crate) fn gear_pass(job: &Job, life: &mut Life, live: &Value, deps: &crate::
     let signature = crate::brain_gear_hold::gear_signature(style_name(style), &levels, &owned_wearables);
     let now_tick = crate::brain_stuck::seconds_to_ticks(now as i64);
     let allowed = |item: &str| obtainable_now(service.as_ref(), item, &quests, now);
-    let plan = |budget: i64| gear_plan::plan_gear_from(style, &levels, &quests, &owned, budget, &|item| expected_price(service.as_ref(), item), &allowed);
+    // Smithing weighed against buying (user 2026-11-26): a weapon the
+    // bot can forge costs its missing bars when that is under the market.
+    let smithing = levels.iter().find(|(name, _)| *name == "smithing").map_or(1, |(_, level)| *level);
+    let held = |name: &str| crate::brain_ambition::live_count(live, name);
+    let bar_price = |name: &str| expected_price(service.as_ref(), name);
+    let weapon_price = |item: &str| {
+        let market = expected_price(service.as_ref(), item);
+        if gear_weapon(item) { gear_smith::weighed_price(item, smithing, market, &held, &bar_price) } else { market }
+    };
+    let plan = |budget: i64| gear_plan::plan_gear_from(style, &levels, &quests, &owned, budget, &weapon_price, &allowed);
     let wants = crate::brain_gear_hold::held_wants(&job.account, budget, now_tick, &signature, &plan);
     let wanted: Vec<String> = wants.iter().map(|want| want.item.clone()).collect();
     cancel_stale_bids(job, life, &wanted, deps);
@@ -478,9 +492,11 @@ pub(crate) fn gear_pass(job: &Job, life: &mut Life, live: &Value, deps: &crate::
         let covered = best_ask.is_some_and(|ask| ask <= want.ceiling);
         // A shop the bot's quest points open (Champions' Guild at 32:
         // Scavvo, Valaine) sells it: the step walks there (wave 2 (a)).
-        if covered || gear_plan::shop_route_open(&want.item, &quests) {
+        let smith_it = gear_weapon(&want.item) && gear_smith::smith_beats_buy(&want.item, smithing, best_ask, &held, &bar_price);
+        if covered || smith_it || gear_plan::shop_route_open(&want.item, &quests) {
             if !step_open && !recently_withdrawn(&job.account, &want.item, now) {
-                let why = format!("ask {best_ask:?}, ceiling {}, budget {budget}", want.ceiling);
+                let how = if smith_it && !covered { ", smithed by the bot (bars cheaper than the ask)" } else { "" };
+                let why = format!("ask {best_ask:?}, ceiling {}, budget {budget}{how}", want.ceiling);
                 file_step(job, life, Some(&want.item), style, &why);
                 step_open = true;
                 changed = true;

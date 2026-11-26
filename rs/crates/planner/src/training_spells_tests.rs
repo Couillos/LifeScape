@@ -18,17 +18,18 @@ fn with_book<R>(buy: &[(&str, f64)], values: &[(&str, f64)], held: &[(&str, i64)
 }
 
 #[test]
-fn magic_is_priced_from_confuse() {
-    assert_eq!(magic_priced_from(), 3);
+fn magic_is_priced_from_bones_to_bananas() {
+    // The standalone curses (confuse at 3) are withdrawn (2026-11-25).
+    assert_eq!(magic_priced_from(), 15);
 }
 
 /// A magic climb keeps the runes its D18 options burn between launches:
-/// confuse's body rune and the bananas' bones toward 20, law runes once a
-/// teleport opens below the target, never before.
+/// the bananas' bones toward 20 (no curse runes any more), law runes once
+/// a teleport opens below the target, never before.
 #[test]
 fn a_magic_climb_keeps_its_spell_runes() {
     let low = crate::training::kept_inputs("magic", 20);
-    assert!(low.contains(&"bodyrune".to_string()) && low.contains(&"bones".to_string()), "{low:?}");
+    assert!(low.contains(&"bones".to_string()) && !low.contains(&"bodyrune".to_string()), "{low:?}");
     assert!(!low.contains(&"lawrune".to_string()), "no teleport below 25: {low:?}");
     let high = crate::training::kept_inputs("magic", 40);
     assert!(high.contains(&"lawrune".to_string()) && high.contains(&"naturerune".to_string()) && high.contains(&"chaosrune".to_string()), "{high:?}");
@@ -61,19 +62,16 @@ fn a_staff_pays_its_element() {
     assert!(!varrock.missing.contains(&"airrune".to_string()), "{varrock:?}");
 }
 
-/// Curses on the climb's camp: confuse on chickens at 3, weaken on cows
-/// at 11 (body, water and earth runes).
+/// User 2026-11-25: a curse is a complement to the fight, never a magic
+/// training method: no curse option is priced at any level.
 #[test]
-fn curses_are_priced_on_the_climbs_camp() {
+fn no_curse_is_offered_for_the_magic_climb() {
     let runes = [("bodyrune", 6.0), ("waterrune", 5.0), ("earthrune", 5.0)];
-    let low = with_book(&runes, &[], &[], |prices| spell_options(3, 5, prices));
-    assert!(low.iter().any(|pick| pick.method == "curse:confuse/chickens"), "{low:?}");
-    assert!(!low.iter().any(|pick| pick.method.starts_with("curse:weaken")), "weaken opens at 11");
-    let mid = with_book(&runes, &[], &[], |prices| spell_options(11, 15, prices));
-    let weaken = mid.iter().find(|pick| pick.method == "curse:weaken/cows").expect("weaken priced");
-    let ticks_per_xp = crate::work_rate::prior_rate("curse:weaken/cows", 11).and_then(|rate| rate.ticks_per_xp("magic")).expect("curse rate");
-    assert!((weaken.xp_per_tick - 1.0 / ticks_per_xp).abs() < 1e-9);
-    assert!(weaken.missing.contains(&"bodyrune".to_string()));
+    for (level, target) in [(3, 5), (11, 15), (19, 25), (20, 30)] {
+        let options = with_book(&runes, &[], &[], |prices| spell_options(level, target, prices));
+        assert!(!options.iter().any(|pick| pick.method.starts_with("curse:")), "{level}: {options:?}");
+    }
+    assert!(!crate::spell_methods::all_spell_methods().iter().any(|method| method.starts_with("curse:")));
 }
 
 /// Cheap bones, bananas that sell: bones to bananas pays and wins.

@@ -262,7 +262,7 @@ mod tests {
         assert!(!has("gather:fishing/raw_salmon"), "salmon fishes the trout option");
         let chickens: Vec<&str> = methods.iter().filter(|entry| entry.method == "fight:melee/chickens").map(|entry| entry.style.as_str()).collect();
         assert_eq!(chickens.len(), 4, "{chickens:?}");
-        assert!(methods.iter().any(|entry| entry.method.starts_with("curse:")));
+        assert!(!methods.iter().any(|entry| entry.method.starts_with("curse:")), "the curses ride the fights (2026-11-25)");
         assert!(methods.iter().any(|entry| entry.method.starts_with("fight:magic/") && entry.style == "magic"));
     }
 

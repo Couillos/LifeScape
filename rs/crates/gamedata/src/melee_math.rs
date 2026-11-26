@@ -26,8 +26,8 @@
 
 use crate::npc_combat::NpcCombat;
 
-/// Ticks between two player swings (unarmed, daggers, swords and
-/// scimitars; slower weapons only scale every spot alike).
+/// Ticks between two player swings with no weapon (`attackrate`
+/// default 4); a wielded weapon sets its own (`Fighter::attack_ticks`).
 pub const PLAYER_ATTACK_TICKS: f64 = 4.0;
 /// Ticks per kill spent outside the exchange: finding a free foe,
 /// walking to it, looting, burying the bones, respawn waits. Estimate:
@@ -37,8 +37,6 @@ pub const KILL_OVERHEAD_TICKS: f64 = 60.0;
 pub const REGEN_TICKS_PER_HP: f64 = 100.0;
 /// Combat xp per damage point dealt (the trained melee skill).
 pub const XP_PER_DAMAGE: f64 = 4.0;
-/// Style bonus of the controlled stance (every melee level +1).
-const STYLE_BONUS: i64 = 1;
 /// Ticks between two shots of a shortbow (default `attackrate`).
 pub const RANGED_ATTACK_TICKS: f64 = 4.0;
 /// Ticks between two combat casts.
@@ -82,12 +80,21 @@ pub struct Fighter {
     pub strength_bonus: i64,
     pub defence_bonus: [i64; 3],
     pub offense: Offense,
+    /// Ticks between two melee swings: the wielded weapon's `attackrate`
+    /// (battleaxe 6, mace 5, scimitar 4), 4 unarmed.
+    pub attack_ticks: f64,
+    /// Invisible effective-level boost `[attack, strength, defence]` of
+    /// the pressed style (`melee_style::style_bonus`); controlled `[1;3]`.
+    pub style_bonus: [i64; 3],
+    /// Damage type the pressed button deals (`melee_style::STAB`..):
+    /// `None` rates the best of the three (no weapon known).
+    pub damage_type: Option<usize>,
 }
 
 impl Fighter {
     /// No gear: every bonus 0, melee.
     pub fn naked(attack: i64, strength: i64, defence: i64, hitpoints: i64, combat: i64) -> Fighter {
-        Fighter { attack, strength, defence, hitpoints, combat, attack_bonus: [0; 3], strength_bonus: 0, defence_bonus: [0; 3], offense: Offense::Melee }
+        Fighter { attack, strength, defence, hitpoints, combat, attack_bonus: [0; 3], strength_bonus: 0, defence_bonus: [0; 3], offense: Offense::Melee, attack_ticks: PLAYER_ATTACK_TICKS, style_bonus: [1; 3], damage_type: None }
     }
 
     /// The same fighter shooting: ranged `level`, worn ranged attack
@@ -103,7 +110,10 @@ impl Fighter {
     }
 
     /// The same fighter wearing `gear` (bonuses summed, like the
-    /// server's `equip_get_bonuses`).
+    /// server's `equip_get_bonuses`). The wielded weapon (right hand)
+    /// sets the swing speed, the damage type of the button the fighter
+    /// presses (`melee_style::pressed_skill` at its levels) and that
+    /// button's invisible boost; no weapon: fists, crush.
     pub fn wearing(self, gear: &[crate::equipment::Wearable]) -> Fighter {
         let mut out = Fighter { attack_bonus: [0; 3], strength_bonus: 0, defence_bonus: [0; 3], ..self };
         let lookup = |pairs: &[(String, i64)], key: &str| pairs.iter().find(|(name, _)| name == key).map(|(_, value)| *value).unwrap_or(0);
@@ -113,6 +123,16 @@ impl Fighter {
                 out.defence_bonus[index] += lookup(&piece.defence, key);
             }
             out.strength_bonus += piece.strength;
+        }
+        let weapon = gear.iter().find(|piece| piece.wearpos == crate::gear::WEAPON);
+        out.attack_ticks = weapon.map_or(PLAYER_ATTACK_TICKS, |piece| piece.attackrate.max(1) as f64);
+        let category = weapon.map_or(Some("unarmed"), |piece| piece.category.as_deref());
+        if let Some(category) = category {
+            let skill = crate::melee_style::pressed_skill(category, out.attack, out.strength, out.defence);
+            if let Some(index) = crate::melee_style::damage_index(category, skill) {
+                out.damage_type = Some(index);
+                out.style_bonus = crate::melee_style::style_bonus(skill);
+            }
         }
         out
     }
@@ -173,12 +193,16 @@ pub fn magic_odds(npc: &NpcCombat, level: i64, attack_bonus: i64) -> f64 {
 fn offense_roll(fighter: &Fighter, npc: &NpcCombat) -> (f64, i64, f64) {
     match fighter.offense {
         Offense::Melee => {
-            let effective_attack = fighter.attack + 8 + STYLE_BONUS;
+            let effective_attack = fighter.attack + 8 + fighter.style_bonus[0];
             let npc_defence = npc.defence + 9;
-            let best_chance = (0..3)
-                .map(|index| hit_chance(effective_attack * (fighter.attack_bonus[index] + 64), npc_defence * (npc.defence_bonus[index] + 64)))
-                .fold(0.0, f64::max);
-            (best_chance, max_hit(fighter.strength + 8 + STYLE_BONUS, fighter.strength_bonus), PLAYER_ATTACK_TICKS)
+            let chance = |index: usize| hit_chance(effective_attack * (fighter.attack_bonus[index] + 64), npc_defence * (npc.defence_bonus[index] + 64));
+            // The pressed button's damage type only; the best of the
+            // three when the weapon (so the button) is unknown.
+            let odds = match fighter.damage_type {
+                Some(index) => chance(index),
+                None => (0..3).map(chance).fold(0.0, f64::max),
+            };
+            (odds, max_hit(fighter.strength + 8 + fighter.style_bonus[1], fighter.strength_bonus), fighter.attack_ticks)
         }
         Offense::Ranged { level, attack_bonus, arrow_strength } => {
             let (odds, most) = ranged_roll(npc, level, attack_bonus, arrow_strength);
@@ -220,7 +244,7 @@ pub fn npc_max_hit(name: &str) -> Option<i64> {
 fn npc_damage(fighter: &Fighter, npc: &NpcCombat) -> Option<(f64, i64)> {
     let index = npc.damage_type.melee_index()?;
     let attack_roll = (npc.attack + 9) * (npc.attack_bonus + 64);
-    let defence_roll = (fighter.defence + 8 + STYLE_BONUS) * (fighter.defence_bonus[index] + 64);
+    let defence_roll = (fighter.defence + 8 + fighter.style_bonus[2]) * (fighter.defence_bonus[index] + 64);
     let npc_max = max_hit(npc.strength + 9, npc.strength_bonus);
     let per_tick = hit_chance(attack_roll, defence_roll) * npc_max as f64 / 2.0 / npc.attack_rate as f64;
     Some((per_tick, npc_max))
@@ -311,4 +335,24 @@ mod tests {
         let bronze = estimate(&untrained.shooting(60, 20, super::BRONZE_ARROW_STRENGTH), &giant, 0.0).expect("bronze");
         assert!(archer.kill_ticks < bronze.kill_ticks, "better arrows kill faster");
     }
+
+    /// A wielded weapon sets the swing speed, the damage type of the
+    /// pressed button and its boost (`Fighter::wearing`): a battleaxe
+    /// swings every 6 ticks and slashes on the aggressive button; fists
+    /// swing every 4 and crush.
+    #[test]
+    fn the_wielded_weapon_sets_speed_style_and_damage_type() {
+        let base = Fighter::naked(80, 70, 80, 80, 100);
+        let wear = |names: &[&str]| base.wearing(&names.iter().map(|name| crate::equipment::by_name(name).expect("item")).collect::<Vec<_>>());
+        let axe = wear(&["adamant_battleaxe"]);
+        assert_eq!((axe.attack_ticks, axe.damage_type), (6.0, Some(1)), "slash");
+        assert_eq!(axe.style_bonus, [0, 3, 0], "weakest strength: aggressive");
+        let fists = wear(&[]);
+        assert_eq!((fists.attack_ticks, fists.damage_type), (4.0, Some(2)), "fists crush");
+        let giant = by_name("giant").expect("giant");
+        let slow = estimate(&Fighter { strength_bonus: 40, attack_bonus: [0, 30, 0], ..axe }, &giant, 0.0).expect("slow");
+        let quick = estimate(&Fighter { strength_bonus: 40, attack_bonus: [0, 30, 0], attack_ticks: 4.0, ..axe }, &giant, 0.0).expect("quick");
+        assert!((slow.kill_ticks / quick.kill_ticks - 1.5).abs() < 1e-9, "same bonuses, 6 ticks against 4: 1.5x slower");
+    }
 }
+

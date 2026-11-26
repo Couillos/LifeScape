@@ -5,15 +5,30 @@ use lifescape_gamedata::equipment::Wearable;
 use lifescape_gamedata::gear::{score, wieldable, Style, SHIELD, WEAPON};
 
 use crate::gear_plan::{is_tool, PLAN_SLOTS};
+use crate::gear_weapon::best_set;
 
 /// Owned wearables the bot keeps (never listed for sale): for every
 /// style and slot, the best piece it may wear now and any better one it
 /// cannot wear yet. Lower pieces are surplus once a better one is owned.
+/// The melee weapon is the combat model's pick (`gear_weapon`: speed,
+/// foe, pressed style), not the flat score: a rune mace the bot wears
+/// is never surplus under a battleaxe the flat score liked better.
 pub fn kept_gear(levels: &[(&str, i64)], quests_done: &[&str], owned: &[String]) -> Vec<String> {
     let entries: Vec<Wearable> = owned.iter().filter(|name| !is_tool(name)).filter_map(|name| lifescape_gamedata::equipment::by_name(name)).collect();
     let mut keep = Vec::new();
+    let wearable_now: Vec<Wearable> = entries.iter().filter(|entry| wieldable(entry, levels, quests_done)).cloned().collect();
+    let melee_weapon = best_set(Style::Melee, levels, &wearable_now).ranked.first().map(|top| top.piece.clone());
     for style in [Style::Melee, Style::Ranged, Style::Magic] {
         for wearpos in PLAN_SLOTS {
+            if style == Style::Melee && wearpos == WEAPON {
+                if let Some(top) = &melee_weapon {
+                    let flat = score(top, style);
+                    keep.push(top.name.clone());
+                    // A better weapon it cannot wield yet stays too.
+                    keep.extend(entries.iter().filter(|entry| entry.wearpos == WEAPON && !wieldable(entry, levels, quests_done) && score(entry, style) >= flat).map(|entry| entry.name.clone()));
+                    continue;
+                }
+            }
             let best_now = entries.iter().filter(|entry| entry.wearpos == wearpos && wieldable(entry, levels, quests_done)).map(|entry| score(entry, style)).max();
             for entry in entries.iter().filter(|entry| entry.wearpos == wearpos) {
                 let value = score(entry, style);
@@ -45,6 +60,11 @@ pub fn spare_gear_units(stacks: &[(String, i64)], gear: &[String], keep: &[Strin
 /// for `style`: bought or delivered, not worn yet.
 pub fn unworn_upgrade(style: Style, levels: &[(&str, i64)], quests_done: &[&str], owned: &[String], worn: &[String]) -> Option<String> {
     let worn_entries: Vec<Wearable> = worn.iter().filter_map(|name| lifescape_gamedata::equipment::by_name(name)).collect();
+    if style == Style::Melee {
+        if let Some(weapon) = unworn_weapon(levels, quests_done, owned, &worn_entries) {
+            return Some(weapon);
+        }
+    }
     let mut best: Option<(usize, i64, String)> = None;
     for name in owned.iter().filter(|name| !worn.contains(name) && !is_tool(name)) {
         let Some(entry) = lifescape_gamedata::equipment::by_name(name) else { continue };
@@ -53,6 +73,10 @@ pub fn unworn_upgrade(style: Style, levels: &[(&str, i64)], quests_done: &[&str]
             continue;
         }
         if entry.wearpos == WEAPON && style != Style::Ranged && entry.wearpos2 == SHIELD {
+            continue;
+        }
+        // The melee weapon is `unworn_weapon`'s (combat model).
+        if entry.wearpos == WEAPON && style == Style::Melee {
             continue;
         }
         let value = score(&entry, style);
@@ -64,4 +88,24 @@ pub fn unworn_upgrade(style: Style, levels: &[(&str, i64)], quests_done: &[&str]
         }
     }
     best.map(|(_, _, name)| name)
+}
+
+/// The melee weapon to put on: the combat model's pick among the owned
+/// weapons the bot may wield (`gear_weapon::best_set`), when it is not
+/// the one in hand and beats it (a worn tool never counts: the
+/// ranking leaves tools out). `None`: already holding the best.
+fn unworn_weapon(levels: &[(&str, i64)], quests_done: &[&str], owned: &[String], worn_entries: &[Wearable]) -> Option<String> {
+    let wearable: Vec<Wearable> = owned.iter().filter(|name| !is_tool(name)).filter_map(|name| lifescape_gamedata::equipment::by_name(name)).filter(|entry| wieldable(entry, levels, quests_done)).collect();
+    let ranked = best_set(Style::Melee, levels, &wearable).ranked;
+    let top = ranked.first()?;
+    let held = worn_entries.iter().find(|entry| entry.wearpos == WEAPON && !is_tool(&entry.name));
+    match held {
+        Some(held) if held.name == top.piece.name => None,
+        // Held and ranked: only a strictly better worth swaps (no flip-flop on a tie).
+        Some(held) => match ranked.iter().find(|row| row.piece.name == held.name) {
+            Some(row) if top.worth <= row.worth + 1e-9 => None,
+            _ => Some(top.piece.name.clone()),
+        },
+        None => Some(top.piece.name.clone()),
+    }
 }

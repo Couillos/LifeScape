@@ -495,7 +495,9 @@ pub fn maybe_list_surplus(job: &Job, life: &Life, deps: &crate::brain_deps::Brai
     // An open quest keeps its objects (2026-11-14, bh99tw2f: its own
     // listings locked every banked air talisman): a listing that locks
     // them is cut first, and they are never offered below.
-    let reserved = lifescape_planner::reserved_quest_objects(life);
+    let mut reserved = lifescape_planner::reserved_quest_objects(life);
+    // One debuff load of a fighter stays (live 2026-11-25: its own listing locked the body runes).
+    crate::brain_debuff_runes::reserve(&live, &mut reserved);
     crate::brain_quest_gate::release_for_quests(&service, &job.account, &stacks, &reserved, deps);
     let mut selling: Vec<lifescape_store::Order> = service
         .read_store()

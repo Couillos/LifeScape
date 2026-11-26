@@ -218,3 +218,7 @@ pub(crate) fn volume_24h_of(service: &MarketService, item_id: i64, clock: i64) -
 #[cfg(test)]
 #[path = "brain_market_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "brain_wait_bench_tests.rs"]
+mod wait_bench;

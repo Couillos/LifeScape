@@ -105,6 +105,15 @@ pub fn draw_goal_origin(life: &Life, level_of: &dyn Fn(&str) -> u8, ticks_since:
 /// open milestone banned or unworkable: `MilestonesBanned`, the side goal
 /// path (D-SIDE), the ambition untouched.
 pub fn draw_goal_origin_with(life: &Life, level_of: &dyn Fn(&str) -> u8, ticks_since: &dyn Fn(i64) -> u64, quarantined: &dyn Fn(&str) -> bool) -> Result<(GoalKind, Option<String>), NoGoal> {
+    draw_goal_origin_held(life, level_of, ticks_since, quarantined, &|_| 0)
+}
+
+/// `draw_goal_origin_with` knowing the units held (`held_of`): an Equip
+/// milestone waiting on a buy nobody fills (`equip_buy_wait`) is skipped until
+/// the piece is in hand, so the ambition's next milestone is worked
+/// (user 2026-11-26). `draw_goal_origin_with` reads nothing held: such a
+/// milestone stays skipped while its buy is parked.
+pub fn draw_goal_origin_held(life: &Life, level_of: &dyn Fn(&str) -> u8, ticks_since: &dyn Fn(i64) -> u64, quarantined: &dyn Fn(&str) -> bool, held_of: &dyn Fn(&str) -> i64) -> Result<(GoalKind, Option<String>), NoGoal> {
     // A quoting market maker (plan Q6) keeps its post for good.
     if crate::market_maker::quoting(life) {
         return Ok((GoalKind::MakeMarket, None));
@@ -122,7 +131,8 @@ pub fn draw_goal_origin_with(life: &Life, level_of: &dyn Fn(&str) -> u8, ticks_s
         return Ok((GoalKind::MakeMoney, None));
     }
     if ambition.kind != crate::ambition::GENERALIST {
-        let cooled = crate::cooldown::cooled_keys(&life.history, ticks_since);
+        let mut cooled = crate::cooldown::cooled_keys(&life.history, ticks_since);
+        cooled.extend(crate::equip_buy_wait::waiting_keys(life, held_of));
         let sick = |method: &str| quarantined(method) || crate::cooldown::method_cooled(&cooled, method);
         if let Some(stone) = crate::ambition::next_feasible_milestone(ambition, &avoid, &sick, &cooled) {
             return Ok((crate::ambition::goal_for_milestone(stone), Some(stone.id.clone())));

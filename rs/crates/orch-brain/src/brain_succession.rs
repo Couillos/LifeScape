@@ -230,7 +230,13 @@ pub(crate) fn draw_next_with(life: &mut Life, live: &Value, whole: bool, deps: &
     // (`spend_goal::may_draw`: the goal after a spend goal is the
     // ambition's). It keeps its slot ahead of the milestone draw.
     let spend_answer = |life: &Life| (!quoting && !alcher && !owed).then(|| crate::brain_spend::spend_goal_for(life, live, deps)).flatten();
-    let planned = || lifescape_planner::draw_goal_origin_with(life, &level_of, &ticks_since, &sick);
+    let held_of = |item: &str| crate::brain_ambition::live_count(live, item);
+    let planned = || lifescape_planner::draw_goal_origin_held(life, &level_of, &ticks_since, &sick, &held_of);
+    // An equip milestone set aside on a buy nobody fills
+    // (`planner::equip_buy_wait`, user 2026-11-26) is skipped by `planned`: the
+    // set-aside draw then weighs the ambition's next milestone BEFORE the
+    // market (the market answer stays the fallback, whole market).
+    let ambition_first = whole && !lifescape_planner::equip_buy_wait::waiting_keys(life, &held_of).is_empty();
     // The overall bot (user 2026-11-24) weighs the direct climb, the spend
     // goal and the market in one currency, highscore progress per tick
     // (`brain_overall`): the milestone order below is for the others.
@@ -239,7 +245,7 @@ pub(crate) fn draw_next_with(life: &mut Life, live: &Value, whole: bool, deps: &
         crate::brain_overall::draw_goal(life, live, deps)
     } else {
         crate::brain_draw_order::answered_first(
-            whole || alcher || quoting,
+            (whole && !ambition_first) || alcher || quoting,
             &|| spend_answer(life),
             &|| match planned() {
                 Ok((goal, Some(origin))) => Some((goal, origin)),

@@ -76,6 +76,13 @@ pub(crate) fn quest_done(pass: &mut LaunchPass, position: usize) -> Result<Vec<S
 pub(crate) fn build_ctx(pass: &mut LaunchPass, position: usize, quests_done: Vec<String>) -> Picked {
     let deps = &pass.deps.clone();
     let job = pass.job;
+    // A node that still names a standalone curse (withdrawn 2026-11-25:
+    // the curses ride the fights) is re-resolved before the guide's pick,
+    // which keeps a node's method it already has.
+    if lifescape_planner::spell_methods::withdraw_retired(&mut pass.life.nodes[position]) {
+        crate::logln!("brain {}: {} named a standalone curse (withdrawn), resolved again", job.account, pass.life.nodes[position].id);
+        pass.dirty = true;
+    }
     let ctx_phase = crate::cpu_profile::phase("ctx.build");
     let mut ctx = {
         let node = pass.life.nodes[position].clone();

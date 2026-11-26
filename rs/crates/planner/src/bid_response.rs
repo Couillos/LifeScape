@@ -322,6 +322,11 @@ struct Step {
 }
 
 fn cost_at(item: &str, units: i64, market: &dyn Fn(&str) -> Option<BookView>, bot: &Producer, step: Step) -> Option<UnitCost> {
+    // Memoised inside one scan (`scan_memo`): same answer.
+    crate::scan_memo::cost((item.to_string(), units, step.depth, step.train, step.dest), || cost_at_priced(item, units, market, bot, step))
+}
+
+fn cost_at_priced(item: &str, units: i64, market: &dyn Fn(&str) -> Option<BookView>, bot: &Producer, step: Step) -> Option<UnitCost> {
     let view = market(item);
     if step.depth > 0 && (bot.held)(item) >= units {
         let bid = view.as_ref().and_then(BookView::best_bid).unwrap_or(0).max(0) as f64;
@@ -371,7 +376,7 @@ fn make_cost(item: &str, units: i64, market: &dyn Fn(&str) -> Option<BookView>, 
         // with a free seat (the bots there now and the ones a bid answer
         // engaged), none when every open site is full.
         let cooled_sites = crate::cooldown::cooled_sites(bot.cooled, &leg.method);
-        let Some(site) = leg_site_seated(&leg.method, step.dest, bot.combat, bot.free_pass, bot.seats, &cooled_sites) else { continue };
+        let Some(site) = crate::scan_memo::site(&leg.method, step.dest, || leg_site_seated(&leg.method, step.dest, bot.combat, bot.free_pass, bot.seats, &cooled_sites)) else { continue };
         let mut candidate = UnitCost {
             coins: 0.0,
             ticks: 6000.0 / rate,
@@ -495,19 +500,24 @@ pub struct TrainingRow {
 pub fn training_rows(train: &[(String, u8, u8)], market: &dyn Fn(&str) -> Option<BookView>, bot: &Producer) -> Option<Vec<TrainingRow>> {
     let mut out = Vec::new();
     for (skill, from, to) in train {
-        let mut methods = vec![crate::tranches::reach_method(skill, *from)];
-        let mut open: Vec<String> = crate::training_production::candidates(skill).into_iter().filter(|candidate| candidate.level <= *from).map(|candidate| candidate.method).collect();
-        open.extend(magic_climbs(skill, *from));
-        for method in open {
-            if !methods.contains(&method) {
-                methods.push(method);
-            }
-        }
-        let net = |row: &TrainingRow| row.coins.max(0.0) + row.ticks * bot.coin_rate - row.products_value;
-        let best = methods.iter().filter_map(|method| training_row(skill, method, *from, *to, market, bot)).min_by(|left, right| net(left).total_cmp(&net(right)))?;
-        out.push(best);
+        // Memoised inside one scan (`scan_memo`): same answer.
+        out.push(crate::scan_memo::row(skill, *from, *to, || best_training_row(skill, *from, *to, market, bot))?);
     }
     Some(out)
+}
+
+/// One skill trained with the cheapest method open at its level.
+fn best_training_row(skill: &str, from: u8, to: u8, market: &dyn Fn(&str) -> Option<BookView>, bot: &Producer) -> Option<TrainingRow> {
+    let mut methods = vec![crate::tranches::reach_method(skill, from)];
+    let mut open: Vec<String> = crate::training_production::candidates(skill).into_iter().filter(|candidate| candidate.level <= from).map(|candidate| candidate.method).collect();
+    open.extend(magic_climbs(skill, from));
+    for method in open {
+        if !methods.contains(&method) {
+            methods.push(method);
+        }
+    }
+    let net = |row: &TrainingRow| row.coins.max(0.0) + row.ticks * bot.coin_rate - row.products_value;
+    methods.iter().filter_map(|method| training_row(skill, method, from, to, market, bot)).min_by(|left, right| net(left).total_cmp(&net(right)))
 }
 
 /// Every F2P combat spell open at `level` on the magic tranche's spot
@@ -761,13 +771,15 @@ pub fn ranked_opportunities(books: &[(String, BookView)], market: &dyn Fn(&str) 
     if bot.ironman {
         return Vec::new();
     }
-    let mut out: Vec<Opportunity> = books
-        .iter()
-        .filter(|(item, _)| answers_now(bot.seed, item, bot.tick))
-        .filter(|(item, _)| !crate::obtain_legs::production_legs(item).is_empty())
-        .filter_map(|(item, view)| opportunity(item, view, market, bot))
-        .filter(|found| preempts(found, bot.coin_rate))
-        .collect();
+    let mut out: Vec<Opportunity> = crate::scan_memo::scoped(|| {
+        books
+            .iter()
+            .filter(|(item, _)| answers_now(bot.seed, item, bot.tick))
+            .filter(|(item, _)| !crate::obtain_legs::production_legs(item).is_empty())
+            .filter_map(|(item, view)| opportunity(item, view, market, bot))
+            .filter(|found| preempts(found, bot.coin_rate))
+            .collect()
+    });
     out.sort_by(|left, right| right.score.total_cmp(&left.score).then_with(|| left.item.cmp(&right.item)));
     out
 }

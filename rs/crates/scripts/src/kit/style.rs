@@ -1,7 +1,9 @@
 //! Melee style: which combat button trains which skill, and the
 //! rotation between attack/strength/defence. Moved out of the melee
-//! script: `kit::fight` presses through `set_style`, `kit::gear` scores
-//! through `fight_weapon_style` + `style_damage_key`.
+//! script: `kit::fight` presses through `set_style`. The gear ranking
+//! models the same press (controlled when `controlled_button` exists,
+//! else `weakest_melee`) through `gamedata::melee_style`, which owns the
+//! damage type per button and the style boost.
 
 #![forbid(unsafe_code)]
 
@@ -60,23 +62,7 @@ pub(crate) fn next_style(bot: &Bot, current: &str) -> Option<&'static str> {
 
 /// Weakest of attack/strength/defence right now.
 pub(crate) fn weakest_melee(bot: &Bot) -> &'static str {
-
-    let (attack, strength, defence) =
-        (melee_stat(bot, "attack"), melee_stat(bot, "strength"), melee_stat(bot, "defence"));
-    if attack <= strength && attack <= defence {
-        "attack"
-    } else if strength <= defence {
-        "strength"
-    } else {
-        "defence"
-    }
-}
-
-/// The style `fight` presses for this category: controlled when the
-/// revision offers it, else the weakest skill right now. Shared with the
-/// gear planner so the scored bonus is the trained bonus.
-pub(crate) fn fight_weapon_style(bot: &Bot, category: &str) -> &'static str {
-    if controlled_button(category).is_some() { "controlled" } else { weakest_melee(bot) }
+    lifescape_gamedata::melee_style::weakest(melee_stat(bot, "attack"), melee_stat(bot, "strength"), melee_stat(bot, "defence"))
 }
 
 /// Combat style buttons per weapon category (player_attackstyles data).
@@ -195,57 +181,6 @@ pub fn trained_skill(bot: &Bot) -> Option<&'static str> {
     live_style_index(bot).and_then(|index| live_skill(&category, index))
 }
 
-/// A scimitar's speed beats a 2h sword's raw bonus: one-handed slashers win
-/// ties (strategy, not game data).
-pub(crate) fn weapon_weight(category: &str) -> f64 {
-    match category {
-        "weapon_slash" => 1.0,
-        "weapon_stab" => 0.9,
-        // Maces (spiked) hit like blunt weapons: 0.5 ranked an iron mace
-        // under an iron dagger (live 2026-11-14, leo_king).
-        "weapon_axe" | "weapon_blunt" | "weapon_spiked" => 0.85,
-        "weapon_pickaxe" => 0.7,
-        "weapon_2h_sword" | "weapon_spear" => 0.6,
-        _ => 0.5,
-    }
-}
-
-/// Attack bonus the bot's next button actually trains with, per weapon
-/// category: the revision ties each combat button to one damagetype
-/// (slash/stab/crush), and the bot presses the button for the skill it
-/// trains (style_buttons) or the controlled button when the category
-/// offers one. Unknown pairs fall back to the best bonus.
-/// Sources (read-only): content/scripts/skill_combat/configs/combat.dbrow
-/// (weapon_*_table damagestyle/damagetype rows: slash_table is
-/// acc/agg/con/def on slash/slash/stab/slash, stab_table acc/agg/agg/def
-/// on stab/stab/slash/stab, blunt_table all crush, axe_table
-/// acc/agg/agg/def on slash/slash/crush/slash, pickaxe_table on
-/// stab/stab/crush/stab, spear_table all controlled on
-/// stab/slash/crush/stab, spiked_table acc/agg/con/def on
-/// crush/crush/stab/crush, claws_table like slash, polearm_table
-/// con/agg/def on stab/slash/stab, unarmed/staff all crush) crossed with
-/// content/.../player/player_attackstyles.rs2 (button suffix -> style).
-pub(crate) fn style_damage_key(category: &str, style: &str) -> Option<&'static str> {
-    match (category, style) {
-        ("weapon_slash" | "weapon_claws", "controlled") => Some("stab"),
-        ("weapon_slash" | "weapon_claws", _) => Some("slash"),
-        ("weapon_stab", _) => Some("stab"),
-        ("weapon_blunt", _) => Some("crush"),
-        ("weapon_axe" | "weapon_2h_sword", _) => Some("slash"),
-        ("weapon_scythe", "strength") => Some("stab"),
-        ("weapon_scythe", _) => Some("slash"),
-        ("weapon_pickaxe", _) => Some("stab"),
-        ("weapon_spear", _) => Some("stab"),
-        ("weapon_spiked", "controlled") => Some("stab"),
-        ("weapon_spiked", _) => Some("crush"),
-        ("weapon_polearm", "controlled") => Some("stab"),
-        ("weapon_polearm", "defence") => Some("stab"),
-        ("weapon_polearm", _) => Some("slash"),
-        ("unarmed", _) => Some("crush"),
-        _ => None,
-    }
-}
-
 /// Press the button for `skill` and confirm the server took it: true
 /// when live `%com_mode` matches the button's index. A dropped press
 /// (invisible tab, delay queue) is retried twice, then logged loudly so
@@ -283,7 +218,7 @@ pub(crate) fn set_style(bot: &mut Bot, skill: &str) -> Result<bool, ScriptError>
 
 #[cfg(test)]
 mod tests {
-    use super::{controlled_button, current_skill, live_skill, live_style_index, melee_stat, next_style, style_button_index, style_buttons, style_damage_key, weakest_melee, COM_MODE_VARP};
+    use super::{controlled_button, current_skill, live_skill, live_style_index, melee_stat, next_style, style_button_index, style_buttons, weakest_melee, COM_MODE_VARP};
     use crate::tables_live::attach_live_tables;
     use lifescape_sdk::Bot;
 
@@ -333,18 +268,19 @@ mod tests {
         assert_eq!(controlled_button("weapon_blunt"), None);
     }
 
-    /// Style map covers the buttons the bot presses (dbrow damagetypes x
-    /// player_attackstyles suffixes); unknown categories fall back to max.
+    /// The button the fight presses and the style the gear ranking models
+    /// are one rule (`gamedata::melee_style`): controlled exactly where a
+    /// controlled button exists, else the weakest skill.
     #[test]
-    fn style_damage_follows_the_pressed_button() {
-        assert_eq!(style_damage_key("weapon_stab", "attack"), Some("stab"));
-        assert_eq!(style_damage_key("weapon_blunt", "defence"), Some("crush"));
-        assert_eq!(style_damage_key("weapon_axe", "strength"), Some("slash"));
-        assert_eq!(style_damage_key("weapon_pickaxe", "attack"), Some("stab"));
-        assert_eq!(style_damage_key("weapon_spear", "attack"), Some("stab"));
-        assert_eq!(style_damage_key("weapon_polearm", "controlled"), Some("stab"));
-        assert_eq!(style_damage_key("unarmed", "defence"), Some("crush"));
-        assert_eq!(style_damage_key("weapon_bow", "attack"), None, "ranged: max fallback");
+    fn pressed_style_is_the_one_the_ranking_models() {
+        use lifescape_gamedata::melee_style::{offers_controlled, pressed_skill};
+        let bot = stat_bot(80, 70, 75);
+        let fight_weapon_style = |bot: &lifescape_sdk::Bot, category: &str| if controlled_button(category).is_some() { "controlled" } else { weakest_melee(bot) };
+        for category in ["weapon_slash", "weapon_spiked", "weapon_claws", "weapon_spear", "weapon_polearm", "weapon_axe", "weapon_blunt", "weapon_stab", "weapon_2h_sword", "unarmed"] {
+            assert_eq!(controlled_button(category).is_some(), offers_controlled(category), "{category}");
+            assert_eq!(fight_weapon_style(&bot, category), pressed_skill(category, 80, 75, 70), "{category}");
+        }
+        assert_eq!(fight_weapon_style(&bot, "weapon_blunt"), "defence", "defence 70 is the weakest");
     }
 
     /// Every pressed button resolves to the com_mode index the server

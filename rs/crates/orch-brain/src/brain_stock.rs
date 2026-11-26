@@ -14,10 +14,9 @@
 //! - slice duration: the tranche's XP at the yield's derived XP per 6000;
 //! - held: the free stacks (pack + bank, net of listings and seller
 //!   deals) plus the units bought in flight;
-//! - unit ceiling: the public value, the current traded price, else the
-//!   best ask, never over the cheapest F2P keeper's price (beyond, the
-//!   shop is the way, plan marché §3.2), at least the public floor
-//!   (credibility §3.6);
+//! - unit ceiling: the current traded price, else the best ask, the shop's
+//!   price only when the market has none (never a cap); an object a shop
+//!   sells goes there first (`brain_stock_shop`), the rest to the market;
 //! - budget: `STOCK_BUDGET_PCT` of the free wallet (coins minus every
 //!   resting buy and in-flight deal);
 //! - an object another motive already bids (a need, gear, a tool) is
@@ -107,16 +106,10 @@ pub fn slice_consumption(book: &crate::rates_estimator::YieldBook, slices: &[Wor
 }
 
 /// Unit ceiling of a stock bid: the current traded price, else the best
-/// ask, never over the cheapest F2P keeper's price (the shop alone when
-/// the book has none); `None` without any public price.
+/// ask; the shop's price only when the market has none (never a cap, user
+/// 2026-11-26: Aubury's 4-coin runes held bids at 4 against a 13-20 market).
 pub fn stock_ceiling(current: Option<i64>, best_ask: Option<i64>, merchant: Option<i64>) -> Option<i64> {
-    let book = current.or(best_ask).filter(|price| *price >= 1);
-    let ceiling = match (book, merchant.filter(|price| *price >= 1)) {
-        (Some(book), Some(shop)) => book.min(shop),
-        (Some(book), None) => book,
-        (None, shop) => shop?,
-    };
-    Some(ceiling)
+    current.or(best_ask).filter(|price| *price >= 1).or(merchant.filter(|price| *price >= 1))
 }
 
 /// Resting `stock` bids to cancel under `plan`, with their reason: not
@@ -135,23 +128,24 @@ pub fn stale_stock(rows: &[lifescape_store::Order], plan: &[StockLine], claimed:
         .collect()
 }
 
-/// One stock pass. Returns the bids placed or kept.
-pub fn stock_pass(job: &Job, life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> usize {
+/// One stock pass. Returns the bids placed or kept and the shop errands
+/// the caller files (`brain_stock_shop`: shop first, then the market).
+pub fn stock_pass(job: &Job, life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> (usize, Vec<crate::brain_stock_shop::ShopLeg>) {
     if life.profile.ironman {
-        return 0;
+        return (0, Vec::new());
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|span| span.as_secs_f64()).unwrap_or(0.0);
     {
         let mut table = last_pass().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if table.get(&job.account).is_some_and(|last| now - last < STOCK_EVERY_SECS) {
-            return 0;
+            return (0, Vec::new());
         }
         table.insert(job.account.clone(), now);
     }
-    let Some(service) = deps.market.clone() else { return 0 };
+    let Some(service) = deps.market.clone() else { return (0, Vec::new()) };
     let levels = crate::brain_market::live_levels(live);
     if levels.is_empty() {
-        return 0;
+        return (0, Vec::new());
     }
     let level_of = |skill: &str| levels.iter().find(|(name, _)| name == skill).map(|(_, level)| *level).unwrap_or(1);
     let slices = stock_target::work_slices(life, &level_of);
@@ -194,8 +188,15 @@ pub fn stock_pass(job: &Job, life: &Life, live: &Value, deps: &crate::brain_deps
     };
     let budget = crate::brain_gear::free_coins(job, None, deps).saturating_mul(stock_target::STOCK_BUDGET_PCT) / 100;
     let view = StockView { held: &held, resting: &resting, ceiling_of: &ceiling_of, market_affinity: life.profile.market_affinity, budget };
-    let plan = stock_target::stock_plan(&needs, &view);
-    let mut placed = 0;
+    let mut plan = stock_target::stock_plan(&needs, &view);
+    // The debuff runes (standing kit) ride along, never a blocking need,
+    // skipped when the slices already stock that rune; the
+    // sales pass withholds one load itself, so they are not `kept` whole.
+    let own: Vec<String> = plan.iter().map(|line| line.item.clone()).collect();
+    let skip = |item: &str| own.iter().any(|name| name == item) || id_of(item).is_some_and(|id| foreign.contains(&id) || claimed.contains(&id));
+    plan.extend(crate::brain_debuff_runes::stock_lines(i64::from(level_of("magic")), &view, &skip));
+    let (mut placed, mut legs) = (0, Vec::new());
+    let wanted = crate::brain_wishlist::wanted_names(life);
     for line in &plan {
         let Some(id) = id_of(&line.item) else { continue };
         let (qty, ceiling) = match line.step {
@@ -203,6 +204,9 @@ pub fn stock_pass(job: &Job, life: &Life, live: &Value, deps: &crate::brain_deps
             StockStep::Keep { ceiling: Some(ceiling) } => (1, ceiling),
             _ => continue,
         };
+        let route = if matches!(line.step, StockStep::Bid { .. }) { crate::brain_stock_shop::route(&job.account, &line.item, &wanted, now) } else { crate::brain_stock_shop::Route::Market };
+        if route == crate::brain_stock_shop::Route::Shop { legs.push(crate::brain_stock_shop::ShopLeg { item: line.item.clone(), qty }) }
+        if route != crate::brain_stock_shop::Route::Market { continue }
         match crate::market_reprice::keep_bid(&service, &job.account, id, qty, ceiling, crate::market_lineage::STOCK) {
             Ok(crate::market_reprice::StandingBid::Placed { price, .. }) => {
                 placed += 1;
@@ -212,13 +216,12 @@ pub fn stock_pass(job: &Job, life: &Life, live: &Value, deps: &crate::brain_deps
             Err(error) => crate::logln!("brain {}: stock {} bid refused: {error}", job.account, line.item),
         }
     }
-    let wanted = crate::brain_wishlist::wanted_names(life);
     for (order, reason) in stale_stock(&rows, &plan, &claimed, &wanted, &name_of) {
         let reply = service.handle(&object(vec![MarketOp::Cancel.field(), ("account", str_value(&job.account)), ("order", Value::Int(order)), ("reason", str_value(reason))]));
         crate::logln!("brain {}: stock bid {order} withdrawn ({reason}, {:?})", job.account, reply.get("ok").as_bool());
     }
-    kept_table().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(job.account.clone(), plan.iter().map(|line| line.item.clone()).collect());
-    placed
+    kept_table().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(job.account.clone(), own);
+    (placed, legs)
 }
 
 #[cfg(test)]

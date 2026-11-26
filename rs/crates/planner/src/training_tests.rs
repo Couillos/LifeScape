@@ -76,10 +76,11 @@ fn smithing_cuts_mark_every_unlock_that_matters() {
 }
 
 #[test]
-fn priced_tranches_are_smithing_and_magic_from_confuse() {
+fn priced_tranches_are_smithing_and_magic_from_bananas() {
     assert!(priced_at_resolve("smithing", 1));
     assert!(!priced_at_resolve("magic", 2), "wind strike alone below confuse");
-    assert!(priced_at_resolve("magic", 3));
+    assert!(!priced_at_resolve("magic", 3), "the curses are withdrawn (2026-11-25)");
+    assert!(priced_at_resolve("magic", 15));
     assert!(priced_at_resolve("magic", 21));
     assert!(!priced_at_resolve("fishing", 50));
 }

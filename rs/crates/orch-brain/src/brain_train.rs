@@ -207,7 +207,7 @@ pub(crate) fn pick_from_guide(set: &GuideSet, climb: &Climb, life: &Life, bot: &
     let spending = lifescape_planner::spend_goal::is_spend_origin(life.goal_origin.as_deref());
     let lines: Vec<TrainingRow> = climb_lines(set, climb.skill, climb.level, bot.quests_done, stock)
         .into_iter()
-        .filter(|row| !sick(&row.method) && (!spending || row.supply == Supply::Market))
+        .filter(|row| !sick(&row.method) && !lifescape_planner::spell_methods::is_retired(&row.method) && (!spending || row.supply == Supply::Market))
         .collect();
     let best_profit = d17_of(set, climb.level, bot.quests_done);
     let food_short = |method: &str| climb.food.and_then(|food| food(method));

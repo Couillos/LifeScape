@@ -506,6 +506,8 @@ fn expand_quest_inner(quest: &str, profile: &Profile, counter: &mut usize, level
 pub fn resolve_ready(node: &mut Node, ctx: &ReadyCtx) {
     node.batch = 0;
     node.buys_inputs = false;
+    // A standalone curse (withdrawn 2026-11-25) never resolves again.
+    crate::spell_methods::withdraw_retired(node);
     // A method a dependency cycle went through never resolves again
     // (`lifecycle_cycle`).
     let excluded = node.excluded.clone();

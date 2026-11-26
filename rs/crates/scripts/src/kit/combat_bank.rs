@@ -32,7 +32,6 @@ use lifescape_sdk::Bot;
 use crate::kit::bank::{heal_at_bank, live_bank_booths, nearest_bank};
 use crate::kit::gear::{equip_logged, gear_plan, owned_gear, worn_obj, AMMO_SLOT, WEAPON_SLOT};
 use crate::kit::pack::{free_slots, obj_id, pack_slots, pack_total};
-use crate::kit::style::{fight_weapon_style, style_damage_key};
 use crate::skill_walk::walk_checked_at;
 use crate::ScriptError;
 
@@ -106,11 +105,27 @@ pub fn magic_ammo(bot: &Bot) -> Vec<String> {
     runes
 }
 
+/// Runes of the opening debuff (`kit::foe_curse`) a melee or ranged trip
+/// keeps and tops up: obj and units for `CASTS_PER_LOAD` casts at the
+/// magic level; none for a magic run (its own spells) or below confuse.
+pub fn debuff_runes(bot: &Bot) -> Vec<(u16, u32)> {
+    if bot.combat_style == "magic" {
+        return Vec::new();
+    }
+    let level = crate::activities::magic_style::magic_level(bot);
+    crate::kit::foe_curse::load_runes(level).into_iter().filter_map(|(name, units)| Some((obj_id(bot, &name).ok()?, u32::try_from(units).ok()?))).collect()
+}
+
+fn debuff_rune_ids(bot: &Bot) -> Vec<u16> {
+    debuff_runes(bot).into_iter().map(|(obj, _)| obj).collect()
+}
+
 /// Liste gardée au dépôt (module doc) : munitions du style, objets de la
 /// chasse, nourriture portée quand la banque n'en a aucune. Jamais une
 /// pièce d'équipement : les pièces prévues ressortent à l'unité.
 pub fn combat_keep_ids(bot: &Bot, plan: &GearPlan, keep_items: &[(String, u32)], bank_has_food: bool) -> Vec<u16> {
     let mut keep = style_ammo_ids(bot, plan);
+    keep.extend(debuff_rune_ids(bot));
     keep.extend(keep_items.iter().filter_map(|(name, _)| obj_id(bot, name).ok()));
     if !bank_has_food {
         keep.extend(pack_slots(bot).into_iter().map(|(_, (held, _))| held).filter(|held| is_food(bot, *held)));
@@ -168,7 +183,7 @@ fn pack_labels(bot: &Bot) -> Vec<String> {
 }
 
 fn equip_owned(bot: &mut Bot) -> Result<(), ScriptError> {
-    let plan = gear_plan(bot, &owned_gear(bot), fight_weapon_style, style_damage_key);
+    let plan = gear_plan(bot, &owned_gear(bot));
     equip_logged(bot, &plan, "equipped")?;
     Ok(())
 }
@@ -241,7 +256,7 @@ pub fn prepare_at_bank_for(bot: &mut Bot, food_target: u32, keep_items: &[(Strin
         return Ok(false);
     }
     let side_bank = (bot.tables.com_id)("bank_side:inv").ok_or_else(|| ScriptError::Usage("bank_side:inv missing from component table".to_string()))?;
-    let plan = gear_plan(bot, &owned_gear(bot), fight_weapon_style, style_damage_key);
+    let plan = gear_plan(bot, &owned_gear(bot));
     let keep = combat_keep_ids(bot, &plan, keep_items, crate::kit::survival::bank_stocks_food(bot));
     crate::kit::bank_full::deposit_what_fits(bot, side_bank, &keep)?;
     // The kept food is bounded too (P14): the surplus goes back, so the
@@ -290,6 +305,15 @@ pub fn prepare_at_bank_for(bot: &mut Bot, food_target: u32, keep_items: &[(Strin
         let stock = bot.bank_items().get(&obj).copied().unwrap_or(0);
         if stock > 0 && (pack_total(bot, obj) > 0 || free_slots(bot) > HUNT_MIN_FREE) {
             let _ = bot.bank_withdraw(obj, stock, 25);
+        }
+    }
+    // The opening debuff's runes (confuse/weaken/curse): topped up to a
+    // load from what the bank holds, never a block when it holds none.
+    for (obj, units) in debuff_runes(bot) {
+        let carried = pack_total(bot, obj);
+        let short = units.saturating_sub(carried).min(bot.bank_items().get(&obj).copied().unwrap_or(0));
+        if short > 0 && (carried > 0 || free_slots(bot) > HUNT_MIN_FREE) {
+            let _ = bot.bank_withdraw(obj, short, 25);
         }
     }
     // Heal by eating before walking out (user 2026-11-17): the bites that

@@ -25,6 +25,18 @@
 //! a production milestone is credited with what its goal made
 //! (`bid_trade::credit_made`) and asks the rest only.
 //!
+//! An EQUIP milestone (user 2026-11-26, « ne pas bloquer la magie si une
+//! pièce d'équipement est introuvable ») is set aside differently when
+//! its goal has a buy really posted and the ambition has another
+//! drawable non-equip milestone: the buy stays on the book, a marker
+//! (`lifescape_planner::equip_buy_wait`) makes the draw skip the equip
+//! milestone while the buy is unfilled, and the draw goes to that next
+//! milestone (level, production) BEFORE any market answer (no lot check:
+//! ambition before market); the market answer remains the fallback when
+//! nothing else is drawable. Once the piece is in hand the equip goal is
+//! drawn again and wears it. Live loop it ends: tom_king (13 M coins,
+//! black_robe bid, magic 57 -> 60) set aside 12 times, 0 level in 24 h.
+//!
 //! The milestone's resource stays its own (user 2026-11-24,
 //! `lifescape_planner::ambition_reserve`): the stock of its parked buys'
 //! items is noted at the set-aside; once the bot holds more, the answer
@@ -116,10 +128,20 @@ fn waits_long(life: &Life, ticks_since: &dyn Fn(i64) -> u64) -> bool {
 
 /// `answer_while_waiting` with the lot check and the draw given (tests).
 fn set_aside_with(life: &mut Life, live: &Value, ticks_since: &dyn Fn(i64) -> u64, lot_ready: &dyn Fn(&Life) -> bool, draw: &mut dyn FnMut(&mut Life) -> Option<String>, deps: &crate::brain_deps::BrainDeps) -> bool {
-    if !waits_long(life, ticks_since) || !lot_ready(life) {
+    if !waits_long(life, ticks_since) {
         return false;
     }
     let milestone = life.goal_origin.clone().unwrap_or_default();
+    let held_of = |item: &str| crate::brain_ambition::live_count(live, item);
+    // The equip milestone's buy stays, the ambition goes on (module doc):
+    // no lot check, the next milestone is no market lot.
+    let equip_wait = lifescape_planner::equip_buy_wait::is_equip_milestone(life, &milestone)
+        && lifescape_planner::equip_buy_wait::has_other_work(life, &milestone)
+        && lifescape_planner::equip_buy_wait::wait_entry(life, &milestone, &held_of).is_some();
+    if !equip_wait && !lot_ready(life) {
+        return false;
+    }
+    let marker = equip_wait.then(|| lifescape_planner::equip_buy_wait::wait_entry(life, &milestone, &held_of)).flatten();
     // A production milestone keeps what its goal made (the redraw asks
     // the rest only, `goal_for_milestone`).
     let credited = lifescape_planner::bid_trade::credit_made(life, &milestone);
@@ -128,9 +150,12 @@ fn set_aside_with(life: &mut Life, live: &Value, ticks_since: &dyn Fn(i64) -> u6
     let abandoned = lifescape_planner::abandon_goal_work(life, WAIT_CAUSE);
     lifescape_planner::normalize(life);
     // What its parked buys wait for stays the milestone's (`ambition_reserve`).
-    let held_of = |item: &str| crate::brain_ambition::live_count(live, item);
     if let Some(entry) = lifescape_planner::ambition_reserve::reserve_entry(life, &held_of) {
         crate::brain::push_history(life, "goal", &entry);
+    }
+    if let Some(marker) = &marker {
+        crate::brain::push_history(life, "goal", marker);
+        crate::logln!("brain {}: equip milestone {milestone} waits on a buy that stays on the book ({marker}): the ambition's next milestone before any market answer", life.account);
     }
     crate::logln!(
         "brain {}: milestone {milestone} waits on a buy, set aside for a market answer ({credited} units credited); {} nodes abandoned: {}",

@@ -74,13 +74,13 @@ fn every_consuming_tranche_names_its_consumables() {
     assert!(woodcutter.is_empty(), "{woodcutter:?}");
 }
 
-/// Ceiling: the current traded price, else the best ask, capped by the
-/// cheapest keeper; a keeper alone prices it; nothing public, or under
-/// the public floor, is no bid.
+/// Ceiling: the current traded price, else the best ask; the keeper's
+/// price only when the market has none (never a cap).
 #[test]
 fn stock_ceilings_read_public_prices() {
     assert_eq!(stock_ceiling(Some(3), Some(1), None), Some(3));
-    assert_eq!(stock_ceiling(None, Some(7), Some(5)), Some(5), "the shop beyond");
+    assert_eq!(stock_ceiling(None, Some(7), Some(5)), Some(7), "the shop is no cap");
+    assert_eq!(stock_ceiling(Some(15), Some(18), Some(4)), Some(15), "earth runes: market 15, shop 4");
     assert_eq!(stock_ceiling(None, None, Some(4)), Some(4));
     assert_eq!(stock_ceiling(None, None, None), None);
     assert_eq!(stock_ceiling(Some(2), None, None), Some(2), "no price floor");

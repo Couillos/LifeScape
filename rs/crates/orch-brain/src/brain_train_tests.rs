@@ -144,13 +144,13 @@ fn the_thrift_trait_splits_a_fast_line_from_a_cheap_one() {
     let set = set_with(vec![
         blocked,
         line("magic", "teleport:varrock_teleport", Supply::Market, 120_000.0, -120_000.0),
-        line("magic", "curse:confuse/chickens", Supply::Market, 30_000.0, -3000.0),
+        line("magic", "bananas:bones", Supply::Market, 30_000.0, -3000.0),
     ]);
     let none = |_: &str| 0;
     let fast = pick(&set, "magic", 58, 60, &life_with(0.5, 0.0), &[], &none).expect("a line");
     assert_eq!(fast.pick.method, "teleport:varrock_teleport");
     let thrifty = pick(&set, "magic", 58, 60, &life_with(0.5, 1.0), &[], &none).expect("a line");
-    assert_eq!(thrifty.pick.method, "curse:confuse/chickens");
+    assert_eq!(thrifty.pick.method, "bananas:bones");
     let empty = set_with(Vec::new());
     assert!(pick(&empty, "magic", 58, 60, &life_with(0.5, 0.5), &[], &none).is_err());
 }

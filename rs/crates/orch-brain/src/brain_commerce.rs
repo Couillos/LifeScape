@@ -154,7 +154,11 @@ fn future_stock(commerce: &mut Commerce) {
         return;
     }
     let (job, life, live) = (commerce.job, &*commerce.life, commerce.live);
-    crate::cpu_profile::timed("stock.future_pass", || crate::brain_stock::stock_pass(job, life, live, deps));
+    let (_, legs) = crate::cpu_profile::timed("stock.future_pass", || crate::brain_stock::stock_pass(job, life, live, deps));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|span| span.as_secs_f64()).unwrap_or(0.0);
+    if crate::brain_stock_shop::file(&job.account, &mut *commerce.life, &legs, now) {
+        commerce.dirty = true;
+    }
 }
 
 /// Permanent tool kit (2026-11-14): axe, pickaxe, hammer, tinderbox, the
