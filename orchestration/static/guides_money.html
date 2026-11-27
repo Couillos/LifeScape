@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Spectator — LifeScape bots</title>
+<title>Money guide — LifeScape bots</title>
 <style>
   body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #eee; background: #000; margin: 0; padding: 12px; }
   a { color: #04A800; }
+  .muted { color: #888; }
   #bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
   #bar h1 { font-size: 18px; margin: 0; }
   #topnav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
@@ -14,46 +15,23 @@
   .navlink:hover { background: #262626; }
   .navlink[aria-current="page"] { color: #ff0; border-color: #ff0; }
   h1 { font-size: 18px; margin: 0 0 4px; }
-  h2 { font-size: 14px; margin: 12px 0 4px; color: #ff0; }
-  table { border-collapse: collapse; font-size: 12px; margin: 4px 0 12px; }
-  td, th { border: 1px solid #333; padding: 2px 8px; text-align: right; }
-  th { color: #888; font-weight: normal; }
-  td.left, th.left { text-align: left; }
-  .muted { color: #888; }
-  .prior { color: #e0a030; }
-  #search { padding: 4px 6px; background: #0a0a0a; color: #eee; border: 1px solid #444; }
-  tr.locked td { color: #777; }
-  .impossible { color: #e05050; }
-  table.detail { margin: 4px 0 6px 12px; }
-  #filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
-  #filters input, #filters select { padding: 3px 5px; background: #0a0a0a; color: #eee; border: 1px solid #444; }
+  h2 { font-size: 14px; margin: 18px 0 4px; color: #ff0; }
+  @media (max-width: 600px) { body { padding: 8px; } }
+  @media (pointer: coarse) { .navlink { padding: 6px 10px; } }
+  /* The guide's own layout (filters, table, pager, detail panel) is injected by guides.js. */
 </style>
 </head>
 <body data-guide="money">
 <div id="bar">
-  <div style="display:flex;gap:12px;align-items:center">
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <h1>Spectator <span class="muted">— LifeScape bots</span></h1>
     <nav id="topnav" aria-label="Sections"><a class="navlink" href="/">Bots</a><a class="navlink" href="/items">Item holdings</a><a class="navlink" href="/market">Market</a><a class="navlink" href="/rates">Rates</a><a class="navlink" href="/guides-money" aria-current="page">Money guide</a><a class="navlink" href="/guides-training">Training guide</a><a class="navlink" href="/life">Lives</a><a class="navlink" href="/economy">Economy</a><a class="navlink" href="/hiscores">Hiscores</a><a class="navlink" href="/xp">XP</a><a class="navlink" href="/errors">Errors</a></nav>
   </div>
 </div>
 <h1>Money making guide</h1>
-<div id="filters">
-  <select id="skill"></select>
-  <input id="level" type="number" min="1" max="99" placeholder="level (all skills)" title="A bot with every skill at this level; empty: each method at its own gate">
-  <select id="family"></select>
-  <input id="quests" placeholder="quests done (doric,runemysteries)">
-  <input id="levels" placeholder="levels (smithing:40,magic:55)" title="Profile: per-skill levels overriding the level above">
-  <input id="held" placeholder="stock held (naturerune:100,iron_platebody:28)" title="Profile: objects held (debug names)">
-  <input id="coins" type="number" min="0" placeholder="free coins" title="Profile: free coins (empty: capital not judged)">
-  <select id="feasibility" title="Feasibility for the profile (D22: no line is blocked; each is judged)"><option value="">every line</option><option value="reach">feasible or after prerequisites</option><option value="now">feasible now</option></select>
-  <input id="search" placeholder="Filter method, site, tool…" autocomplete="off">
-  <label>top <input id="limit" type="number" min="0" style="width:60px"></label>
-  <span id="summary" class="muted"></span>
-</div>
-<table id="guide"></table>
-<h2>Methods without an estimate <span class="muted">(no measure and no computable prior: typed reason)</span></h2>
-<div id="unrated" class="muted"></div>
+<div id="app"></div>
 <script src="/table.js"></script>
+<script src="/icons.js"></script>
 <script src="/guides.js"></script>
 </body>
 </html>

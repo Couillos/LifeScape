@@ -1,5 +1,5 @@
 // Offline checks for guides.js (plan rendements R4): query string of the
-// filters and profile, visible rows (feasibility, search, top N),
+// filters and profile, visible rows (feasibility, search, top N), paging, URL state,
 // conditions and feasibility text (D22: nothing blocked).
 var GuidesView = require('./guides.js');
 
@@ -47,7 +47,7 @@ var conditions = [
 check('conditions text', GuidesView.conditionsText(conditions), 'mining 85, no site within bank reach (impossible today), buy coal 19/lot: asks 0, recent 5, shops 0');
 check('no condition', GuidesView.conditionsText([]), '-');
 check('impossible condition highlighted', GuidesView.conditionsHtml([conditions[1], { kind: 'quest', text: 'quest <x>' }]), '<span class="impossible">no site within bank reach (impossible today)</span>, quest &lt;x&gt;');
-check('conditions column renders through its formatter', GuidesView.columnFormats('conditions_text'), [true, true]);
+check('conditions are not a table column (detail panel)', GuidesView.columns('money', true).some(function (col) { return col.key === 'conditions_text'; }), false)
 check('feasible', GuidesView.feasibilityText({ state: 'feasible', pending: [], reasons: [] }), 'feasible');
 check('after prerequisites', GuidesView.feasibilityText({ state: 'after_prereqs', pending: ['smithing 20 -> 30', 'buy hammer'], reasons: [] }), 'after_prereqs: smithing 20 -> 30; buy hammer');
 check('infeasible with its reasons', GuidesView.feasibilityText({ state: 'infeasible', pending: [], reasons: ['coal: holds 0, asks 1, shops 0 of 19 per lot'] }), 'infeasible: coal: holds 0, asks 1, shops 0 of 19 per lot');
@@ -71,12 +71,39 @@ check('an error is not retried', GuidesView.retryDelay({ ok: false, error: 'x' }
 check('confidence text is plain', GuidesView.confidenceText({ measured: false, runs: 0, read: 'PriorOnly' }), 'estimated · n 0 · PriorOnly');
 check('confidence html marks estimates', GuidesView.confidenceHtml({ measured: false, runs: 2, read: 'Exact' }), '<span class="prior">estimated</span> · n 2 · Exact');
 check('confidence html escapes the read label', GuidesView.confidenceHtml({ measured: true, runs: 3, read: '<b>' }), 'measured · n 3 · &lt;b&gt;');
-check('confidence column renders through its formatter', GuidesView.columnFormats('confidence_text'), [true, true]);
 
 
-// A sort re-runs the guide render (click-to-unfold survives a sort).
-var rerendered = function () {};
-check('sort re-runs the guide render', GuidesView.sortOptions(null, rerendered).onSort === rerendered, true);
+// Paging: 50 lines a page, the page clamped into range.
+var many = []; for (var i = 0; i < 120; i++) many.push({ n: i });
+check('first page', GuidesView.paginate(many, 0, 50).rows.length + ':' + GuidesView.paginate(many, 0, 50).from + '-' + GuidesView.paginate(many, 0, 50).to, '50:1-50');
+check('last page is the remainder', JSON.stringify([GuidesView.paginate(many, 2, 50).rows.length, GuidesView.paginate(many, 2, 50).to, GuidesView.paginate(many, 2, 50).pages]), '[20,120,3]');
+check('page clamped', GuidesView.paginate(many, 99, 50).page, 2);
+check('negative page clamped', GuidesView.paginate(many, -3, 50).page, 0);
+check('empty list', GuidesView.paginate([], 4, 50), { rows: [], page: 0, pages: 1, from: 0, to: 0, total: 0 });
+
+// URL state: filters, selected line and page ride the query string.
+var parsed = GuidesView.stateFromQuery('?skill=mining&family=farm&level=30&feas=now&q=iron&line=a%7Cb&page=3', true);
+check('state from query', [parsed.f.skill, parsed.f.family, parsed.f.level, parsed.f.feas, parsed.f.q, parsed.line, parsed.page], ['mining', 'farm', '30', 'now', 'iron', 'a|b', 2]);
+check('family ignored on the training guide', GuidesView.stateFromQuery('?family=farm', false).f.family, '');
+check('unknown skill and feasibility ignored', [GuidesView.stateFromQuery('?skill=bogus&feas=x').f.skill, GuidesView.stateFromQuery('?skill=bogus&feas=x').f.feas], ['', '']);
+check('bad page is the first', GuidesView.stateFromQuery('?page=abc').page, 0);
+check('state to query', GuidesView.stateToQuery(parsed.f, parsed.line, parsed.page), 'skill=mining&family=farm&level=30&feas=now&q=iron&page=3&line=a%7Cb');
+check('empty state, empty query', GuidesView.stateToQuery(GuidesView.stateFromQuery('').f, null, 0), '');
+
+// Rows: unpriced lines sort last, revenue and cost are plain amounts.
+var unpricedRow = GuidesView.decorate({ method: 'm', priced: false, profit_6000: 5, xp_6000: { mining: 100 } });
+var pricedRow = GuidesView.decorate({ method: 'm', profit_6000: 5, xp_6000: { mining: 100, smithing: 3 } });
+check('unpriced sort key is missing', [unpricedRow.s_profit, pricedRow.s_profit], [null, 5]);
+check('top XP sort key', pricedRow.s_xp, 100);
+check('unpriced figure said so', GuidesView.coinsHtml(5, unpricedRow), '<span class="muted">unpriced</span>');
+check('profit coloured and signed', GuidesView.coinsHtml(1234.4), '<span class="up">+1,234</span>');
+check('loss coloured', GuidesView.coinsHtml(-50), '<span class="down">-50</span>');
+check('revenue plain', GuidesView.amountHtml(49078651.7), '49,078,652');
+check('grouped decimals', GuidesView.grouped(1234.56, 1), '1,234.6');
+check('game time', [GuidesView.spanText(50), GuidesView.spanText(3000), GuidesView.spanText(12600)], ['30 s', '30 min', '2 h 06']);
+check('decorated search text finds a flow item', GuidesView.visibleRows([GuidesView.decorate({ method: 'x', flows: [{ item: 'iron_ore', display: 'Iron ore' }] })], { search: 'iron ore' }).length, 1);
+check('detail has no raw markup of the method', GuidesView.detailHtml(GuidesView.decorate({ method: '<b>', conditions: [], flows: [] }), 'money').indexOf('<b>') < 0, true);
+check('detail marks impossible conditions', GuidesView.detailHtml(GuidesView.decorate({ method: 'x', conditions: [{ kind: 'site', text: 'no site', impossible: true }] }), 'training').indexOf('<li class="impossible">') >= 0, true);
 
 if (failures) {
   console.log(failures + ' failure(s)');

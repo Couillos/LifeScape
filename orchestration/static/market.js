@@ -14,7 +14,10 @@ const Icons = typeof LifeIcons !== 'undefined' ? LifeIcons : { item: () => '', s
 const escText = (text) => String(text === undefined || text === null ? '' : text)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const PAGE_SIZE = 25;
+// Rows per page of the item list: as many as its box holds (desktop: the
+// box runs down to the bottom of the screen, pager in view, user
+// 2026-11-27); 25 until measured.
+let PAGE_SIZE = 25;
 let items = [];
 let selected = null;
 // Chart views: candle resolution, slot width and slot count.
@@ -130,8 +133,42 @@ function renderList() {
     document.getElementById('items').innerHTML = '<tr><td class="left muted">' + (query ? 'no match' : 'no traded item yet') + '</td></tr>';
   }
   document.getElementById('pageinfo').textContent = 'page ' + (pageIndex + 1) + '/' + pages + ' · ' + matches.length + ' item(s)';
+  if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(fitList);
 }
 
+
+// Rows a box `available` px tall holds under a `headerH` px header,
+// `rowH` px per row; at least 10 so a short screen still pages sensibly.
+function rowsThatFit(available, headerH, rowH) {
+  if (!(rowH > 0) || !(available > 0)) return 25;
+  return Math.max(10, Math.floor((available - headerH) / rowH));
+}
+
+// Desktop (side by side, >= 900 px): the list box runs from its top to
+// the bottom of the window, leaving room for the pager. Re-measures and
+// re-pages when the row count changes, keeping the first visible item.
+function fitList() {
+  const wrap = document.getElementById('itemswrap');
+  const table = document.getElementById('items');
+  const pager = document.getElementById('pager');
+  const head = table.rows[0];
+  const row = table.rows[1];
+  if (!wrap || !head || !row || !row.hasAttribute('data-id')) return;
+  let room = wrap.clientHeight;
+  if (window.innerWidth >= 900) {
+    const top = wrap.getBoundingClientRect().top + window.scrollY;
+    room = Math.max(240, window.innerHeight - top - (pager ? pager.offsetHeight + 12 : 0) - 12);
+    wrap.style.maxHeight = room + 'px'; // the pager sits right under the last row
+  } else {
+    wrap.style.maxHeight = '';
+  }
+  const fit = rowsThatFit(room, head.offsetHeight, row.offsetHeight);
+  if (fit === PAGE_SIZE) return;
+  const first = pageIndex * PAGE_SIZE;
+  PAGE_SIZE = fit;
+  pageIndex = Math.floor(first / PAGE_SIZE);
+  renderList();
+}
 
 function page(delta) {
   pageIndex += delta;
@@ -171,8 +208,16 @@ function aggregateLevels(levels, descending) {
   return rows.map(([price, qty]) => ({ price, qty, cumul: cumul += qty }));
 }
 
-function depthRows(rows, side) {
-  return rows.map(row => '<tr class="' + side + '"><td>' + row.price + '</td><td>' + row.qty + '</td><td>' + row.cumul + '</td></tr>');
+// Width of a level's depth bar: its cumul against the deepest cumul of
+// both sides, in whole percent (the two sides share one scale).
+function depthWidth(cumul, most) {
+  return most > 0 ? Math.max(0, Math.min(100, Math.round(cumul / most * 100))) : 0;
+}
+
+// One ladder row per level, the depth bar (red asks, green bids) drawn
+// behind it from the right edge, as wide as the level's cumul.
+function depthRows(rows, side, most) {
+  return rows.map(row => '<tr class="' + side + '" style="--depth:' + depthWidth(row.cumul, most) + '%"><td>' + row.price + '</td><td>' + row.qty + '</td><td>' + row.cumul + '</td></tr>');
 }
 
 // Exchange-style ladder: asks on top (best ask right above the spread),
@@ -185,7 +230,8 @@ function renderBook(book) {
   if (!bids.length && !asks.length) {
     out.push('<tr><td colspan="3" class="muted">empty book</td></tr>');
   } else {
-    out.push(...depthRows(asks, 'ask').reverse());
+    const most = Math.max(0, ...bids.map(row => row.cumul), ...asks.map(row => row.cumul));
+    out.push(...depthRows(asks, 'ask', most).reverse());
     let spread = '—';
     if (bids.length && asks.length) {
       const gap = asks[0].price - bids[0].price;
@@ -196,7 +242,7 @@ function renderBook(book) {
       spread = 'no asks';
     }
     out.push('<tr class="spread"><td colspan="3">' + spread + '</td></tr>');
-    out.push(...depthRows(bids, 'bid'));
+    out.push(...depthRows(bids, 'bid', most));
   }
   document.getElementById('book').innerHTML = out.join('');
 }
@@ -209,10 +255,12 @@ function tickerHtml(item) {
   const change = Number(item.change24h) || 0;
   const tone = change > 0 ? 'tk-up' : (change < 0 ? 'tk-down' : 'tk-flat');
   const ref = item.ref === undefined ? item.price : item.ref;
-  const stat = (label, value) => '<span class="tk-stat"><span class="tk-label">' + label + '</span>' + value + '</span>';
-  return '<span class="tk-last ' + tone + '">' + item.price + lotSuffix(item.lot) + '</span>'
-    + '<span class="tk-change ' + tone + '">' + changeText(change) + ' <span class="tk-label" style="display:inline">24 h</span></span>'
-    + stat('Réf. bots', ref)
+  // Every figure is one block, a small label over its value; the blocks
+  // line up on the values' baseline beside the item name (user 2026-11-27).
+  const stat = (label, value, cls) => '<span class="tk-stat"><span class="tk-label">' + label + '</span><span class="tk-value' + (cls ? ' ' + cls : '') + '">' + value + '</span></span>';
+  return stat('Last', item.price + lotSuffix(item.lot), 'tk-last ' + tone)
+    + stat('24 h', changeText(change), 'tk-change ' + tone)
+    + stat('Bots\' ref', ref)
     + stat('Volume 24 h', item.volume24h);
 }
 
@@ -436,7 +484,7 @@ function boot() {
   });
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (candles.length) draw(); }, 150);
+    resizeTimer = setTimeout(() => { if (candles.length) draw(); fitList(); }, 150);
   });
   loadList().then(() => { loadDetail(); loadRecent(); });
   setInterval(loadList, 60000);
@@ -446,4 +494,4 @@ function boot() {
 }
 
 if (typeof document !== 'undefined') boot();
-if (typeof module !== 'undefined' && module.exports) module.exports = { VIEWS, viewSlots, chartRows, partyHtml, tradeRowHtml, tickerHtml, lotSuffix };
+if (typeof module !== 'undefined' && module.exports) module.exports = { VIEWS, viewSlots, chartRows, partyHtml, tradeRowHtml, tickerHtml, lotSuffix, depthWidth, depthRows, rowsThatFit };

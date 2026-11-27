@@ -222,7 +222,17 @@ var SpectatorPanels = (function () {
     const count = showsCount(stack, item.id, item.count) ? '@whi@ x ' + Number(item.count).toLocaleString('en-US') : '';
     return '@lre@' + name + count;
   }
-  return { errorAge: errorAge, errorLine: errorLine, LEVEL_XP: LEVEL_XP, invNumber: invNumber, inf: inf, slotXY: slotXY, slotAt: slotAt,
+  // Minimap zoom: discrete levels, in CSS px per tile.
+  const ZOOMS = [6, 8, 12, 16, 24, 32];
+  const DEFAULT_ZOOM = 3;
+  function zoomStep(index, step) {
+    const base = Number.isInteger(index) && index >= 0 && index < ZOOMS.length ? index : DEFAULT_ZOOM;
+    return Math.min(ZOOMS.length - 1, Math.max(0, base + step));
+  }
+  // Tiles drawn each side of the followed bot to fill `size` CSS px
+  // (plus a margin so the map edge never shows).
+  function viewRadius(size, tile) { return Math.ceil(size / 2 / tile) + 2; }
+  return { ZOOMS: ZOOMS, DEFAULT_ZOOM: DEFAULT_ZOOM, zoomStep: zoomStep, viewRadius: viewRadius, errorAge: errorAge, errorLine: errorLine, LEVEL_XP: LEVEL_XP, invNumber: invNumber, inf: inf, slotXY: slotXY, slotAt: slotAt,
     placeItems: placeItems, showsCount: showsCount, hoverLayer: hoverLayer, ifValue: ifValue, ifText: ifText, stringWidth: stringWidth,
     glyphs: glyphs, tabItems: tabItems, tabDraw: tabDraw, itemLabel: itemLabel };
 })();
@@ -263,8 +273,12 @@ function syncRtBtn() {
 }
 const cv = document.getElementById('map');
 const ctx = cv.getContext('2d');
-const TILE = 16;      // px per tile on screen
-const R = 16;         // drawn radius, in tiles
+// Zoom: px per tile on screen, one of SpectatorPanels.ZOOMS (remembered).
+let zoomIndex = SpectatorPanels.DEFAULT_ZOOM;
+try { zoomIndex = SpectatorPanels.zoomStep(parseInt(localStorage.getItem("spectate-zoom"), 10), 0); } catch (e) { /* private mode */ }
+let TILE = SpectatorPanels.ZOOMS[zoomIndex];
+let viewW = 560, viewH = 560; // canvas size in CSS px (backing store = x devicePixelRatio)
+// The drawn window is (2*RX+1) x (2*RZ+1) tiles, sized to the canvas.
 // The map is precomputed server-side (one PNG per painted cluster per
 // level, 4 px per tile, same passes as the client minimap) and served
 // immutable. The client only crops the 33-tile window around the player
@@ -321,7 +335,6 @@ function renderPill() {
   if (!last) {
     pill.style.display = "none";
     if (name) name.style.display = "none";
-    syncPauseBtn();
     return;
   }
   pill.style.display = "";
@@ -336,16 +349,6 @@ function renderPill() {
       name.style.display = "none";
     }
   }
-  syncPauseBtn();
-}
-
-// Single pause/resume toggle: label follows the followed session state.
-function syncPauseBtn() {
-  const btn = document.getElementById("btn-pause-toggle");
-  if (!btn) return;
-  const paused = !!(last && last.paused);
-  btn.textContent = paused ? "resume" : "pause";
-  btn.title = paused ? "Unfreeze the script" : "Freeze the script, keep the connection";
 }
 
 function toggleList(force) {
@@ -399,6 +402,28 @@ function botRow(job) {
 let listPressed = false;
 let listPressedAt = 0;
 let pendingJobs = null;
+// Default order: player name ascending (header clicks still re-sort).
+TableSort._state.players = { key: "name", dir: 1 };
+// Touch has no hover: a tap on the collapsed list opens it (and is not a
+// row pick), a tap outside closes it.
+{
+  const listEl = document.getElementById("list");
+  let swallow = false;
+  document.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse") return;
+    if (!listEl.contains(event.target)) { listEl.classList.remove("open"); return; }
+    if (!listEl.classList.contains("open") && window.matchMedia("(min-width: 769px)").matches) {
+      listEl.classList.add("open");
+      swallow = true;
+      setTimeout(() => { swallow = false; }, 500);
+    }
+  });
+  for (const kind of ["mousedown", "click"]) {
+    listEl.addEventListener(kind, (event) => {
+      if (swallow) { event.stopPropagation(); event.preventDefault(); }
+    }, true);
+  }
+}
 function renderList(jobs) {
   document.getElementById("count").textContent = jobs.length;
   if (listPressed && Date.now() - listPressedAt < 2000) { pendingJobs = jobs; return jobs; }
@@ -779,13 +804,23 @@ function appendLog(lines) {
   });
 }
 
+function resizeCanvas() {
+  const box = cv.getBoundingClientRect();
+  const w = Math.max(1, Math.round(box.width)), h = Math.max(1, Math.round(box.height));
+  const ratio = window.devicePixelRatio || 1;
+  if (w === viewW && h === viewH && cv.width === Math.round(w * ratio) && cv.height === Math.round(h * ratio)) return;
+  viewW = w; viewH = h;
+  cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+}
 function draw() {
+  resizeCanvas();
   if (!last) {
     ctx.fillStyle = '#111';
-    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillRect(0, 0, viewW, viewH);
     ctx.fillStyle = '#888';
     ctx.font = '14px monospace';
-    ctx.fillText('Waiting for data…', 20, 280);
+    ctx.fillText('Waiting for data…', 20, viewH / 2);
     return;
   }
   // Integer tile position, no glide: the dot, the route and the map window
@@ -794,7 +829,8 @@ function draw() {
   // new tile, which is why the dot left the trace for ~250 ms a step.)
   const [level, px, pz] = last.position || [0, 0, 0];
   const pos = {px, pz};
-  const cx = cv.width / 2, cy = cv.height / 2;
+  const cx = Math.round(viewW / 2), cy = Math.round(viewH / 2);
+  const RX = SpectatorPanels.viewRadius(viewW, TILE), RZ = SpectatorPanels.viewRadius(viewH, TILE);
   ctx.imageSmoothingEnabled = false; // mapscene sprites are pixel art
   // Text is collected while shapes draw and painted in one pass at the end:
   // later tiles would otherwise cover earlier labels in dense areas.
@@ -804,7 +840,7 @@ function draw() {
   const dot = (x, z, color, label, big, sayText) => {
     const sx = cx + (x - pos.px) * TILE;
     const sy = cy - (z - pos.pz) * TILE;
-    if (sx < -20 || sy < -20 || sx > cv.width + 20 || sy > cv.height + 20) return [sx, sy];
+    if (sx < -20 || sy < -20 || sx > viewW + 20 || sy > viewH + 20) return [sx, sy];
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(sx, sy, DOT_RADIUS, 0, Math.PI * 2);
@@ -814,64 +850,55 @@ function draw() {
     return [sx, sy];
   };
   // Ground, walls and mapscene sprites come from the precomputed static
-  // image of the current level: crop the 33-tile window around the player
-  // and upscale 4x (imageSmoothingEnabled stays off, pixel art is kept).
-  const originX = pos.px - R;
-  const originZ = pos.pz - R;
+  // images of the current level: every image overlapping the window is
+  // cropped and upscaled (imageSmoothingEnabled stays off, pixel art is
+  // kept).
+  const originX = pos.px - RX;
+  const originZ = pos.pz - RZ;
+  const winW = RX * 2 + 1, winH = RZ * 2 + 1;
   // Tile-edge alignment: the file covers whole tiles, so its pixels sit
   // half a tile outside the outer row centers. Without this the dots
   // and route sat 8 px southwest of the map (a player drawn on a wall it
   // walks beside).
-  const mapLeft = cx - R * TILE - TILE / 2;
-  const mapTop = cy - (R + 1) * TILE + TILE / 2;
-  const mapSize = (R * 2 + 1) * TILE;
-  const full = mapImages
-    ? mapImages.find((entry) => entry.level === level
-      && originX >= entry.x0 && originZ >= entry.z0
-      && originX + R * 2 + 1 <= entry.x0 + entry.w
-      && originZ + R * 2 + 1 <= entry.z0 + entry.h)
-    : null;
-  const fullImg = full ? mapImgs[full.file] : null;
-  if (fullImg && !fullImg.broken && fullImg.complete && fullImg.naturalWidth > 0) {
-    ctx.fillStyle = '#111';
-    ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.imageSmoothingEnabled = false;
-    const sx = (originX - full.x0) * 4, sy = (full.z0 + full.h - 1 - (originZ + R * 2)) * 4;
-    ctx.drawImage(fullImg, sx, sy, 132, 132, mapLeft, mapTop, mapSize, mapSize);
-  } else if (full) {
-    // The file exists but its pixels are still loading (or failed): keep
-    // the previous complete frame instead of a black map with overlays.
+  const mapLeft = cx - RX * TILE - TILE / 2;
+  const mapTop = cy - (RZ + 1) * TILE + TILE / 2;
+  const onLevel = mapImages ? mapImages.filter((entry) => entry.level === level) : [];
+  const overlaps = onLevel.filter((entry) =>
+    originX < entry.x0 + entry.w && originX + winW > entry.x0
+    && originZ < entry.z0 + entry.h && originZ + winH > entry.z0);
+  const ready = (entry) => { const img = mapImgs[entry.file]; return !!img && !img.broken && img.complete && img.naturalWidth > 0; };
+  const pending = overlaps.some((entry) => { const img = mapImgs[entry.file]; return img && !img.broken && !ready(entry); });
+  if (pending) {
+    // A file exists but its pixels are still loading: keep the previous
+    // complete frame instead of a black map with overlays.
     return;
   } else if (!mapImages || mapState === 'loading') {
     ctx.fillStyle = '#111';
-    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillRect(0, 0, viewW, viewH);
     ctx.fillStyle = '#888';
     ctx.font = '14px monospace';
-    ctx.fillText('Loading static map…', 20, 280);
+    ctx.fillText('Loading static map…', 20, viewH / 2);
     return;
-  } else if (mapImages.every((entry) => entry.level !== level)) {
+  } else if (onLevel.length === 0) {
     ctx.fillStyle = '#111';
-    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillRect(0, 0, viewW, viewH);
     ctx.fillStyle = '#888';
     ctx.font = '14px monospace';
-    ctx.fillText('Static map missing, run daemon with pack', 20, 280);
+    ctx.fillText('Static map missing, run daemon with pack', 20, viewH / 2);
     return;
   } else {
-    // Deep ocean or cluster edge: no file covers the window. Paint black
-    // (what a live render of empty tiles shows) and keep the overlays.
+    // Deep ocean or cluster edge: tiles no file covers stay black (what a
+    // live render of empty tiles shows); the overlays are kept.
     ctx.fillStyle = '#111';
-    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillRect(0, 0, viewW, viewH);
     ctx.imageSmoothingEnabled = false;
-    const overlap = mapImages.find((entry) => entry.level === level
-      && originX < entry.x0 + entry.w && originX + R * 2 + 1 > entry.x0
-      && originZ < entry.z0 + entry.h && originZ + R * 2 + 1 > entry.z0);
-    const overlapImg = overlap ? mapImgs[overlap.file] : null;
-    if (overlapImg && !overlapImg.broken && overlapImg.complete && overlapImg.naturalWidth > 0) {
-      const ix0 = Math.max(originX, overlap.x0), ix1 = Math.min(originX + R * 2 + 1, overlap.x0 + overlap.w);
-      const iz0 = Math.max(originZ, overlap.z0), iz1 = Math.min(originZ + R * 2 + 1, overlap.z0 + overlap.h);
-      ctx.drawImage(overlapImg,
+    for (const overlap of overlaps) {
+      if (!ready(overlap)) continue;
+      const ix0 = Math.max(originX, overlap.x0), ix1 = Math.min(originX + winW, overlap.x0 + overlap.w);
+      const iz0 = Math.max(originZ, overlap.z0), iz1 = Math.min(originZ + winH, overlap.z0 + overlap.h);
+      ctx.drawImage(mapImgs[overlap.file],
         (ix0 - overlap.x0) * 4, (overlap.z0 + overlap.h - iz1) * 4, (ix1 - ix0) * 4, (iz1 - iz0) * 4,
-        mapLeft + (ix0 - originX) * TILE, mapTop + (originZ + R * 2 + 1 - iz1) * TILE,
+        mapLeft + (ix0 - originX) * TILE, mapTop + (originZ + winH - iz1) * TILE,
         (ix1 - ix0) * TILE, (iz1 - iz0) * TILE);
     }
   }
@@ -879,15 +906,15 @@ function draw() {
   ctx.lineWidth = 1;
   if (window.showGrid) {
     // optional help overlay: the minimap itself has no tile grid
-    for (let m = -R - 1; m <= R + 1; m++) {
+    for (let m = -Math.max(RX, RZ) - 1; m <= Math.max(RX, RZ) + 1; m++) {
       ctx.strokeStyle = 'rgba(0,0,0,0.18)';
       ctx.beginPath();
-      ctx.moveTo(cx + (m + 0.5 - fx) * TILE, cy - (-R - 1.5 - fz) * TILE);
-      ctx.lineTo(cx + (m + 0.5 - fx) * TILE, cy - (R + 1.5 - fz) * TILE);
+      ctx.moveTo(cx + (m + 0.5 - fx) * TILE, cy - (-RZ - 1.5 - fz) * TILE);
+      ctx.lineTo(cx + (m + 0.5 - fx) * TILE, cy - (RZ + 1.5 - fz) * TILE);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx + (-R - 1.5 - fx) * TILE, cy - (m + 0.5 - fz) * TILE);
-      ctx.lineTo(cx + (R + 1.5 - fx) * TILE, cy - (m + 0.5 - fz) * TILE);
+      ctx.moveTo(cx + (-RX - 1.5 - fx) * TILE, cy - (m + 0.5 - fz) * TILE);
+      ctx.lineTo(cx + (RX + 1.5 - fx) * TILE, cy - (m + 0.5 - fz) * TILE);
       ctx.stroke();
     }
   }
@@ -954,7 +981,7 @@ function draw() {
     for (const player of last.players || []) dot(player.x, player.z, '#3af', player.name);
     dot(pos.px, pos.pz, '#fff', (last.account_name || last.account || '?') + ' lvl ' + (last.combat ?? '?'), true);
     for (const [lx, ly, color, font, str] of labels) {
-      if (lx < -100 || ly < -12 || lx > cv.width + 100 || ly > cv.height + 12) continue;
+      if (lx < -100 || ly < -12 || lx > viewW + 100 || ly > viewH + 12) continue;
       ctx.font = font;
       ctx.fillStyle = color;
       ctx.fillText(str, lx, ly);
@@ -1007,7 +1034,7 @@ function updatePanels() {
   // One `inv` entry per backpack slot (session_heartbeat slot_items):
   // occupied slots, not the sum of the stacks.
   const occupied = (last.inv || []).filter(i => (i.count || 0) > 0).length;
-  setText(document.getElementById('invtitle'), `Inventory (${occupied}/28)`);
+  setText(document.getElementById('invtitle'), `${occupied}/28`);
   GameTabs.update(last);
 
   const locCounts = {};
@@ -1035,47 +1062,26 @@ document.getElementById("rtbtn").onclick = () => {
   syncRtBtn();
 };
 syncRtBtn();
-// Session controls act on the followed session (selected from the drawer):
-// open uses the account dropdown, run/stop/pause/close use the selection.
-// Scripts come from /api/scripts.
-function ctlMsg(text, good) {
-  const el = document.getElementById("ctlmsg");
-  if (el) { el.textContent = text || ""; el.style.color = good ? "#46c46f" : "#d9a441"; }
+// Zoom: +/- buttons only (the wheel and touch gestures scroll the page). Discrete levels
+// (SpectatorPanels.ZOOMS), remembered in localStorage.
+function setZoom(step) {
+  const next = SpectatorPanels.zoomStep(zoomIndex, step);
+  if (next === zoomIndex) return;
+  zoomIndex = next;
+  TILE = SpectatorPanels.ZOOMS[zoomIndex];
+  try { localStorage.setItem("spectate-zoom", String(zoomIndex)); } catch (e) { /* private mode */ }
+  syncZoomBtns();
+  if (rt) paint(); else draw();
 }
-function parseArgs(text) {
-  const parts = (text || "").trim().split(/\s+/).filter(Boolean);
-  return parts.map(part => {
-    try { return JSON.parse(part); } catch (e) { return part; }
-  });
+function syncZoomBtns() {
+  document.getElementById("zoom-in").disabled = zoomIndex >= SpectatorPanels.ZOOMS.length - 1;
+  document.getElementById("zoom-out").disabled = zoomIndex <= 0;
 }
-async function ctlCall(label, done, path, body) {
-  ctlMsg(label + " …", false);
-  try {
-    const response = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-    const reply = await response.json();
-    ctlMsg(reply.ok ? done : ("error: " + (reply.error || "?")), !!reply.ok);
-  } catch (e) {
-    ctlMsg("error: " + e, false);
-  }
-}
-async function loadScripts() {
-  try {
-    const response = await fetch("/api/scripts");
-    const reply = await response.json();
-    const scripts = reply.scripts || [];
-    document.getElementById("script").innerHTML = scripts.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
-  } catch (e) { /* read-only fallback */ }
-}
-async function loadAccounts() {
-  try {
-    const response = await fetch("/api/accounts");
-    const reply = await response.json();
-    const picker = document.getElementById("account");
-    const current = picker.value;
-    picker.innerHTML = `<option value="">account…</option>` + (reply.accounts || []).map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
-    if (current && [...picker.options].some(o => o.value === current)) picker.value = current;
-  } catch (e) { /* read-only fallback */ }
-}
+document.getElementById("zoom-in").onclick = () => setZoom(1);
+document.getElementById("zoom-out").onclick = () => setZoom(-1);
+syncZoomBtns();
+// The canvas follows its CSS box: repaint when the window or layout resizes.
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => paint()).observe(cv);
 // One listener on the stable <table>: the rows are re-rendered 1x/s, so
 // a click often spans two different row nodes (press on one, release on
 // its replacement) and never fires on the row. Selecting on mousedown
@@ -1094,7 +1100,7 @@ async function loadAccounts() {
         other.classList.toggle("cur", other === row);
       }
     }
-    toggleList(true); // user picked: drawer closes (auto-follow on load must not)
+    toggleList(true); document.getElementById("list").classList.remove("open"); // user picked: drawer closes (auto-follow on load must not)
   });
 });
 // Release anywhere ends the press; the deferred render runs after the
@@ -1110,21 +1116,5 @@ document.addEventListener("mouseup", () => {
   }, 0);
 });
 document.getElementById("drawer-close").onclick = () => toggleList(true);
-document.getElementById("btn-open").onclick = () => { const typed = (document.getElementById("account").value || "").trim(); if (!typed) return ctlMsg("pick a bot first", false); ctlCall("opening", "open", "/api/open", {account: typed}); };
-document.getElementById("btn-close").onclick = () => { if (!selected) return ctlMsg("follow a session first", false); ctlCall("closing", "closed", "/api/close", {account: selected}); };
-document.getElementById("btn-run").onclick = () => {
-  if (!selected) return ctlMsg("follow a session first", false);
-  const script = document.getElementById("script").value;
-  if (!script) return ctlMsg("pick a script", false);
-  ctlCall("starting " + script, "started", "/api/run", {account: selected, script: script, args: parseArgs(document.getElementById("args").value)});
-};
-document.getElementById("btn-stop").onclick = () => { if (!selected) return ctlMsg("follow a session first", false); ctlCall("stopping", "stopped", "/api/unload", {account: selected}); };
-document.getElementById("btn-pause-toggle").onclick = () => {
-  if (!selected) return ctlMsg("follow a session first", false);
-  if (last && last.paused) ctlCall("resuming", "", "/api/resume", {account: selected});
-  else ctlCall("pausing", "", "/api/pause", {account: selected});
-};
-loadScripts();
-loadAccounts();
 window.spectator = { select: select, toggle: toggleList };
 })();

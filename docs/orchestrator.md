@@ -85,7 +85,25 @@ Registre : `src/registry.rs`, source unique `lifescape_scripts::names()`.
 `run/pathfinding.sock`. Dashboard `http://localhost:8765/` (`src/web.rs`,
 statiques dans `orchestration/static/`, port via `LIFESCAPE_WEB_PORT`).
 Pages : `/` (bots), `/items`, `/market`, `/rates`, `/life`, `/economy`,
-`/hiscores`, `/errors`, `/guides-money`, `/guides-training`.
+`/hiscores`, `/xp`, `/errors`, `/guides-money`, `/guides-training`.
+Page `/` depuis le 2026-11-27 : plus aucune commande (script, arguments,
+lancer, pause, arrêter, ouvrir/fermer la session retirés) ; liste des bots
+repliée (pastille + nom, triée par nom), dépliée par-dessus la carte au
+survol ; carte agrandie, zoom par les boutons + / − seulement (6 à 32 px par
+case, retenu dans `localStorage` `spectate-zoom`, la molette fait défiler la
+page) ; à partir de 1300 px : à droite de la carte une boîte « Player »
+(« x/28 » en jaune au-dessus du sac, équipement dessous, compétences à côté,
+alignées sur le sac), la carte a la hauteur de cette boîte ; dessous, sur
+toute la largeur, Info (40 %) | Log, puis Messages | Scenery alignés ; carte,
+Player, Info et Log visibles sans défiler en 1920×1080. Carnet d'ordres de
+`/market` : barre de profondeur rouge (ventes) ou verte (achats) derrière
+chaque niveau, largeur = cumul / plus gros cumul des deux côtés ; liste
+d'objets à la hauteur de l'écran (pagination juste dessous, nombre de lignes
+par page selon la place, `fitList`) ; bandeau de l'objet en blocs alignés
+(Item, Last, 24 h, Bots' ref, Volume 24 h).
+Pages `/errors`, `/guides-money`, `/guides-training` refaites le 2026-11-27
+(en anglais, état dans l'adresse ; guides paginés par 50 avec panneau de
+détail ; erreurs : une signature choisie ne filtre que les occurrences).
 Colonne tâche de `/` (`web_job_lives::summarize`) : la méthode du nœud
 actif, `done`, `stuck`, sinon `ready` ; depuis le 2026-11-19, quand le
 graphe attend (achat posé en attente de vendeur) et qu'une tâche de
@@ -308,9 +326,13 @@ XP / somme des ticks de travail (jamais une moyenne de taux) : « contribution
 flotte » (XP de la compétence / ticks de toute la flotte) et « efficacité »
 (XPs des rapports qui rapportent de l'XP dans la compétence).
 Tous les taux sont par 6000 ticks (Σxp/Σticks × 6000, « XP / 6000 ticks »).
-Trois graphiques (24 h, 7 jours, tout l'historique, sélecteur propre à chacun
-sauf XP flotte et XP / 6000 ticks flotte qui partagent le leur) : XP de la
-flotte, XP / 6000 ticks de la flotte, courbes par compétence. Tout l'historique :
+Page refaite le 2026-11-27 (en anglais, état dans l'adresse `?period=7d|all
+&mode=efficiency&skill=mining`) : une seule période (24 h, 7 jours, tout
+l'historique) pour toute la page sauf « Best methods » (toujours 24 h) ; quatre
+chiffres de flotte ; deux graphiques de flotte côte à côte (XP par tranche,
+XP / 6000 ticks) ; un petit graphique par compétence (petits multiples, mode
+contribution ou efficacité) au lieu de 15 courbes sur un seul ; la tranche en
+cours est tracée en pointillé. Tout l'historique :
 pas d'1 h tant que l'historique fait au plus 7 jours, puis 6 h jusqu'à 45 jours,
 sinon 1 jour (calculé dans le rafraîchissement de 30 min, `history_chart`).
 Tableau 24 h, 7 jours, tout l'historique

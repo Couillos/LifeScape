@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Spectator — LifeScape bots</title>
+<title>Errors — LifeScape bots</title>
 <style>
   body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #eee; background: #000; margin: 0; padding: 12px; }
   a { color: #04A800; }
@@ -18,84 +18,120 @@
   .navlink { color: #04A800; text-decoration: none; border: 1px solid #444; border-radius: 3px; padding: 3px 9px; }
   .navlink:hover { background: #262626; }
   .navlink[aria-current="page"] { color: #ff0; border-color: #ff0; }
-  #toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
-  #toolbar select, #toolbar button, #series button { background: #1b1b1b; color: #eee; border: 1px solid #444; padding: 2px 8px; }
-  #toolbar button, #series button { cursor: pointer; }
-  #series button.cur { border-color: #ff0; color: #ff0; }
-  #sigchip { display: none; border: 1px solid #ff0; color: #ff0; border-radius: 9px; padding: 1px 8px; font-size: 11px; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 8px 0; min-width: 0; }
+  .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .field .label { color: #888; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .field select { background: #1b1b1b; color: #eee; border: 1px solid #444; border-radius: 3px; padding: 3px 6px; font: inherit; min-width: 140px; max-width: 220px; }
+  .field select:hover { background: #262626; }
+  .seg { display: flex; gap: 4px; }
+  button.toggle { background: #1b1b1b; color: #eee; border: 1px solid #444; padding: 2px 10px; cursor: pointer; border-radius: 3px; font: inherit; }
+  button.toggle:hover { background: #262626; }
+  button.toggle[aria-pressed="true"] { color: #ff0; border-color: #ff0; }
+  #filters > button.toggle { flex: none; }
+  #chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+  #chips button { border-radius: 9px; padding: 1px 8px; font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #chips button b { color: #ff0; font-weight: normal; }
+  #errors { display: none; color: #ff1744; margin: 0 0 6px; }
   #tiles { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
   .tile { border: 1px solid #333; border-radius: 3px; padding: 6px 10px; min-width: 110px; background: #0a0a0a; }
-  .tile .value { font-size: 18px; color: #ff0; }
+  .tile .value { font-size: 18px; color: #ff0; font-variant-numeric: tabular-nums; }
   .tile .label { color: #888; font-size: 11px; margin-top: 2px; }
-  canvas { background: #111; border: 1px solid #444; width: 100%; height: auto; display: block; }
+  canvas { background: #111; border: 1px solid #444; width: 100%; height: 260px; display: block; box-sizing: border-box; touch-action: pan-y; }
   #layout { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
-  #main { flex: 3 1 640px; min-width: 340px; }
-  #side { flex: 1 1 300px; min-width: 260px; }
-  .wrap { overflow: auto; border: 1px solid #333; max-height: 52vh; }
-  table { border-collapse: collapse; font-size: 12px; margin: 4px 0 12px; }
-  .wrap table { margin: 0; width: 100%; }
-  td, th { border: 1px solid #333; padding: 2px 8px; text-align: right; }
-  th { color: #888; font-weight: normal; background: #1b1b1b; position: sticky; top: 0; white-space: nowrap; }
-  td.left, th.left { text-align: left; }
+  #main { flex: 3 1 640px; min-width: 0; max-width: 100%; }
+  #side { flex: 1 1 300px; min-width: 0; max-width: 100%; }
+  .wrap { overflow: auto; border: 1px solid #333; max-height: 52vh; max-width: 100%; }
+  .wrap.short { max-height: 340px; }
+  table.grid { border-collapse: collapse; font-size: 12px; margin: 0; width: 100%; }
+  table.grid td, table.grid th { border: 1px solid #333; padding: 2px 8px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.grid th { color: #888; font-weight: normal; background: #1b1b1b; position: sticky; top: 0; user-select: none; }
+  table.grid th:hover { color: #eee; }
+  table.grid td.left, table.grid th.left { text-align: left; }
+  table.grid tr:hover td { background: #1a1a1a; }
   tr[data-pick] { cursor: pointer; }
-  tr[data-pick]:hover { background: #1a1a1a; }
-  tr.cur { background: #222200; }
-  td .sig { display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  table.grid tr.cur td { background: #1f1f00; color: #ff0; }
+  td .sig { display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-family: monospace; }
   td .msg { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   .chip { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 700; }
   .src-task { background: #5e1d1d; color: #ffb0b0; }
   .src-nav { background: #1d3f5e; color: #9fd0ff; }
   .src-deal { background: #5e3c1d; color: #ffd9a0; }
   .src-brain { background: #3c1d5e; color: #d9b0ff; }
+  #selected { display: none; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid #ff0; border-radius: 3px; padding: 5px 8px; margin: 4px 0; background: #141400; }
+  #selected code { flex: 1 1 240px; min-width: 0; color: #ff0; overflow-wrap: anywhere; font-size: 12px; }
+  #dossier { display: none; border: 1px solid #333; border-radius: 3px; padding: 6px 10px; margin-top: 8px; background: #0a0a0a; }
+  #dossier .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #dossier .head h2 { margin: 0; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  #dossier dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 8px 0; }
+  #dossier dt { color: #888; }
+  #dossier dd { margin: 0; overflow-wrap: anywhere; }
+  #dossier pre { background: #111; border: 1px solid #333; padding: 6px 8px; margin: 0; max-height: 360px; overflow: auto; font-size: 11px; }
+  ul.rank { list-style: none; margin: 0; padding: 0; border: 1px solid #333; }
+  ul.rank li { border-bottom: 1px solid #222; }
+  ul.rank li:last-child { border-bottom: 0; }
+  ul.rank button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; width: 100%; padding: 4px 8px; border: 0; background: none; color: #eee; font: inherit; text-align: left; cursor: pointer; }
+  ul.rank button:hover { background: #1a1a1a; }
+  ul.rank button[aria-pressed="true"] { background: #1f1f00; color: #ff0; box-shadow: inset 3px 0 0 #ff0; }
+  ul.rank .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ul.rank .n { color: #888; font-variant-numeric: tabular-nums; }
+  ul.rank .bar { grid-column: 1 / -1; height: 3px; background: #222; }
+  ul.rank .bar span { display: block; height: 100%; background: #04A800; }
+
+  @media (max-width: 600px) {
+    body { padding: 8px; }
+    .tile { min-width: 0; flex: 1 1 calc(50% - 8px); box-sizing: border-box; padding: 5px 8px; }
+    .tile .value { font-size: 16px; }
+    canvas { height: 200px; }
+    /* Phone: the filters are a single line that scrolls sideways. */
+    #filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    #filters::-webkit-scrollbar { display: none; }
+    #filters .field { flex: none; }
+    .field select { min-width: 140px; }
+  }
+  @media (pointer: coarse) {
+    button.toggle { min-height: 34px; padding: 4px 12px; }
+    .navlink { padding: 6px 10px; }
+  }
 </style>
 </head>
 <body>
 <div id="bar">
-  <div style="display:flex;gap:12px;align-items:center">
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <h1>Spectator <span class="muted">— LifeScape bots</span></h1>
     <nav id="topnav" aria-label="Sections"><a class="navlink" href="/">Bots</a><a class="navlink" href="/items">Item holdings</a><a class="navlink" href="/market">Market</a><a class="navlink" href="/rates">Rates</a><a class="navlink" href="/guides-money">Money guide</a><a class="navlink" href="/guides-training">Training guide</a><a class="navlink" href="/life">Lives</a><a class="navlink" href="/economy">Economy</a><a class="navlink" href="/hiscores">Hiscores</a><a class="navlink" href="/xp">XP</a><a class="navlink" href="/errors" aria-current="page">Errors</a></nav>
   </div>
 </div>
-<h1>Errors <span class="muted">· every failure in one place, grouped by signature (numbers and coordinates stripped)</span></h1>
-<div id="toolbar">
-  <select id="f-hours" aria-label="Window">
-    <option value="1">last 1 h</option>
-    <option value="6">last 6 h</option>
-    <option value="24" selected>last 24 h</option>
-    <option value="72">last 72 h</option>
-  </select>
-  <select id="f-source" aria-label="Source"></select>
-  <select id="f-kind" aria-label="Type"></select>
-  <select id="f-account" aria-label="Account"></select>
-  <select id="f-script" aria-label="Task"></select>
-  <select id="f-zone" aria-label="Zone"></select>
-  <span id="sigchip" title="signature filter"></span>
-  <button id="clear">clear filters</button>
-  <span id="status" class="muted"></span>
-</div>
+<h1>Errors <span class="muted" id="status">loading…</span></h1>
+<div class="muted">Every failure in one place, grouped by signature (numbers and coordinates stripped).</div>
+<div id="errors"></div>
+<div id="filters"></div>
+<div id="chips"></div>
 <div id="tiles"></div>
-<h2>Errors per hour <span class="muted">(filters apply)</span></h2>
-<div id="series"></div>
-<canvas id="chart" width="720" height="260"></canvas>
 <div id="layout">
   <div id="main">
-    <h2>By signature <span class="muted">(click a row: its occurrences below)</span></h2>
-    <div class="wrap"><table id="groups"></table></div>
+    <h2>Errors per hour <span class="muted" id="charthint"></span></h2>
+    <canvas id="chart" width="720" height="260" aria-label="Errors per hour, one line per source"></canvas>
+    <h2>By signature <span class="muted">(click a row to see its occurrences below)</span></h2>
+    <div class="wrap"><table class="grid" id="groups"></table></div>
     <h2>Occurrences <span id="listinfo" class="muted"></span></h2>
-    <div class="wrap"><table id="rows"></table></div>
+    <div id="selected"><span class="muted">Selected signature</span><code id="selsig"></code><button class="toggle" id="clearsig" type="button">Clear selection</button></div>
+    <div class="wrap"><table class="grid" id="rows"></table></div>
+    <div id="dossier">
+      <div class="head"><h2 id="dossiertitle">Dossier</h2><button class="toggle" id="closedossier" type="button">Close</button></div>
+      <div id="dossierbody"></div>
+    </div>
   </div>
   <div id="side">
-    <h2>By type</h2>
-    <table id="kinds"></table>
+    <h2>By type <span class="muted">(click to filter)</span></h2>
+    <div id="kinds"></div>
     <h2>Tasks <span class="muted">(failure rate = failed / runs)</span></h2>
-    <table id="scripts"></table>
+    <div class="wrap short"><table class="grid" id="scripts"></table></div>
     <h2>By zone</h2>
-    <table id="zones"></table>
+    <div id="zones"></div>
     <h2>By account</h2>
-    <table id="accounts"></table>
+    <div id="accounts"></div>
   </div>
 </div>
-<script src="/chart.js"></script>
 <script src="/table.js"></script>
 <script src="/errors.js"></script>
 </body>

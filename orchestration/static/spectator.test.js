@@ -109,6 +109,14 @@ check('stats draw: hovered layer on top with its texts', P.tabDraw(index, 'stats
   [{ image: 'stats:layer9', x: 2, y: 216 }, { glyph: 'f:50', x: 68, y: 226, colour: 0xffff00 }]);
 check('item label: name in the menu colour', P.itemLabel({ id: 1161, name: 'Adamant full helm', count: 1 }, stack), '@lre@Adamant full helm');
 check('item label: a stack with its full count', P.itemLabel({ id: 995, name: 'Coins', count: 4290 }, stack), '@lre@Coins@whi@ x 4,290');
+check('zoom: levels as the new front', P.ZOOMS, [6, 8, 12, 16, 24, 32]);
+check('zoom: in one level', P.zoomStep(3, 1), 4);
+check('zoom: clamped at the top', P.zoomStep(5, 1), 5);
+check('zoom: clamped at the bottom', P.zoomStep(0, -1), 0);
+check('zoom: unknown saved value falls back to the default', P.zoomStep(NaN, 0), P.DEFAULT_ZOOM);
+check('zoom: out-of-range saved value falls back to the default', P.zoomStep(9, 0), P.DEFAULT_ZOOM);
+check('view radius: tiles each side to fill the canvas, plus margin', P.viewRadius(560, 16), 20);
+check('view radius: zoomed out shows more tiles', P.viewRadius(1000, 6), 86);
 
 if (failures) {
   console.log(failures + ' failure(s)');

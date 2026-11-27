@@ -36,6 +36,13 @@
   #pager { display: flex; gap: 8px; align-items: center; color: #888; margin-top: 4px; }
   #pager button { background: #1b1b1b; color: #eee; border: 1px solid #444; padding: 2px 8px; cursor: pointer; }
   #detail { flex: 2 1 520px; min-width: 340px; }
+  /* Side by side: the item list fills the screen height down to the
+     bottom edge, its pager right under it in view (market.js fitList sets
+     the height and the rows per page). Stacked on a phone, the box keeps
+     its 56vh cap. */
+  @media (min-width: 900px) {
+    #itemswrap { max-height: none; min-height: 240px; }
+  }
   #views button { background: #1b1b1b; color: #eee; border: 1px solid #444; padding: 2px 8px; cursor: pointer; }
   #views button.cur { border-color: #ff0; color: #ff0; }
   canvas { background: #111; border: 1px solid #444; width: 100%; height: auto; display: block; }
@@ -50,19 +57,26 @@
   #book tr.ask td:first-child { color: #ff1744; }
   #book tr.bid td:first-child { color: #00e676; }
   #book tr.spread td { color: #888; text-align: center; }
+  /* Depth bars (user 2026-11-27): each level's cumul as a red (asks) or
+     green (bids) bar behind the row, from the right edge, one scale for
+     both sides. */
+  #book { min-width: 220px; }
+  #book tr.ask { background: linear-gradient(to left, rgba(255, 23, 68, 0.22) var(--depth), transparent var(--depth)); }
+  #book tr.bid { background: linear-gradient(to left, rgba(0, 230, 118, 0.18) var(--depth), transparent var(--depth)); }
   /* Ticker strip (exchange-style): last trade and 24 h change in the
      candles' colours, then the bots' reference and the day's volume. */
   /* The item name and its ticker on one line (user 2026-11-18). */
-  #headline { display: flex; gap: 24px; align-items: baseline; flex-wrap: wrap; margin: 4px 0 8px; }
-  #headline h2 { margin: 0; }
-  #ticker { display: flex; gap: 22px; align-items: baseline; flex-wrap: wrap; }
+  #headline { display: flex; gap: 28px; align-items: last baseline; flex-wrap: wrap; margin: 4px 0 8px; }
+  #headline h2 { margin: 0; font-size: 20px; line-height: 1.1; display: flex; align-items: center; }
+  #headline .tk-stat { display: flex; flex-direction: column; gap: 2px; }
+  #ticker { display: flex; gap: 28px; align-items: last baseline; flex-wrap: wrap; }
+  #ticker .tk-value { font-size: 20px; line-height: 1.1; color: #eee; font-variant-numeric: tabular-nums; }
   #ticker .tk-last { font-size: 28px; font-weight: bold; }
-  #ticker .tk-change { font-size: 20px; font-weight: bold; }
+  #ticker .tk-change { font-weight: bold; }
   #ticker .tk-up { color: #00e676; }
   #ticker .tk-down { color: #ff1744; }
   #ticker .tk-flat { color: #eee; }
-  #ticker .tk-stat { font-size: 15px; color: #eee; }
-  #ticker .tk-label { display: block; font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.04em; }
+  #headline .tk-label { display: block; font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.04em; }
   /* Last trades: a buyer took the asks (green), a seller hit the bids
      (red), in the candles' hues, toned down on black. */
   #trades tr.taker-buy td { background: rgba(0, 230, 118, 0.35); color: #fff; }
@@ -101,7 +115,7 @@
   </div>
   <div id="detail">
     <div id="headline">
-      <h2 id="title">Pick an item</h2>
+      <div class="tk-stat"><span class="tk-label">Item</span><h2 id="title">Pick an item</h2></div>
       <div id="ticker"></div>
     </div>
     <div id="views">

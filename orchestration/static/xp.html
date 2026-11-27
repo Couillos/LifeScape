@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,57 +15,115 @@
   .navlink:hover { background: #262626; }
   .navlink[aria-current="page"] { color: #ff0; border-color: #ff0; }
   h1 { font-size: 18px; margin: 0 0 4px; }
-  h2 { font-size: 14px; margin: 16px 0 4px; color: #ff0; }
+  h2 { font-size: 14px; margin: 18px 0 4px; color: #ff0; }
+  h2 .muted { font-size: 12px; font-weight: normal; }
   #errors { display: none; color: #ff1744; margin: 0 0 6px; }
   .note { color: #888; margin: 2px 0 6px; max-width: 980px; }
-  .cards { display: flex; gap: 10px; flex-wrap: wrap; }
+  .controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  .controls .label { color: #888; margin-right: 2px; }
+  button.toggle { background: #1b1b1b; color: #eee; border: 1px solid #444; padding: 2px 10px; cursor: pointer; border-radius: 3px; font: inherit; }
+  button.toggle:hover { background: #262626; }
+  button.toggle[aria-pressed="true"] { color: #ff0; border-color: #ff0; }
+
+  /* Fleet totals over the period. */
+  .cards { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
   .card { border: 1px solid #333; border-radius: 3px; padding: 6px 12px; min-width: 150px; background: #0a0a0a; }
   .card b { display: block; font-size: 18px; color: #ff0; font-variant-numeric: tabular-nums; }
-  .controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0 6px; }
-  button.toggle { background: #1b1b1b; color: #eee; border: 1px solid #444; padding: 2px 10px; cursor: pointer; border-radius: 3px; }
-  button.toggle[aria-pressed="true"] { color: #ff0; border-color: #ff0; }
-  button.legend { background: #0a0a0a; color: #eee; border: 1px solid #333; padding: 1px 8px 1px 4px; cursor: pointer; border-radius: 3px; display: inline-flex; gap: 5px; align-items: center; }
-  button.legend.off { color: #555; text-decoration: line-through; }
-  button.legend i { width: 14px; height: 4px; display: inline-block; }
-  button.legend.off i { opacity: 0.25; }
-  canvas#chart, canvas#fleetxp, canvas#fleetrate { width: 100%; max-width: 1100px; display: block; background: #111; }
+  .card span { color: #888; font-size: 12px; }
+
+  /* Two fleet charts side by side, stacked on narrow screens. */
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; max-width: 1400px; }
+  .pair > div { min-width: 0; }
+  canvas.plot { width: 100%; display: block; background: #111; touch-action: pan-y; }
+
+  /* Small multiples: one box per skill. */
+  .minis { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; max-width: 1400px; }
+  .mini { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 8px 4px; text-align: left; color: #eee; font: inherit;
+    background: #0a0a0a; border: 1px solid #333; border-radius: 3px; cursor: pointer; }
+  .mini:hover { border-color: #666; }
+  .mini[aria-pressed="true"] { border-color: #ff0; background: #141400; }
+  .mini-head { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+  .mini-value { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .mini-value b { font-size: 18px; color: #ff0; font-variant-numeric: tabular-nums; }
+  .mini-value .muted { font-size: 11px; }
+  .mini-flag { font-size: 11px; color: #ff1744; }
+  .mini canvas.plot { margin-top: 2px; }
+
   table.grid { border-collapse: collapse; font-size: 12px; }
   table.grid td, table.grid th { border: 1px solid #333; padding: 2px 8px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  table.grid th { color: #888; font-weight: normal; }
+  table.grid th { color: #888; font-weight: normal; user-select: none; }
+  table.grid th:hover { color: #eee; }
   table.grid .left { text-align: left; }
-  table.grid tbody tr:hover { background: #1a1a1a; }
+  table.grid tbody tr:hover, table.grid tr:hover td { background: #1a1a1a; }
+  #skills tr[data-skill] { cursor: pointer; }
+  #skills tr.picked td { background: #1f1f00; color: #ff0; }
   tr.idle td { color: #ff1744; }
+  .tag { font-size: 11px; color: #ff1744; margin-left: 6px; }
   .up { color: #04A800; }
   .down { color: #ff1744; }
-  .wrap { overflow-x: auto; }
+  .wrap { overflow-x: auto; max-width: 100%; }
+
+  @media (max-width: 900px) {
+    .pair { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 600px) {
+    body { padding: 8px; }
+    .cards { gap: 6px; }
+    .card { min-width: 0; flex: 1 1 calc(50% - 6px); box-sizing: border-box; padding: 5px 8px; }
+    .card b { font-size: 16px; }
+    .minis { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+    .mini-value .muted { display: none; }
+    /* Secondary columns hidden on phones (the rest fits the screen). */
+    #skills td:nth-child(2), #skills th:nth-child(2), #skills td:nth-child(4), #skills th:nth-child(4),
+    #skills td:nth-child(6), #skills th:nth-child(6), #skills td:nth-child(7), #skills th:nth-child(7),
+    #skills td:nth-child(9), #skills th:nth-child(9),
+    #methods td:nth-child(4), #methods th:nth-child(4), #methods td:nth-child(5), #methods th:nth-child(5),
+    #methods td:nth-child(6), #methods th:nth-child(6) { display: none; }
+  }
+  @media (pointer: coarse) {
+    button.toggle { min-height: 34px; padding: 4px 12px; }
+    .navlink { padding: 6px 10px; }
+  }
 </style>
 </head>
 <body>
 <div id="bar">
-  <div style="display:flex;gap:12px;align-items:center">
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <h1>Spectator <span class="muted">— LifeScape bots</span></h1>
     <nav id="topnav" aria-label="Sections"><a class="navlink" href="/">Bots</a><a class="navlink" href="/items">Item holdings</a><a class="navlink" href="/market">Market</a><a class="navlink" href="/rates">Rates</a><a class="navlink" href="/guides-money">Money guide</a><a class="navlink" href="/guides-training">Training guide</a><a class="navlink" href="/life">Lives</a><a class="navlink" href="/economy">Economy</a><a class="navlink" href="/hiscores">Hiscores</a><a class="navlink" href="/xp" aria-current="page">XP</a><a class="navlink" href="/errors">Errors</a></nav>
   </div>
 </div>
-<h1>XP <span class="muted" id="status">chargement…</span></h1>
+<h1>XP <span class="muted" id="status">loading…</span></h1>
 <div id="errors"></div>
-<h2>Flotte : XP gagnés par tranche de temps</h2>
-<div class="controls" id="fleetperiods"></div>
-<canvas id="fleetxp" aria-label="XP de la flotte par tranche de temps"></canvas>
-<h2>Flotte : XP / 6000 ticks</h2>
-<canvas id="fleetrate" aria-label="XP de la flotte pour 6000 ticks de travail"></canvas>
-<h2>Évolution par compétence (XP / 6000 ticks, compétences gratuites)</h2>
-<div class="controls" id="chartperiods"></div>
+<div class="controls"><span class="label">Period</span><span class="controls" id="periods" style="margin:0"></span>
+  <span class="muted">applies to the whole page, except best methods (always 24 h)</span></div>
+<div class="cards" id="cards"></div>
+
+<div class="pair">
+  <div>
+    <h2>Fleet: XP gained <span class="muted" id="bucket"></span></h2>
+    <canvas class="plot" id="fleetxp" aria-label="Fleet XP per time bucket"></canvas>
+  </div>
+  <div>
+    <h2>Fleet: XP / 6000 ticks <span class="muted">of whole-fleet work</span></h2>
+    <canvas class="plot" id="fleetrate" aria-label="Fleet XP per 6000 work ticks"></canvas>
+  </div>
+</div>
+
+<h2>Trend per skill <span class="muted">XP / 6000 ticks, free-to-play skills</span></h2>
 <div class="controls" id="modes"></div>
-<canvas id="chart" aria-label="XP pour 6000 ticks par compétence"></canvas>
-<div class="controls" id="legend"></div>
-<h2>Par compétence</h2>
-<div class="controls" id="periods"></div>
+<p class="note" id="modehelp"></p>
+<div class="minis" id="minis"></div>
+
+<h2>Per skill <span class="muted" id="skillshint"></span></h2>
 <div class="wrap"><table class="grid" id="skills"></table></div>
-<h2>Meilleures méthodes (24 h, toutes compétences)</h2>
+
+<h2>Best methods <span class="muted">24 h, all skills</span></h2>
 <div class="wrap"><table class="grid" id="methods"></table></div>
 <p class="note" id="methodnote"></p>
 <script src="/chart.js"></script>
+<script src="/table.js"></script>
+<script src="/icons.js"></script>
 <script src="/xp.js"></script>
 </body>
 </html>

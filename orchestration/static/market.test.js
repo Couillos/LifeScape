@@ -74,9 +74,10 @@ test('a last trade is green when a buyer took the asks, red when a seller hit th
 
 test('the ticker shows the last trade and its change in the candle colour, then the bots ref and volume', () => {
   const down = Market.tickerHtml({ price: 1241, change24h: -627, ref: 1303, volume24h: 66 });
-  assert.match(down, /<span class="tk-last tk-down">1241<\/span><span class="tk-change tk-down">-62.7% /);
-  assert.match(down, /Réf. bots<\/span>1303/);
-  assert.match(down, /Volume 24 h<\/span>66/);
+  assert.match(down, /<span class="tk-label">Last<\/span><span class="tk-value tk-last tk-down">1241<\/span>/);
+  assert.match(down, /<span class="tk-label">24 h<\/span><span class="tk-value tk-change tk-down">-62.7%<\/span>/);
+  assert.match(down, /Bots' ref<\/span><span class="tk-value">1303<\/span>/);
+  assert.match(down, /Volume 24 h<\/span><span class="tk-value">66<\/span>/);
   assert.match(Market.tickerHtml({ price: 142, change24h: 141000, ref: 1, volume24h: 2 }), /tk-last tk-up">142/);
   assert.equal(Market.tickerHtml(null), '');
 });
@@ -91,4 +92,22 @@ test('a lot-quoted price carries its lot, a unit price nothing', () => {
 test('a last trade names its buyer and seller, each a spectate link', () => {
   const row = Market.tradeRowHtml({ t: 20_500 * 86400, q: 3, p: 1329, s: 'buy', buyer: 'felix_rook', seller: 'nathan_t', seller_maker: false });
   assert.match(row, /<td><a class="party" href="\/#felix_rook"[^>]*>felix_rook<\/a><\/td><td><a class="party" href="\/#nathan_t"[^>]*>nathan_t<\/a><\/td>/);
+});
+
+test('a book level carries a depth bar as wide as its cumul against the deepest side', () => {
+  assert.equal(Market.depthWidth(50, 200), 25);
+  assert.equal(Market.depthWidth(200, 200), 100);
+  assert.equal(Market.depthWidth(5, 0), 0);
+  const rows = Market.depthRows([{ price: 10, qty: 3, cumul: 3 }, { price: 11, qty: 1, cumul: 4 }], 'ask', 8);
+  assert.deepEqual(rows, [
+    '<tr class="ask" style="--depth:38%"><td>10</td><td>3</td><td>3</td></tr>',
+    '<tr class="ask" style="--depth:50%"><td>11</td><td>1</td><td>4</td></tr>',
+  ]);
+});
+
+test('the item list pages as many rows as its box holds, never under 10', () => {
+  assert.equal(Market.rowsThatFit(900, 20, 33), 26);
+  assert.equal(Market.rowsThatFit(200, 20, 33), 10);
+  assert.equal(Market.rowsThatFit(0, 20, 33), 25);
+  assert.equal(Market.rowsThatFit(900, 20, 0), 25);
 });
