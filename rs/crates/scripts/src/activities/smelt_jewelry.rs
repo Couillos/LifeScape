@@ -61,7 +61,7 @@ pub fn run_smelt_jewelry(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let level = learn_level(bot, CRAFTING_STAT, 1);
     let product_name = resource.as_deref().unwrap_or(DEFAULT_PRODUCT);
     let silver = product_name.eq_ignore_ascii_case(SILVER_PRODUCT);
-    let (inv_name, slot, gem_name, mould_name, need) = jewel_row(product_name).ok_or_else(|| ScriptError::Usage(format!("{product_name:?} is no F2P jewel at {:?}", bot.position())))?;
+    let (inv_name, slot, gem_name, mould_name, need) = jewel_row(product_name).ok_or_else(|| ScriptError::Usage(format!("{product_name:?} is no F2P jewel at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     if level < need { return Err(crate::kit::cycle::blocked_level("crafting", i64::from(need))); }
     let bar = obj_id(bot, if silver { SILVER_BAR } else { GOLD_BAR })?;
     let mould = obj_id(bot, mould_name)?;
@@ -108,7 +108,7 @@ pub fn run_smelt_jewelry(bot: &mut Bot, args: &[String]) -> ScriptResult {
 /// Death restocks and retries the load (`Ok(None)` means retried).
 fn cast_outcome<Done>(result: Result<Done, ScriptError>, bot: &mut Bot) -> Result<Option<Done>, ScriptError> {
     match result {
-        Err(error) if is_death_abort(&error) => { bot.log("died casting, restocking to retry"); Ok(None) }
+        Err(error) if is_death_abort(&error) => { bot.warn("died casting, restocking to retry"); Ok(None) }
         Err(error) => Err(error),
         Ok(done) => Ok(Some(done)),
     }

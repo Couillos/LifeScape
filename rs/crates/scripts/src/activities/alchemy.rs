@@ -63,7 +63,7 @@ pub fn run_alchemy(bot: &mut Bot, args: &[String]) -> ScriptResult {
     wait_pack_streamed(bot)?;
     check_events(bot)?;
     let level = learn_level(bot, MAGIC_STAT, 1);
-    let item_name = resource.as_deref().ok_or_else(|| ScriptError::Usage(format!("alchemy <item> [count], no item at {:?}", bot.position())))?;
+    let item_name = resource.as_deref().ok_or_else(|| ScriptError::Usage(format!("alchemy <item> [count], no item at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let (spell, need) = alch_spell(spec.spell.as_deref(), level)?;
     let high = spell == HIGH_SPELL;
     if level < need {
@@ -74,9 +74,9 @@ pub fn run_alchemy(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let coins = obj_id(bot, "coins")?;
     let runes = spell_runes(spell);
     if runes.is_empty() {
-        return Err(ScriptError::Usage(format!("{spell} has no runes in the dump at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("{spell} has no runes in the dump at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     }
-    let (worth_high, worth_low) = alch_value(item_name).ok_or_else(|| ScriptError::Usage(format!("{item_name} never alchs at {:?}", bot.position())))?;
+    let (worth_high, worth_low) = alch_value(item_name).ok_or_else(|| ScriptError::Usage(format!("{item_name} never alchs at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let worth = if high { worth_high } else { worth_low };
     // Pack, then the known bank (`kit::spell_load`): a fire staff pays the
     // fire runes, the coins are banked between loads.

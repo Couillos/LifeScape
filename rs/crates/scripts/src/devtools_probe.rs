@@ -202,7 +202,7 @@ fn probe_row(bot: &mut Bot, view: RowView, stand: Tile, expect: Tile, open_to: O
                         }
                     }
                 }
-                None => bot.log(&format!("no open op for loc {lid}, trying the climb anyway")),
+                None => bot.warn(&format!("no open op for loc {lid}, trying the climb anyway")),
             }
         }
     }
@@ -281,7 +281,7 @@ pub(crate) fn dev_probe_transitions(bot: &mut Bot, args: &[String]) -> ScriptRes
     let mut skipped = 0u32;
     for found in bot.probe_targets(filter)? {
         let (Some(stand), Some(expect)) = (found.stand, found.expect) else {
-            bot.log(&format!("skip {}: no reach-valid stand", found.view.name));
+            bot.warn(&format!("skip {}: no reach-valid stand", found.view.name));
             skipped += 1;
             continue;
         };
@@ -351,7 +351,7 @@ pub(crate) fn dev_probe_transitions(bot: &mut Bot, args: &[String]) -> ScriptRes
                     let _ = cheat_teleport(bot, HOME.0, HOME.1, HOME.2, TELEPORT_TIMEOUT);
                     return Err(err);
                 }
-                bot.log(&format!("  -> skip: {err}"));
+                bot.warn(&format!("  -> skip: {err}"));
                 remove.push((target.loc, target.from.level, target.from.x, target.from.z));
                 skipped += 1;
             }
@@ -362,12 +362,12 @@ pub(crate) fn dev_probe_transitions(bot: &mut Bot, args: &[String]) -> ScriptRes
         let next = targets.get(position + 1).map(|found| (found.stand.level, found.stand.x, found.stand.z)).unwrap_or(HOME);
         match cheat_teleport(bot, next.0, next.1, next.2, TELEPORT_TIMEOUT) {
             Ok(true) => {}
-            Ok(false) => bot.log("safety hop did not settle, next probe re-teleports"),
+            Ok(false) => bot.warn("safety hop did not settle, next probe re-teleports"),
             Err(err) => {
                 if err.ends_run() {
                     return Err(err);
                 }
-                bot.log(&format!("safety hop failed ({err}), next probe re-teleports"));
+                bot.warn(&format!("safety hop failed ({err}), next probe re-teleports"));
             }
         }
     }

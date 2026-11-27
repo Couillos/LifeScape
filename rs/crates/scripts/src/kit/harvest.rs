@@ -349,7 +349,7 @@ pub fn modal_outcome(bot: &mut Bot) -> Result<Option<WorkOutcome>, ScriptError> 
     let Some((outcome, text)) = verdict else {
         return Ok(None);
     };
-    bot.log(&format!("message box: {text:?} -> {outcome:?}"));
+    bot.warn(&format!("message box: {text:?} -> {outcome:?}"));
     bot.chat_continue()?;
     bot.pump(3)?;
     Ok(Some(outcome))

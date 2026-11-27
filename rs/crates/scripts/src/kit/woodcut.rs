@@ -99,7 +99,7 @@ fn wait_for_respawn(
     let alternative = pick_tree_spot(&mut *bot, tiers, bank, level, &mut *banned, except, observe)
         .map(|(_, found_x, found_z)| travel_ticks((found_x - bot.world.x).abs() as u64 + (found_z - bot.world.z).abs() as u64));
     let Some(wait) = respawn_wait_ticks(expected, alternative) else {
-        bot.log(&format!(
+        bot.warn(&format!(
             "stump at ({spot_x},{spot_z}): regrow ~{expected}t vs walk {}t, leaving",
             alternative.map(|walk| walk.to_string()).unwrap_or_else(|| "none".to_string())
         ));
@@ -117,7 +117,7 @@ fn wait_for_respawn(
     while bot.world.ticks - start < wait {
         bot.pump(2)?;
         if hitpoints(bot) < hitpoints_before || hitpoints(bot) == 0 {
-            bot.log("threat during respawn wait, leaving the stump");
+            bot.warn("threat during respawn wait, leaving the stump");
             banned.ban_for((spot_x, spot_z), bot.world.ticks, GONE_BAN_TICKS);
             break;
         }
@@ -186,7 +186,7 @@ fn work_spot(
                 // from the same tile is futile) + never re-pick from this
                 // tile until the bot moves.
                 let ban = walk_fail_ban(true);
-                bot.log(&format!("no route to ({tree_x},{tree_z}) from {:?}, long-banning {ban}t", bot.position()));
+                bot.warn(&format!("no route to ({tree_x},{tree_z}) from {}, long-banning {ban}t", lifescape_sdk::logline::pos_lxz(bot.position())));
                 banned.ban_for((tree_x, tree_z), bot.world.ticks, ban);
                 *travel_dead = Some(((tree_x, tree_z), (bot.world.x, bot.world.z)));
                 return Ok((WorkOutcome::Unreachable, 0));
@@ -202,7 +202,7 @@ fn work_spot(
                 // Planner proof on every neighbour: same long ban as a
                 // disconnected first walk (a short ban re-picks it).
                 let ban = walk_fail_ban(true);
-                bot.log(&format!("no neighbour of ({tree_x},{tree_z}) routes from {:?}, long-banning {ban}t", bot.position()));
+                bot.warn(&format!("no neighbour of ({tree_x},{tree_z}) routes from {}, long-banning {ban}t", lifescape_sdk::logline::pos_lxz(bot.position())));
                 banned.ban_for((tree_x, tree_z), bot.world.ticks, ban);
                 *travel_dead = Some(((tree_x, tree_z), (bot.world.x, bot.world.z)));
                 return Ok((WorkOutcome::Unreachable, 0));
@@ -215,7 +215,7 @@ fn work_spot(
     if operable_stand(bot.world.x, bot.world.z, tree_x, tree_z, foot_w, foot_l) {
         stands.push(((bot.world.x, bot.world.z), true));
     } else {
-        bot.log(&format!(
+        bot.warn(&format!(
             "stand ({},{}) not footprint-operable for ({tree_x},{tree_z}), rotating stands",
             bot.world.x, bot.world.z
         ));
@@ -259,10 +259,10 @@ fn work_spot(
             WorkOutcome::Gone => return Ok((WorkOutcome::Gone, gained)),
             WorkOutcome::UnreachableSpot => {
                 refused_operable |= operable;
-                bot.log(&format!(
-                    "click refused from {}operable stand at {:?}, rotating ring",
+                bot.warn(&format!(
+                    "click refused from {}operable stand at {}, rotating ring",
                     if operable { "" } else { "in" },
-                    bot.position()
+                    lifescape_sdk::logline::pos_lxz(bot.position())
                 ));
             }
             other => return Ok((other, gained)),
@@ -365,10 +365,10 @@ impl crate::kit::load::LoopOps for WoodOps<'_> {
         if let Ok(fresh) = nearest_bank(bot) {
             if (fresh.x, fresh.z, fresh.level) != (self.bank.x, self.bank.z, self.bank.level) {
                 bot.log(&format!(
-                    "cluster change: bank re-synced to ({},{}) near {:?}",
+                    "cluster change: bank re-synced to ({},{}) near {}",
                     fresh.x,
                     fresh.z,
-                    bot.position()
+                    lifescape_sdk::logline::pos_lxz(bot.position())
                 ));
                 *self.bank = fresh;
             }
@@ -459,10 +459,10 @@ impl crate::kit::load::LoopOps for WoodOps<'_> {
             let fresh = nearest_bank(bot)?;
             if (fresh.x, fresh.z, fresh.level) != (self.bank.x, self.bank.z, self.bank.level) {
                 bot.log(&format!(
-                    "cluster change: bank re-synced to ({},{}) near {:?}",
+                    "cluster change: bank re-synced to ({},{}) near {}",
                     fresh.x,
                     fresh.z,
-                    bot.position()
+                    lifescape_sdk::logline::pos_lxz(bot.position())
                 ));
                 *self.bank = fresh;
             }
@@ -510,7 +510,7 @@ impl crate::kit::load::LoopOps for WoodOps<'_> {
             WorkOutcome::Unreachable => {
                 // Walk-leg failure (never arrived, leg timeout, step refused
                 // far away): short ban + retry, NEVER structural or long.
-                bot.log(&format!("unreachable, short-banning ({spot_x},{spot_z}) for {GONE_BAN_TICKS}t (walk fell short)"));
+                bot.warn(&format!("unreachable, short-banning ({spot_x},{spot_z}) for {GONE_BAN_TICKS}t (walk fell short)"));
                 state.banned.ban_at_least(at, bot.world.ticks, GONE_BAN_TICKS);
                 state.spot = None;
                 self.streak += 1;
@@ -524,7 +524,7 @@ impl crate::kit::load::LoopOps for WoodOps<'_> {
                         Err(error @ (lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_))) => {
                             return Err(error.into());
                         }
-                        Err(error) => bot.log(&format!("pocket escape refused: {error}")),
+                        Err(error) => bot.warn(&format!("pocket escape refused: {error}")),
                     }
                     // One escape per streak: a refused escape re-arms by
                     // counting, it never re-fires on the next spot.
@@ -553,19 +553,19 @@ impl crate::kit::load::LoopOps for WoodOps<'_> {
                 if stump_here {
                     bot.log(&format!("tree stumped at ({spot_x},{spot_z}), back in ~{ban}t"));
                 } else if operable && ban == STRUCTURAL_BAN_TICKS {
-                    bot.log(&format!("structurally unreachable, long-banning ({spot_x},{spot_z})"));
+                    bot.warn(&format!("structurally unreachable, long-banning ({spot_x},{spot_z})"));
                     // Condemned: the ban is the memory now, drop the count
                     // so a starvation release re-proves permanence cleanly.
                     self.observe.refusals.remove(&at);
                 } else if operable {
                     let strikes = self.observe.refusals.entry(at).or_insert(0);
                     *strikes += 1;
-                    bot.log(&format!(
+                    bot.warn(&format!(
                         "spot refused once at ({spot_x},{spot_z}), short-banning {ban}t (strike {}/{DIRECT_REFUSALS_TO_CONDEMN}), retry before condemning",
                         *strikes
                     ));
                 } else {
-                    bot.log(&format!("click refused off-stand at ({spot_x},{spot_z}), walk fell short, short ban {ban}t"));
+                    bot.warn(&format!("click refused off-stand at ({spot_x},{spot_z}), walk fell short, short ban {ban}t"));
                 }
                 state.banned.ban_for(at, bot.world.ticks, ban);
                 state.spot = None;
@@ -580,7 +580,7 @@ impl crate::kit::load::LoopOps for WoodOps<'_> {
                 state.spot = None;
             }
             WorkOutcome::Blocked => {
-                bot.log("unknown dialog blocking chop, aborting load");
+                bot.warn("unknown dialog blocking chop, aborting load");
                 return Ok(LoadExit::Abort);
             }
             WorkOutcome::Full | WorkOutcome::Moved | WorkOutcome::NoBait => {
@@ -633,7 +633,7 @@ fn chop_inner(
             // them to the no-log stall budget.
             let spent = bot.world.ticks;
             if !recover_axe(bot, coins, ops.bank)? {
-                bot.log("axe lost, banking load");
+                bot.warn("axe lost, banking load");
                 return Ok((true, learn_level(bot, WC_STAT, ops.level)));
             }
             state.idle_since += bot.world.ticks - spent;

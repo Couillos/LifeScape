@@ -88,9 +88,40 @@ pub(crate) fn event_frame(
         script: script.to_string(),
         args: args.iter().map(|arg| str_value(arg)).collect(),
         message: message.to_string(),
+        err_type: String::new(),
+        err_kind: String::new(),
+        detail: String::new(),
+        dossier: String::new(),
         at: Value::Arr(vec![Value::Int(i64::from(pos.0)), Value::Int(i64::from(pos.1)), Value::Int(i64::from(pos.2))]),
     }
     .encode()
+}
+
+/// The `script_error` frame of one typed error report: the typed fields
+/// ride along (`err_type`, `err_kind`, `detail`, `dossier`).
+pub(crate) fn script_error_frame(account: &str, script: &str, args: &[String], report: &crate::session_error::ErrorReport) -> Value {
+    let pos = report.at;
+    EventFrame {
+        account: account.to_string(),
+        kind: "script_error".to_string(),
+        event: script.to_string(),
+        resolved: false,
+        tick: report.tick as i64,
+        script: script.to_string(),
+        args: args.iter().map(|arg| str_value(arg)).collect(),
+        message: report.message.clone(),
+        err_type: report.type_.clone(),
+        err_kind: report.kind.clone(),
+        detail: report.detail.clone(),
+        dossier: report.dossier.clone().unwrap_or_default(),
+        at: Value::Arr(vec![Value::Int(i64::from(pos.0)), Value::Int(i64::from(pos.1)), Value::Int(i64::from(pos.2))]),
+    }
+    .encode()
+}
+
+/// Push a typed `script_error` event to the daemon (fire-and-forget).
+pub(crate) fn push_script_error(account: &str, script: &str, args: &[String], report: &crate::session_error::ErrorReport) {
+    send_push(&script_error_frame(account, script, args, report));
 }
 
 /// Push a structured event to the daemon (fire-and-forget).
@@ -112,6 +143,21 @@ pub(crate) fn push_event(
 mod tests {
     use super::{event_frame, light_with_phase, snapshot_frame};
     use lifescape_json::{Value, object, str_value};
+
+    #[test]
+    fn a_script_error_frame_carries_the_typed_fields() {
+        use lifescape_scripts::ScriptError;
+        let error = ScriptError::Sdk(lifescape_sdk::error::Error::Timeout("walk".into()));
+        let report = crate::session_error::ErrorReport::from_script("fishing", &error, (0, 3200, 3201), 9);
+        let frame = super::script_error_frame("t01", "fishing", &[], &report);
+        assert_eq!(frame.get("type").as_str(), Some("event"));
+        assert_eq!(frame.get("kind").as_str(), Some("script_error"));
+        assert_eq!(frame.get("message").as_str(), Some("timeout: walk"));
+        assert_eq!(frame.get("err_type").as_str(), Some("Sdk"));
+        assert_eq!(frame.get("err_kind").as_str(), Some("Timeout"));
+        assert_eq!(frame.get("detail").as_str(), Some("walk"));
+        assert!(frame.get("dossier").is_null());
+    }
 
     #[test]
     fn event_frame_carries_tick_and_position() {

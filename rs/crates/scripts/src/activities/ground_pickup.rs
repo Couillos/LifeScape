@@ -141,7 +141,7 @@ pub fn run_ground_pickup(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let here = (step_bot.world.x, step_bot.world.z, step_bot.world.level);
         if let Some((site_x, site_z, site_level)) = step_bot.assigned_site.and_then(|site| site_walk(here, site)) {
             if !crate::skill_walk::walk_checked_at(step_bot, site_x, site_z, site_level, crate::kit::site::SITE_WALK_TICKS)? {
-                return Err(ScriptError::Failed(format!("spawn site ({site_x},{site_z},{site_level}) not reached from {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("spawn site {} not reached", lifescape_sdk::logline::pos(site_x, site_z, site_level))));
             }
         }
         bank = nearest_bank(step_bot)?;
@@ -163,13 +163,13 @@ pub fn run_ground_pickup(bot: &mut Bot, args: &[String]) -> ScriptResult {
             }
             match step_bot.take(Some(oid), None, TAKE_TICKS) {
                 Ok(true) => taken += 1,
-                Ok(false) => step_bot.log("pickup gave nothing, moving on"),
+                Ok(false) => step_bot.warn("pickup gave nothing, moving on"),
                 Err(error)
                     if matches!(error, Error::Interrupted(_) | Error::Io(_) | Error::Login(_)) =>
                 {
                     return Err(error.into())
                 }
-                Err(error) => step_bot.log(&format!("pickup failed: {error}")),
+                Err(error) => step_bot.warn(&format!("pickup failed: {error}")),
             }
         }
         if after_sweep(crate::kit::want::load_done(step_bot, until)) == SweepNext::Watch {
@@ -184,9 +184,9 @@ pub fn run_ground_pickup(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 if let Some(contended) = crate::kit::site::contended_error(step_bot) {
                     return Err(contended);
                 }
-                return Err(ScriptError::Failed(format!(
-                    "nothing to pick near {here:?} at {:?} after watching {} ticks (respawn bound {watch})",
-                    step_bot.position(),
+                return Err(crate::fail(step_bot, format!(
+                    "nothing to pick near {} after watching {} ticks (respawn bound {watch})",
+                    lifescape_sdk::logline::pos(here.0, here.1, step_bot.world.level),
                     step_bot.world.ticks.saturating_sub(since)
                 )));
             }
@@ -200,7 +200,7 @@ pub fn run_ground_pickup(bot: &mut Bot, args: &[String]) -> ScriptResult {
         match bank_trip_resilient(step_bot, &mut bank, &keep, 0, &wanted) {
             Ok(_) => {}
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died on the bank trip, sweeping again");
+                step_bot.warn("died on the bank trip, sweeping again");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

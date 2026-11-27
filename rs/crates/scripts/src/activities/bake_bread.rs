@@ -49,7 +49,7 @@ pub fn run_bake_bread(bot: &mut Bot, args: &[String]) -> ScriptResult {
         return Err(crate::kit::cycle::blocked_level("cooking", i64::from(BREAD_LEVEL)));
     }
     let recipe = produce::cook_recipe(DOUGH)
-        .ok_or_else(|| ScriptError::Usage(format!("no F2P cook recipe bakes {DOUGH:?} at {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("no F2P cook recipe bakes {DOUGH:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let (flour, water, dough) = (obj_id(bot, FLOUR)?, obj_id(bot, WATER)?, obj_id(bot, DOUGH)?);
     let mut products: Vec<u16> = recipe.outputs.iter().filter_map(|(name, _)| obj_id(bot, name).ok()).collect();
     if let Some(burnt) = recipe.burnt.as_deref() {
@@ -89,7 +89,7 @@ pub fn run_bake_bread(bot: &mut Bot, args: &[String]) -> ScriptResult {
         };
         match produce::run_job(step_bot, &job) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died baking, restocking to retry");
+                step_bot.warn("died baking, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

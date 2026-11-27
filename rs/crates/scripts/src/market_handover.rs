@@ -119,7 +119,7 @@ impl DeliverReports {
             }
             let since = self.trading_since.get(id).copied();
             let (outcome, reason) = error_verdict(since, &|tick| bot.trade_accepted_since(tick));
-            bot.log(&format!("deal {id}: run ended early, reporting {outcome} {reason}"));
+            bot.warn(&format!("deal {id}: run ended early, reporting {outcome} {reason}"));
             deal_report(&self.account, *id, outcome, reason, None);
             self.finished.insert(*id);
         }
@@ -346,7 +346,7 @@ pub fn meet_partner(bot: &mut Bot, group: &DealGroup, deadline: u64, later: &[&D
             })
             .collect();
         if let Some(index) = serve_first(bot.world.ticks.saturating_sub(last_seen), &ready) {
-            bot.log(&format!(
+            bot.warn(&format!(
                 "deals {:?}: {} out of sight, serving {} first (deals {:?}, waiting at its point)",
                 group.ids, group.partner, later[index].partner, later[index].ids
             ));
@@ -359,11 +359,12 @@ pub fn meet_partner(bot: &mut Bot, group: &DealGroup, deadline: u64, later: &[&D
             last_log = Some(bot.world.ticks);
             // Slot, position and name of every tracked player: tells an
             // empty view from a nameless one or a partner seen elsewhere.
-            bot.log(&format!(
-                "deals {:?}: waiting for {} at {:?} from ({my_x},{my_z}), seen {seen:?} ({} players tracked: {:?})",
+            bot.warn(&format!(
+                "deals {:?}: waiting for {} at ({},{}) from ({my_x},{my_z}), seen {seen:?} ({} players tracked: {:?})",
                 group.ids,
                 group.partner,
-                group.tile,
+                group.tile.0,
+                group.tile.1,
                 bot.world.players.len(),
                 bot.debug_players()
             ));
@@ -382,7 +383,7 @@ pub fn meet_partner(bot: &mut Bot, group: &DealGroup, deadline: u64, later: &[&D
                     Ok(()) => {}
                     Err(error) if lifescape_sdk::error::is_interrupted(&error) => return Err(error.into()),
                     Err(error) => {
-                        bot.log(&format!("deals {:?}: walk back to {:?} failed: {error}", group.ids, group.tile));
+                        bot.warn(&format!("deals {:?}: walk back to {:?} failed: {error}", group.ids, group.tile));
                         bot.pump(5)?;
                     }
                 }
@@ -437,8 +438,8 @@ pub fn seller_offer(bot: &mut Bot, group: &DealGroup, trade: u16, deadline: u64)
     let verdict = offer_verdict(state, bot.trade_modal().is_some());
     match &verdict {
         SellerOffer::Complete(_) => {}
-        SellerOffer::Closed => bot.log(&format!("deals {:?}: window closed before the offer ({observed:?})", group.ids)),
-        SellerOffer::Wrong => bot.log(&format!(
+        SellerOffer::Closed => bot.warn(&format!("deals {:?}: window closed before the offer ({observed:?})", group.ids)),
+        SellerOffer::Wrong => bot.warn(&format!(
             "deals {:?}: offer mismatch ({observed:?} for {} x{}), refused",
             group.ids, group.item, group.qty
         )),
@@ -458,7 +459,7 @@ pub fn seller_offer(bot: &mut Bot, group: &DealGroup, trade: u16, deadline: u64)
 /// with no trace.
 pub fn bank_after_trades(bot: &mut Bot) {
     if !crate::market_lots::open_bank_here(bot).unwrap_or(false) {
-        bot.log("banking after the trades skipped: bank did not open");
+        bot.warn("banking after the trades skipped: bank did not open");
         return;
     }
     if let Some(side_com) = (bot.tables.com_id)("bank_side:inv") {
@@ -466,7 +467,7 @@ pub fn bank_after_trades(bot: &mut Bot) {
         let keep = crate::market_lots::pack_kept_after_trades(&carried, &crate::market_lots::pack_stays(bot));
         match bot.bank_deposit_all(side_com, &keep, 300) {
             Ok(true) => {}
-            other => bot.log(&format!("banking after the trades: {other:?}")),
+            other => bot.warn(&format!("banking after the trades: {other:?}")),
         }
         // A paid run keeps its fares (the Karamja boat, the toll): the
         // reserve comes back out, never a walk planned without it.
@@ -474,7 +475,7 @@ pub fn bank_after_trades(bot: &mut Bot) {
         if short > 0 {
             if let Ok(coins) = crate::kit::pack::obj_id(bot, "coins") {
                 if let Err(error) = bot.bank_withdraw(coins, short, 40) {
-                    bot.log(&format!("banking after the trades: fare of {short} coins not taken back ({error})"));
+                    bot.warn(&format!("banking after the trades: fare of {short} coins not taken back ({error})"));
                 }
             }
         }

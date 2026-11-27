@@ -118,7 +118,7 @@ fn test_door(bot: &mut Bot, x: i32, z: i32, level: i32, loc_id: u16) -> Result<S
         if (bot.world.x, bot.world.z) == (bx, bz) {
             return Ok("ok".to_string());
         }
-        return Ok(format!("stopped at {:?}", bot.position()));
+        return Ok(format!("stopped at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     }
     Ok("teleport failed".to_string())
 }
@@ -167,7 +167,7 @@ fn test_transition(bot: &mut Bot, row: &TransitionView) -> Result<String, Script
             return Ok("ok".to_string());
         }
     }
-    Ok(format!("ride: ended at {:?}", bot.position()))
+    Ok(format!("ride: ended at {}", lifescape_sdk::logline::pos_lxz(bot.position())))
 }
 
 pub(crate) fn dev_check_transitions(bot: &mut Bot, args: &[String]) -> ScriptResult {

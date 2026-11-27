@@ -201,10 +201,10 @@ fn open_booth(bot: &mut Bot, bank_x: i32, bank_z: i32) -> Result<bool, ScriptErr
             opened = true;
             break;
         }
-        bot.log(&format!("bank booth ({booth_x},{booth_z}) refused from here, trying next"));
+        bot.warn(&format!("bank booth ({booth_x},{booth_z}) refused from here, trying next"));
     }
     if !opened {
-        bot.log(&format!("bank did not open at {:?}", bot.position()));
+        bot.warn(&format!("bank did not open at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         return Ok(false);
     }
     let bank_main = (bot.tables.com_id)("bank_main:inv").ok_or_else(|| ScriptError::Usage("bank_main:inv missing from component table".to_string()))?;

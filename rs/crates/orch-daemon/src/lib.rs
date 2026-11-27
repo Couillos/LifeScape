@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-pub use lifescape_orch_core::{logln, daemon_clock};
+pub use lifescape_orch_core::{logln, daemon_clock, incident};
 pub use lifescape_orch_core::{config, paths, clock, downtime, log_sink, client, log_markers, cpu_profile, error_stamp, log_rotate, disk_guard, res_stats, store_pool, store_writer, names, api_shapes, nav_profile, economy_guard};
 pub use lifescape_orch_world::{png, mapcache, mapbuild, minimap, staticmap, zones, plan_service};
 pub use lifescape_orch_fleet::{frame_codec, job_state, worker_call, worker_command, jobs, registry, site_crowd, worker_owner, daemon_pool, fleet, autopilot, wake_hub};
@@ -20,4 +20,5 @@ pub mod frame_check;
 pub mod status_poll;
 pub mod bounded_call;
 pub mod errors_ingest;
+pub mod bot_note;
 pub mod retention;

@@ -119,7 +119,7 @@ pub(crate) fn f2p_inside(bot: &mut Bot, spots: &[(i32, i32)]) -> Option<Vec<bool
     match bot.in_f2p_batch(&tiles) {
         Ok(verdicts) => Some(verdicts),
         Err(error) => {
-            bot.log(&format!("f2p batch unavailable ({error}), dropping {} spots", spots.len()));
+            bot.warn(&format!("f2p batch unavailable ({error}), dropping {} spots", spots.len()));
             None
         }
     }
@@ -299,7 +299,7 @@ pub(crate) fn rock_live_loc_id(bot: &mut Bot, rock_x: i32, rock_z: i32) -> Resul
     if let Some((loc, _, _)) = rows.into_iter().next().and_then(|row| row.loc) {
         return Ok(loc);
     }
-    Err(ScriptError::Failed(format!("no loc at {rock_x},{rock_z} from {:?}", bot.position())))
+    Err(crate::fail(bot, format!("no loc on tile {rock_x},{rock_z}")))
 }
 
 /// True unless the server confirmed a depleted rock here (unknown = assume
@@ -517,7 +517,7 @@ pub(crate) fn pick_fish_spot(
             return Some((tier, spot_x, spot_z, bank));
         }
         if let Some((spot_x, spot_z)) = pick_hop_fish_spot(bot, &tier, fence, banned, now) {
-            bot.log(&format!(
+            bot.warn(&format!(
                 "no {} near bank ({},{}), hopping same tier to ({spot_x},{spot_z})",
                 tier.products.first().unwrap_or(&"?"),
                 pinned.x,

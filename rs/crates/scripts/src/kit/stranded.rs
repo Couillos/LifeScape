@@ -38,7 +38,7 @@ pub fn earn_fare_if_stranded(bot: &mut Bot) -> Result<(), ScriptError> {
     if !stranded(knowledge::access::behind_boat(x, z, level), pack_total(bot, coins)) {
         return Ok(());
     }
-    bot.log(&format!("stranded on Karamja with {} coins at {:?}: filling Luthas' banana crate for the fare", pack_total(bot, coins), bot.position()));
+    bot.log(&format!("stranded on Karamja with {} coins at {}: filling Luthas' banana crate for the fare", pack_total(bot, coins), lifescape_sdk::logline::pos_lxz(bot.position())));
     bot.intend("earning the boat fare: Luthas' banana crate");
     let banana = obj_id(bot, "banana")?;
     let deadline = bot.world.ticks + JOB_TICKS;
@@ -57,10 +57,9 @@ pub fn earn_fare_if_stranded(bot: &mut Bot) -> Result<(), ScriptError> {
         solver::use_item_on_loc(bot, "banana", &["bananacrate"])?;
     }
     if !crate_full(bot, seen) {
-        return Err(ScriptError::Failed(format!(
-            "stranded on Karamja: crate not full ({} bananas packed) after {JOB_TICKS} ticks at {:?}",
-            packed_since(bot, seen),
-            bot.position()
+        return Err(crate::fail(bot, format!(
+            "stranded on Karamja: crate not full ({} bananas packed) after {JOB_TICKS} ticks",
+            packed_since(bot, seen)
         )));
     }
     // The payment needs a slot unless coins already stack in the pack
@@ -78,7 +77,7 @@ pub fn earn_fare_if_stranded(bot: &mut Bot) -> Result<(), ScriptError> {
     }
     let carried = pack_total(bot, coins);
     if carried < FARE_BACK {
-        return Err(ScriptError::Failed(format!("stranded on Karamja: Luthas paid, {carried} coins carried at {:?}", bot.position())));
+        return Err(crate::fail(bot, format!("stranded on Karamja: Luthas paid, {carried} coins carried")));
     }
     bot.log(&format!("fare earned: {carried} coins carried, sailing back is open"));
     Ok(())
@@ -109,7 +108,7 @@ fn drop_cheapest(bot: &mut Bot, banana: u16, coins: u16) -> Result<(), ScriptErr
         .filter(|held| *held != banana && *held != coins && !is_worn(bot, *held))
         .min_by_key(|held| knowledge::obj_by_id(usize::from(*held)).map(|entry| entry.price).unwrap_or(0));
     let Some(victim) = cheapest else {
-        return Err(ScriptError::Failed(format!("stranded on Karamja: full pack with nothing to drop at {:?}", bot.position())));
+        return Err(crate::fail(bot, "stranded on Karamja: full pack with nothing to drop"));
     };
     bot.log(&format!("dropping one {} to free a slot for a banana", crate::kit::pack::obj_label(bot, victim)));
     bot.drop(victim, 750)?;

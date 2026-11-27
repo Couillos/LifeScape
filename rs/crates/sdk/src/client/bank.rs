@@ -118,7 +118,7 @@ impl Bot {
             self.pump(1)?;
         }
         if !self.world.count_dialog {
-            return Err(Error::State(format!("bank X of {amount} asked no count in {COUNT_DIALOG_TICKS} ticks at {:?}", self.position())));
+            return Err(Error::State(format!("bank X of {amount} asked no count in {COUNT_DIALOG_TICKS} ticks at {}", crate::logline::pos_lxz(self.position()))));
         }
         self.world.count_dialog = false;
         self.resume_pcount(i32::try_from(amount).unwrap_or(i32::MAX))
@@ -165,7 +165,7 @@ impl Bot {
         self.press_bank_button(button, obj, slot, side_com)?;
         let (moved, refused) = self.await_pack_change(obj, carried, seen, timeout)?;
         if moved == 0 && !refused {
-            return Err(Error::Timeout(format!("deposit of {obj} timed out at {:?} ({timeout} ticks)", self.position())));
+            return Err(Error::Timeout(format!("deposit of {obj} timed out at {} ({timeout} ticks)", crate::logline::pos_lxz(self.position()))));
         }
         Ok(moved)
     }
@@ -221,7 +221,7 @@ impl Bot {
         let mut remaining = count.min(self.withdrawable(bank_obj, banked));
         if remaining == 0 {
             if locked > 0 {
-                self.log(&format!("bank_withdraw {bank_obj}: {locked} locked by open market orders, nothing usable"));
+                self.warn(&format!("bank_withdraw {bank_obj}: {locked} locked by open market orders, nothing usable"));
             }
             return Ok(self.pack_count(pack_obj));
         }
@@ -234,15 +234,15 @@ impl Bot {
             let (moved, refused) = self.await_pack_change(pack_obj, before, seen, timeout)?;
             if moved == 0 && !refused {
                 if self.backpack().1.len() >= 28 {
-                    self.log(&format!("bank_withdraw {bank_obj}: pack full, {remaining} left in the bank"));
+                    self.warn(&format!("bank_withdraw {bank_obj}: pack full, {remaining} left in the bank"));
                     break;
                 }
-                return Err(Error::Timeout(format!("withdraw of {bank_obj} timed out at {:?} ({timeout} ticks)", self.position())));
+                return Err(Error::Timeout(format!("withdraw of {bank_obj} timed out at {} ({timeout} ticks)", crate::logline::pos_lxz(self.position()))));
             }
             remaining = remaining.saturating_sub(moved);
             if refused {
                 if remaining > 0 {
-                    self.log(&format!("bank_withdraw {bank_obj}: refused by the server, {remaining} left in the bank"));
+                    self.warn(&format!("bank_withdraw {bank_obj}: refused by the server, {remaining} left in the bank"));
                 }
                 break;
             }

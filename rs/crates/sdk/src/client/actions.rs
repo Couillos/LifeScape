@@ -446,7 +446,7 @@ impl Bot {
                     }
                 }
                 if !self.world.count_dialog {
-                    return Err(Error::State(format!("Offer-X of {need} asked no count in {COUNT_DIALOG_TICKS} ticks at {:?}", self.position())));
+                    return Err(Error::State(format!("Offer-X of {need} asked no count in {COUNT_DIALOG_TICKS} ticks at {}", crate::logline::pos_lxz(self.position()))));
                 }
                 self.world.count_dialog = false;
                 self.resume_pcount(i32::try_from(need).unwrap_or(i32::MAX))?;
@@ -537,8 +537,8 @@ impl Bot {
         }
         if items.is_empty() {
             return Err(Error::Unreachable(format!(
-                "no such item nearby at {:?} (ticks {})",
-                self.position(),
+                "no such item nearby at {} (ticks {})",
+                crate::logline::pos_lxz(self.position()),
                 self.world.ticks
             )));
         }
@@ -574,7 +574,7 @@ impl Bot {
                 }
             }
             if !stepped {
-                return Err(Error::Unreachable(format!("no reachable neighbor near {x},{z} from {:?}", self.position())));
+                return Err(Error::Unreachable(format!("no reachable neighbor near {x},{z} from {}", crate::logline::pos_lxz(self.position()))));
             }
         }
         let had: u32 = self.inventory().values().sum();
@@ -621,8 +621,8 @@ impl Bot {
                     }
                     self.unreachable_objs.insert((oid, x, z, level));
                     return Err(Error::Unreachable(format!(
-                        "obj {oid} at {x},{z} refused from {:?} (blocked tile?)",
-                        self.position()
+                        "obj {oid} at {x},{z} refused from {} (blocked tile?)",
+                        crate::logline::pos_lxz(self.position())
                     )));
                 }
             }
@@ -662,7 +662,7 @@ impl Bot {
         let (com, slots) = self.backpack();
         let Some(com) = com else { return Err(Error::Unreachable("backpack not streamed".to_string())) };
         let Some(&(slot, _)) = slots.iter().find(|(_, (held, _))| *held == obj_id) else {
-            return Err(Error::Unreachable(format!("no such item {obj_id} in inventory at {:?}", self.position())));
+            return Err(Error::Unreachable(format!("no such item {obj_id} in inventory at {}", crate::logline::pos_lxz(self.position()))));
         };
         let op = (self.tables.obj_drop_op)(obj_id)
             .ok_or_else(|| Error::Unreachable(format!("obj {obj_id} has no Drop op")))?;
@@ -750,7 +750,7 @@ impl Bot {
                     Err(err) => return Err(err),
                 }
                 if (self.world.x, self.world.z) != stand || self.world.level != level {
-                    refused.push(format!("({},{}) walk ended at {:?}", stand.0, stand.1, self.position()));
+                    refused.push(format!("({},{}) walk ended at {}", stand.0, stand.1, crate::logline::pos_lxz(self.position())));
                     continue;
                 }
             }
@@ -760,7 +760,7 @@ impl Bot {
             }
             refused.push(format!("({},{}) click refused", stand.0, stand.1));
         }
-        self.log(&format!("open_bank: booth ({x},{z}) refused from every stand: {}", refused.join("; ")));
+        self.warn(&format!("open_bank: booth ({x},{z}) refused from every stand: {}", refused.join("; ")));
         Ok(false)
     }
 
@@ -846,7 +846,7 @@ impl Bot {
                 self.send_named("IF_BUTTON", &body.bytes())?;
                 Ok(com)
             }
-            None => Err(Error::Unreachable(format!("no dialog option matching {text:?} at {:?}", self.position()))),
+            None => Err(Error::Unreachable(format!("no dialog option matching {text:?} at {}", crate::logline::pos_lxz(self.position())))),
         }
     }
 

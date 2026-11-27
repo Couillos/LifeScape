@@ -22,6 +22,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use lifescape_sdk::client::run_events::RunEvents;
+use lifescape_sdk::logline::{Level, Source};
 use lifescape_sdk::Bot;
 
 use crate::flow_causes::{self, cause, BalanceLine, RawFlow, RunCtx};
@@ -448,9 +449,9 @@ pub(crate) fn finish_task_report(shared: &std::sync::Arc<crate::session::Shared>
     drop(bot);
     let value = report_value(&shared.account, &report);
     crate::session_push::push_task_report(&shared.account, &value);
-    shared.log(&format!("task_report {}", lifescape_json::stringify(&value)));
+    shared.emit(Level::Info, Source::Report, &format!("task_report {}", lifescape_json::stringify(&value)));
     for alert in &report.alerts {
-        shared.log(&format!("task_report alert {} {} {} [{}] ({} {})", alert.kind, alert.name, alert.qty, alert.detail, report.activity, report.meta.planner_method));
+        shared.emit(Level::Warn, Source::Report, &format!("task_report alert {} {} {} [{}] ({} {})", alert.kind, alert.name, alert.qty, alert.detail, report.activity, report.meta.planner_method));
     }
 }
 

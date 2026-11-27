@@ -82,7 +82,7 @@ fn craft_load(
     // 2026-11-21 kai_ellis: the essence deposited, the trip replanned to
     // the ruins): `Failed`, the cycle takes the load again.
     if pack_total(bot, essence) == 0 {
-        return Err(ScriptError::Failed(format!("{ESSENCE} left the pack on the way to {ruin}, at {:?}", bot.position())));
+        return Err(crate::fail(bot, format!("{ESSENCE} left the pack on the way to {ruin}")));
     }
     use_item_on_loc(bot, talisman_name, &[ruin])?;
     let made = match craft_at_altar(bot, essence, ESSENCE, altar) {
@@ -115,7 +115,7 @@ pub fn run_runecraft(bot: &mut Bot, args: &[String]) -> ScriptResult {
     wait_pack_streamed(bot)?;
     check_events(bot)?;
     let wanted = resource.as_deref().unwrap_or("air");
-    let (prefix, need, talisman_name, rune_name) = rune_for(wanted).ok_or_else(|| ScriptError::Usage(format!("no F2P runecraft rune named {wanted:?} at {:?}", bot.position())))?;
+    let (prefix, need, talisman_name, rune_name) = rune_for(wanted).ok_or_else(|| ScriptError::Usage(format!("no F2P runecraft rune named {wanted:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let level = learn_level(bot, RUNECRAFT_STAT, 1);
     if level < need {
         return Err(crate::kit::cycle::blocked_level("runecraft", i64::from(need)));
@@ -126,7 +126,7 @@ pub fn run_runecraft(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let ruin = format!("{prefix}temple_ruined");
     let altar = format!("{prefix}_altar");
     let portal = format!("{prefix}temple_exit_portal");
-    let ruin_at = ruin_tile(prefix).ok_or_else(|| ScriptError::Usage(format!("no {ruin} post in the dump at {:?}", bot.position())))?;
+    let ruin_at = ruin_tile(prefix).ok_or_else(|| ScriptError::Usage(format!("no {ruin} post in the dump at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let mut bank = nearest_bank(bot)?;
     bot.log(&format!("bank at ({},{})", bank.x, bank.z));
     let mut keep_stock: Vec<u16> = vec![essence, talisman];
@@ -160,7 +160,7 @@ pub fn run_runecraft(bot: &mut Bot, args: &[String]) -> ScriptResult {
         }
         let made = match craft_load(step_bot, essence, talisman_name, &ruin, &altar, &portal, prefix, ruin_at) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died runecrafting, restocking to retry");
+                step_bot.warn("died runecrafting, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

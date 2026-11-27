@@ -16,11 +16,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lifescape_sdk::client::Snapshot;
+use lifescape_sdk::logline::{Level, Source};
 use lifescape_sdk::Bot;
 use lifescape_scripts::randomevent::{self, EventKind};
 
 use lifescape_json::{object, str_value, Value};
-use crate::session::{now_secs, script_error_type, Shared};
+use crate::session::{now_secs, script_error_line, Shared};
+use crate::session_error::ErrorReport;
 
 /// One posed rescue: the registry script name, where it was seen, and the
 /// tick it was posed (Defaut 4 budget start). Same (rescue, position)
@@ -95,7 +97,7 @@ pub(crate) fn fail_rescue_budget(shared: &Shared, pending: &PendingRescue, now: 
             str_value(&format!("rescue {} over budget at {:?}", pending.rescue, pending.pos)),
         ),
     ]));
-    shared.log(&format!("rescue {} over budget at {:?}, dossier {}", pending.rescue, pending.pos, path.display()));
+    shared.emit(Level::Warn, Source::Session, &format!("rescue {} over budget at {}, dossier {}", pending.rescue, lifescape_sdk::logline::pos_lxz(pending.pos), path.display()));
 }
 
 /// Live-bot detection: maze, mime, carried cube, fail-teleport landing,
@@ -189,7 +191,7 @@ pub(crate) fn pose(shared: &Shared, kind: EventKind, pos: (i32, i32, i32), tick:
     let rescue = randomevent::rescue_for(kind);
     let script_args = shared.inner.lock().unwrap().script_args.clone();
     crate::session_push::push_event(&shared.account, "random_event", &name, false, tick, rescue, &script_args, "", pos);
-    shared.log(&format!("event {name} resolved=false"));
+    shared.emit(Level::Warn, Source::Session, &format!("event {name} resolved=false"));
 }
 
 /// Drop a stale pose and its repeat guard: nothing pending, no reason to
@@ -213,7 +215,7 @@ pub(crate) struct PendingMarket {
 pub(crate) fn pose_market(shared: &Shared, script: &str, args: &[String], tick: u64) {
     *shared.pending_market.lock().unwrap() =
         Some(PendingMarket { script: script.to_string(), args: args.to_vec() });
-    shared.log(&format!("market {script} posed, waits for the safe point"));
+    shared.emit(Level::Info, Source::Market, &format!("market {script} posed, waits for the safe point"));
     crate::session_push::push_event(&shared.account, "market", script, false, tick, script, args, "", (0, 0, 0));
 }
 
@@ -266,34 +268,15 @@ pub(crate) fn gate_tick(shared: &Shared, bot: &mut Bot) -> bool {
     *shared.rescue_done.lock().unwrap() = Some((pending.rescue.clone(), end_pos));
     match outcome {
         Ok(_) => {
-            shared.log(&format!("rescue {} done at {end_pos:?}, script resumes", pending.rescue));
+            shared.emit(Level::Warn, Source::Session, &format!("rescue {} done at {}, script resumes", pending.rescue, lifescape_sdk::logline::pos_lxz(end_pos)));
         }
         Err(error) => {
-            let (level, pos_x, pos_z) = end_pos;
-            let message = error.to_string();
+            let report = ErrorReport::from_script(&pending.rescue, &error, end_pos, bot.world.ticks);
             let script_args = shared.inner.lock().unwrap().script_args.clone();
-            crate::session_push::push_event(
-                &shared.account,
-                "script_error",
-                &pending.rescue,
-                false,
-                bot.world.ticks,
-                &pending.rescue,
-                &script_args,
-                &message,
-                end_pos,
-            );
-            shared.inner.lock().unwrap().last_heartbeat_tick = bot.world.ticks;
-            shared.log(&format!("event script_error {} resolved=false: {message}", pending.rescue));
-            shared.inner.lock().unwrap().last_error = Some(object(vec![
-                ("where", str_value(&pending.rescue)),
-                ("type", str_value(script_error_type(&error))),
-                ("message", str_value(&message)),
-                (
-                    "at",
-                    Value::Arr(vec![Value::Int(i64::from(level)), Value::Int(i64::from(pos_x)), Value::Int(i64::from(pos_z))]),
-                ),
-            ]));
+            crate::session_push::push_script_error(&shared.account, &pending.rescue, &script_args, &report);
+            shared.inner.lock().unwrap().last_heartbeat_tick = report.tick;
+            shared.emit(Level::Err, Source::Session, &script_error_line(&pending.rescue, &report.message));
+            shared.inner.lock().unwrap().last_error = Some(report.to_value());
         }
     }
     shared.rescue_gate.store(false, Ordering::SeqCst);
@@ -337,25 +320,14 @@ fn gate_market(shared: &Shared, bot: &mut Bot, stopped: bool) -> bool {
     }
     match outcome {
         Ok(_) => {
-            shared.log(&format!("market {} done, script resumes from {:?} (pause {paused} ticks)", market.script, bot.position()));
+            shared.emit(Level::Info, Source::Market, &format!("market {} done, script resumes from {} (pause {paused} ticks)", market.script, lifescape_sdk::logline::pos_lxz(bot.position())));
         }
         Err(error) => {
-            let (end_level, end_x, end_z) = bot.position();
-            let message = error.to_string();
+            let report = ErrorReport::from_script(&market.script, &error, bot.position(), bot.world.ticks);
             let script_args = shared.inner.lock().unwrap().script_args.clone();
-            crate::session_push::push_event(
-                &shared.account,
-                "script_error",
-                &market.script,
-                false,
-                bot.world.ticks,
-                &market.script,
-                &script_args,
-                &message,
-                (end_level, end_x, end_z),
-            );
-            shared.inner.lock().unwrap().last_heartbeat_tick = bot.world.ticks;
-            shared.log(&format!("event script_error {} resolved=false: {message}", market.script));
+            crate::session_push::push_script_error(&shared.account, &market.script, &script_args, &report);
+            shared.inner.lock().unwrap().last_heartbeat_tick = report.tick;
+            shared.emit(Level::Err, Source::Session, &script_error_line(&market.script, &report.message));
         }
     }
     shared.rescue_gate.store(false, Ordering::SeqCst);

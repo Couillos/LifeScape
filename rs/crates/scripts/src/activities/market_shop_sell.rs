@@ -128,7 +128,7 @@ fn keeper_at(shop: &str, site: (i32, i32, i32)) -> Option<String> {
 /// the bank and the site, at most `PASS_PAUSE_RESTARTS` times.
 pub fn run_shop_sale(bot: &mut Bot, order: &SaleOrder) -> Result<u32, ScriptError> {
     use crate::kit::site::{pass_leg, paused_since, PassLeg, PASS_PAUSE_RESTARTS};
-    let keeper = keeper_at(&order.shop, order.site).ok_or_else(|| ScriptError::Usage(format!("no F2P keeper of {} at {:?}", order.shop, order.site)))?;
+    let keeper = keeper_at(&order.shop, order.site).ok_or_else(|| ScriptError::Usage(format!("no F2P keeper of {} at {}", order.shop, lifescape_sdk::logline::pos(order.site.0, order.site.1, order.site.2))))?;
     let (x, z, level) = order.site;
     bot.assigned_site = Some(order.site);
     // The boat fare rides through a market pause (the banking after the
@@ -149,21 +149,21 @@ pub fn run_shop_sale(bot: &mut Bot, order: &SaleOrder) -> Result<u32, ScriptErro
                 if pauses_at_withdraw.is_some() {
                     restarts += 1;
                     if restarts > PASS_PAUSE_RESTARTS {
-                        return Err(ScriptError::Failed(format!("shopsell: {PASS_PAUSE_RESTARTS} market pauses already broke the trip to {}, at {:?}", order.shop, bot.position())));
+                        return Err(crate::fail(bot, format!("shopsell: {PASS_PAUSE_RESTARTS} market pauses already broke the trip to {}", order.shop)));
                     }
-                    bot.log(&format!("shopsell: a market pause left us at {:?}, back to the bank then {} ({x},{z})", bot.position(), order.shop));
+                    bot.warn(&format!("shopsell: a market pause left us at {}, back to the bank then {} ({x},{z})", lifescape_sdk::logline::pos_lxz(bot.position()), order.shop));
                 }
                 pauses_at_withdraw = Some(bot.pauses_done);
                 walked = false;
                 forms = withdraw_lots(bot, &remaining, order.site)?;
                 if forms.is_empty() {
-                    bot.log("shopsell: nothing to sell (lots gone since the plan)");
+                    bot.warn("shopsell: nothing to sell (lots gone since the plan)");
                     return Ok(total);
                 }
             }
             PassLeg::Walk => {
                 if !crate::skill_walk::walk_checked_at(bot, x, z, level, crate::kit::site::SITE_WALK_TICKS)? {
-                    return Err(ScriptError::Failed(format!("shopsell: {} site ({x},{z}) not reached from {:?}", order.shop, bot.position())));
+                    return Err(crate::fail(bot, format!("shopsell: {} site {} not reached", order.shop, lifescape_sdk::logline::pos(x, z, level))));
                 }
                 walked = true;
             }
@@ -178,7 +178,7 @@ pub fn run_shop_sale(bot: &mut Bot, order: &SaleOrder) -> Result<u32, ScriptErro
                     continue;
                 }
                 if !opened {
-                    return Err(ScriptError::Failed(format!("shopsell: trade with {keeper} failed at {:?}", bot.position())));
+                    return Err(crate::fail(bot, format!("shopsell: trade with {keeper} failed")));
                 }
                 let mut reopens = 0u32;
                 for (lot, form) in &forms {

@@ -81,7 +81,7 @@ fn extra_row(kind: &str, name: &str) -> Option<ExtraRecipe> {
 fn work_job(bot: &mut Bot, job: &ProduceJob<'_>, what: &str) -> Result<bool, ScriptError> {
     match produce::run_job(bot, job) {
         Err(error) if is_death_abort(&error) => {
-            bot.log(&format!("died {what}, restocking to retry"));
+            bot.warn(&format!("died {what}, restocking to retry"));
             Ok(false)
         }
         Err(error) => Err(error),
@@ -163,7 +163,7 @@ pub fn run_pottery(bot: &mut Bot, args: &[String]) -> ScriptResult {
         }
         let made = pack_total(step_bot, made_id).saturating_sub(before);
         if made == 0 {
-            return Err(ScriptError::Failed(format!("pottery load made no {made_name} at {:?}", step_bot.position())));
+            return Err(crate::fail(step_bot, format!("pottery load made no {made_name}")));
         }
         bank_trip(step_bot, &bank, &keep, 0)?;
         Ok(state.load_done(step_bot, &format!("made {made} {made_name} (crafting={level})")))
@@ -190,7 +190,7 @@ fn run_softclay(bot: &mut Bot, spec: &crate::kit::cycle::TaskSpec) -> ScriptResu
         }
         let mixed = water::mix_all(step_bot, clay, &vessels, soft, (bank.x as i32, bank.z as i32))?;
         if mixed == 0 {
-            return Err(ScriptError::Failed(format!("no {SOFT} mixed at {:?}", step_bot.position())));
+            return Err(crate::fail(step_bot, format!("no {SOFT} mixed")));
         }
         bank_trip(step_bot, &bank, &keep, 0)?;
         Ok(state.load_done(step_bot, &format!("mixed {mixed} {SOFT}")))
@@ -245,7 +245,7 @@ fn blocked_unless(bot: &Bot, has_clay: bool, has_water: bool) -> Result<(), Scri
     if missing.is_empty() {
         return Ok(());
     }
-    bot.log(&format!("pottery blocked: missing {}", missing.join(", ")));
+    bot.warn(&format!("pottery blocked: missing {}", missing.join(", ")));
     Err(ScriptError::Blocked { missing })
 }
 

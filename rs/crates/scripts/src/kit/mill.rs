@@ -166,7 +166,7 @@ pub fn click_from_stands(bot: &mut Bot, loc_at: (i32, i32, u16), click: &mut dyn
             return Ok(Vec::new());
         }
     }
-    Err(ScriptError::Failed(format!("no stand reaches mill loc {} at ({x},{z}): tried {stands:?} from {:?}", loc_debugname(loc), bot.position())))
+    Err(crate::fail(bot, format!("no stand reaches mill loc {} on tile ({x},{z}): tried {stands:?}", loc_debugname(loc))))
 }
 
 /// Pull the hopper lever once it is operable: waits out
@@ -187,7 +187,7 @@ pub fn pull_lever(bot: &mut Bot, hopper: (i32, i32, i32)) -> Result<Vec<MillLine
         };
         let Some((lever_x, lever_z, lever_id)) = lever else {
             let busy = lever_busy_near(bot, hx, hz, hl);
-            return Err(ScriptError::Failed(format!("no operable hopper lever near ({hx},{hz}) (busy {busy}) at {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("no operable hopper lever near ({hx},{hz}) (busy {busy})")));
         };
         let lines = click_from_stands(bot, (lever_x, lever_z, lever_id), &mut |step_bot| Ok(step_bot.op_loc(1, lever_x, lever_z, lever_id)?), &[MillLine::Milled, MillLine::HopperEmpty, MillLine::BinFull])?;
         if !lines.is_empty() {

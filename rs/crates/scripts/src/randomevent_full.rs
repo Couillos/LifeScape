@@ -28,7 +28,7 @@ pub fn greet(bot: &mut Bot, timeout: u64) -> Result<(), ScriptError> {
             ) {
                 return Err(error.into());
             }
-            bot.log(&format!("event host {name} unreachable"));
+            bot.warn(&format!("event host {name} unreachable"));
             continue;
         }
         let Some(slot) = bot.find_npc(name) else { continue };
@@ -122,7 +122,7 @@ pub fn rub_genie_lamp(bot: &mut Bot) -> Result<bool, ScriptError> {
         ("prayer", lifescape_gamedata::com_id("xplamp:prayer"))
     };
     let (Some(skill_com), Some(confirm_com)) = (skill_com, lifescape_gamedata::com_id("xplamp:confirm")) else {
-        bot.log("genie lamp: xplamp buttons missing");
+        bot.warn("genie lamp: xplamp buttons missing");
         return Ok(false);
     };
     let start = bot.inventory().get(&lamp).copied().unwrap_or(0);
@@ -140,7 +140,7 @@ pub fn rub_genie_lamp(bot: &mut Bot) -> Result<bool, ScriptError> {
             }
         }
         if bot.world.modal.is_none() {
-            bot.log("genie lamp: picker did not open");
+            bot.warn("genie lamp: picker did not open");
             break;
         }
         let seen = bot.world.messages.len();
@@ -150,7 +150,7 @@ pub fn rub_genie_lamp(bot: &mut Bot) -> Result<bool, ScriptError> {
             let lower = line.to_lowercase();
             lower.contains("rune mysteries") || lower.contains("druid") || lower.contains("members")
         }) {
-            bot.log(&format!("genie lamp: {skill} refused"));
+            bot.warn(&format!("genie lamp: {skill} refused"));
             bot.close_modal()?;
             bot.pump(3)?;
             break;
@@ -172,7 +172,7 @@ pub fn rub_genie_lamp(bot: &mut Bot) -> Result<bool, ScriptError> {
         bot.log(&format!("genie lamp: wish granted to {skill}"));
         return Ok(true);
     }
-    bot.log("genie lamp: still in inventory");
+    bot.warn("genie lamp: still in inventory");
     Ok(false)
 }
 
@@ -191,7 +191,7 @@ pub fn climb_out(bot: &mut Bot) -> Result<bool, ScriptError> {
     let rows = bot.transitions_list()?;
     for _ in 0..12 {
         if bot.world.level == 0 {
-            bot.log(&format!("ok on ground at {:?}", bot.position()));
+            bot.log(&format!("ok on ground at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(true);
         }
         // Known down-exits nearest-first (served rows, like before).
@@ -211,14 +211,14 @@ pub fn climb_out(bot: &mut Bot) -> Result<bool, ScriptError> {
         downs.sort_by_key(|(dist, _)| *dist);
         downs.truncate(5);
         if downs.is_empty() {
-            bot.log(&format!("nothing down from {:?}", bot.position()));
+            bot.warn(&format!("nothing down from {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(false);
         }
         let mut rode = false;
         for (_, row) in downs {
             match bot.travel_to(row.to) {
                 Ok(()) => {
-                    bot.log(&format!("down {} to {:?}", row.name, bot.position()));
+                    bot.log(&format!("down {} to {}", row.name, lifescape_sdk::logline::pos_lxz(bot.position())));
                     rode = true;
                     break;
                 }
@@ -227,11 +227,11 @@ pub fn climb_out(bot: &mut Bot) -> Result<bool, ScriptError> {
                     | lifescape_sdk::Error::Io(_)
                     | lifescape_sdk::Error::Login(_)),
                 ) => return Err(error.into()),
-                Err(error) => bot.log(&format!("exit {} refused: {error}", row.name)),
+                Err(error) => bot.warn(&format!("exit {} refused: {error}", row.name)),
             }
         }
         if !rode {
-            bot.log(&format!("nothing down from {:?}", bot.position()));
+            bot.warn(&format!("nothing down from {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(false);
         }
     }
@@ -242,7 +242,7 @@ pub fn check(bot: &mut Bot) -> Result<bool, ScriptError> {
     greet(bot, 3000)?;
     survive(bot, 600)?;
     if lamp_in_pack(bot) && rub_genie_lamp(bot).is_err() {
-        bot.log("genie lamp failed");
+        bot.warn("genie lamp failed");
     }
     if randomevent::in_mime(bot) {
         bot.log(&randomevent::event_line(bot, randomevent::EventKind::Mime, false));

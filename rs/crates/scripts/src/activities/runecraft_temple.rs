@@ -90,7 +90,7 @@ pub(crate) fn altar_step(before: u32, after: u32, paused: bool) -> AltarStep {
 /// `Failed` for a load a market pause cut (`kit::site::pause_can_explain`:
 /// the cycle takes the load again, never a contract error).
 fn pause_cut(altar: &str, essence_name: &str, bot: &Bot) -> ScriptError {
-    ScriptError::Failed(format!("{altar}: market pause cut the {essence_name} load, now at {:?}", bot.position()))
+    crate::fail(bot, format!("{altar}: market pause cut the {essence_name} load, now"))
 }
 
 /// Pure: the bot `here` (x, z, level) stands in the altar's room, on its
@@ -109,7 +109,7 @@ pub(crate) fn altar_in_reach(here: (i32, i32, i32), altar: (i32, i32, i32)) -> b
 pub(crate) fn craft_at_altar(bot: &mut Bot, essence: u16, essence_name: &str, altar: &str) -> Result<u32, ScriptError> {
     let before = pack_total(bot, essence);
     if before == 0 {
-        return Err(ScriptError::Failed(format!("{altar}: no {essence_name} in the pack at {:?}", bot.position())));
+        return Err(crate::fail(bot, format!("{altar}: no {essence_name} in the pack")));
     }
     let pauses_mark = bot.pauses_done;
     let (loc_x, loc_z, level, loc) = find_loc(bot, &[altar], 150)?;
@@ -151,9 +151,9 @@ pub(crate) fn craft_at_altar(bot: &mut Bot, essence: u16, essence_name: &str, al
     }
     let last = bot.world.messages.get(seen..).unwrap_or_default().last().cloned().unwrap_or_default();
     Err(ScriptError::Usage(format!(
-        "{altar} ate no {essence_name} from {} stands at {:?} (last game msg: {last:?})",
+        "{altar} ate no {essence_name} from {} stands at {} (last game msg: {last:?})",
         stands.len(),
-        bot.position()
+        lifescape_sdk::logline::pos_lxz(bot.position())
     )))
 }
 
@@ -172,7 +172,7 @@ pub(crate) fn exit_temple(bot: &mut Bot, prefix: &str, portal: &str) -> Result<(
         // erin_quill: 4 dossiers in 12 s from (3185,3436) to the earth
         // altar). Outside the temple the exit already happened.
         if !in_temple(prefix, bot.position()) {
-            bot.log(&format!("exit {prefix} temple: already outside at {:?}, nothing to exit", bot.position()));
+            bot.warn(&format!("exit {prefix} temple: already outside at {}, nothing to exit", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(());
         }
         if let Err(error) = bot.walk_to(*stand_x, *stand_z, bot.world.level, 1500) {
@@ -189,7 +189,7 @@ pub(crate) fn exit_temple(bot: &mut Bot, prefix: &str, portal: &str) -> Result<(
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("{portal} did not move us from {:?} (stands {})", bot.position(), stands.len())))
+    Err(crate::fail(bot, format!("{portal} did not move us (stands {})", stands.len())))
 }
 
 #[cfg(test)]

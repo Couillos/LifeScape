@@ -153,7 +153,7 @@ pub fn run_milk(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 return Ok(StepControl::Continue);
             }
             if empty_fields >= EMPTY_LIMIT {
-                return Err(ScriptError::Failed(format!("no cows near {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, "no cows near here"));
             }
             step_bot.log("no cows, waiting");
             for _ in 0..10 {
@@ -173,7 +173,7 @@ pub fn run_milk(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 return Err(ScriptError::Blocked { missing: vec![EMPTY.to_string()] });
             }
             WorkOutcome::Threat | WorkOutcome::Blocked | WorkOutcome::LevelLocked => {
-                return Err(ScriptError::Failed(format!("milk stopped ({outcome:?}) at {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("milk stopped ({outcome:?})")));
             }
             WorkOutcome::Full => {}
         }
@@ -185,7 +185,7 @@ pub fn run_milk(bot: &mut Bot, args: &[String]) -> ScriptResult {
         match bank_trip_resilient(step_bot, &mut bank, &keep, 0, &[milk]) {
             Ok(_) => {}
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died on the bank trip, restocking to continue");
+                step_bot.warn("died on the bank trip, restocking to continue");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

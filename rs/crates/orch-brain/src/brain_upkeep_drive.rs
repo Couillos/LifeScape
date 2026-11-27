@@ -17,7 +17,8 @@ use lifescape_planner::upkeep::{self, GiveBack};
 use lifescape_planner::upkeep_ambition as ambition;
 use lifescape_planner::upkeep_graph as graph;
 use lifescape_planner::upkeep_role::{self as role, Assigned, OperatorStep, Switch};
-use lifescape_planner::{GraphState, Life};
+use lifescape_orch_core::incident::BrainIncident;
+use lifescape_planner::{GraphState, Life, MAX_REVIVES};
 
 use crate::brain_launch_pass::{Flow, Save};
 use crate::brain_upkeep_fx::UpkeepFx;
@@ -338,10 +339,13 @@ fn on_stuck<F: UpkeepFx>(fx: &F, life: &mut Life, abandoned: &[String]) -> bool 
         graph::Spell::Final => retry_draw(fx, life).1,
         graph::Spell::Fresh => {
             let opened = graph::open_spell(life, &|skill| fx.level_of(skill), abandoned, fx.clock().now);
-            fx.log(&opened.line);
+            fx.incident(BrainIncident::graph_stuck(&life.account, &opened.summary));
             let drawn = if opened.closed { fx.redraw(life).0 } else { fx.succeed_goal(life, opened.stuck) };
             let line = graph::spell_drawn(life, drawn.as_deref(), opened.stuck);
-            fx.log(&line);
+            match drawn.as_deref().filter(|_| opened.stuck) {
+                Some(label) => fx.incident(BrainIncident::goal_stuck_next(&life.account, label)),
+                None => fx.log(&line),
+            }
             true
         }
         graph::Spell::Waiting(since) => {
@@ -352,7 +356,13 @@ fn on_stuck<F: UpkeepFx>(fx: &F, life: &mut Life, abandoned: &[String]) -> bool 
             match graph::revive(life, since, fx.clock()) {
                 None => changed,
                 Some(lines) => {
-                    log_all(fx, &lines);
+                    // The cap writes the spell's final entry: the one typed
+                    // sign that this revive was the cap.
+                    if matches!(graph::spell(&life.history), graph::Spell::Final) {
+                        fx.incident(BrainIncident::revive_cap(&life.account, MAX_REVIVES as usize));
+                    } else {
+                        log_all(fx, &lines);
+                    }
                     true
                 }
             }

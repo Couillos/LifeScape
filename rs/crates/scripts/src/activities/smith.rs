@@ -85,18 +85,18 @@ pub fn run_smith(bot: &mut Bot, args: &[String]) -> ScriptResult {
     check_events(bot)?;
     let level = learn_level(bot, SMITHING_STAT, 1);
     let product_name = resource.as_deref().unwrap_or_else(|| product_for_level(level));
-    let recipe = smith_recipe(product_name).ok_or_else(|| ScriptError::Usage(format!("no F2P smith recipe makes {product_name:?} at {:?}", bot.position())))?;
+    let recipe = smith_recipe(product_name).ok_or_else(|| ScriptError::Usage(format!("no F2P smith recipe makes {product_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     if level < recipe.level {
         return Err(crate::kit::cycle::blocked_level("smithing", recipe.level));
     }
-    let (bar_name, bars_each) = recipe.inputs.first().ok_or_else(|| ScriptError::Usage(format!("smith {product_name} has no bar input at {:?}", bot.position())))?;
+    let (bar_name, bars_each) = recipe.inputs.first().ok_or_else(|| ScriptError::Usage(format!("smith {product_name} has no bar input at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let bars_each = (*bars_each as u32).max(1);
     let yield_each = recipe.outputs.first().map(|(_, count)| *count as u32).unwrap_or(1).max(1);
-    let cell = smith_spot(product_name).ok_or_else(|| ScriptError::Usage(format!("no F2P smithing column cell makes {product_name:?} at {:?}", bot.position())))?;
+    let cell = smith_spot(product_name).ok_or_else(|| ScriptError::Usage(format!("no F2P smithing column cell makes {product_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let bar = obj_id(bot, bar_name)?;
     let hammer = obj_id(bot, HAMMER)?;
     let product = obj_id(bot, product_name)?;
-    let post = anvil_post(spec.site, bot.world.x, bot.world.z, bot.world.level).ok_or_else(|| ScriptError::Usage(format!("no anvil post for site {:?} from {:?}", spec.site, bot.position())))?;
+    let post = anvil_post(spec.site, bot.world.x, bot.world.z, bot.world.level).ok_or_else(|| ScriptError::Usage(format!("no anvil post for site {} from {}", lifescape_sdk::logline::site(spec.site), lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     bot.log(&format!("anvil post {} at ({},{})", post.loc, post.x, post.z));
     let mut bank = nearest_bank(bot)?;
     // The hammer and a part-set of bars ride every bank trip.
@@ -120,7 +120,7 @@ pub fn run_smith(bot: &mut Bot, args: &[String]) -> ScriptResult {
             }
             match smith_batch(step_bot, &post, &press, cell, button, items) {
                 Err(error) if is_death_abort(&error) => {
-                    step_bot.log("died smithing, restocking to retry");
+                    step_bot.warn("died smithing, restocking to retry");
                     return Ok(StepControl::Continue);
                 }
                 Err(error) => return Err(error),

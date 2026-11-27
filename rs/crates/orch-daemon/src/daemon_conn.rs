@@ -178,9 +178,9 @@ mod tests {
         assert!(is_pktlog_line("C>S OPNPC2 id=233 len=2 head=0316 w=1.0 pid=1"));
         assert!(is_pktlog_line("S>C NPC_INFO op=197 len=12 head=1b29 w=1.0 pid=1"));
         assert!(is_pktlog_line("C>S NO_TIMEOUT id=0 len=0 head= w=1.0 pid=1"));
-        assert!(!is_pktlog_line("act [t=4264 Lumbridge] op_npc2 goblin slot=790"));
-        assert!(!is_pktlog_line("msg [t=3818 Lumbridge] I can't reach that!"));
-        assert!(!is_pktlog_line("=== session run t01 woodcut ==="));
+        assert!(!is_pktlog_line("[09:15:22] [t=4264 Lumbridge] INFO act op_npc2 goblin slot=790"));
+        assert!(!is_pktlog_line("[09:15:23] [t=3818 Lumbridge] INFO msg I can't reach that!"));
+        assert!(!is_pktlog_line("[09:15:20] [t=? ?] INFO session === session run t01 woodcut ==="));
         assert!(!is_pktlog_line(""));
         // A line merely mentioning the marker mid-text is game content.
         assert!(!is_pktlog_line("say C>S hello"));

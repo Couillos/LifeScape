@@ -93,7 +93,7 @@ pub fn run_woodcut(bot: &mut Bot, args: &[String]) -> ScriptResult {
             if axeless >= AXELESS_LIMIT {
                 return Err(crate::kit::tools::blocked_tool("bronze_axe"));
             }
-            step_bot.log("still axeless, retrying re-gear next load");
+            step_bot.warn("still axeless, retrying re-gear next load");
             return Ok(StepControl::Continue);
         }
         axeless = 0;
@@ -103,7 +103,7 @@ pub fn run_woodcut(bot: &mut Bot, args: &[String]) -> ScriptResult {
         // A failed load (threats, stumps, stall) retries with bans kept:
         // stumps regrow and hunters wander off.
         if !ok {
-            step_bot.log("chop load failed, retrying with fresh bans");
+            step_bot.warn("chop load failed, retrying with fresh bans");
             return Ok(StepControl::Continue);
         }
         let mut keep: Vec<u16> = crate::kit::tools::AXE_SPEC.keep_ids(step_bot);
@@ -114,7 +114,7 @@ pub fn run_woodcut(bot: &mut Bot, args: &[String]) -> ScriptResult {
         match bank_trip_resilient(step_bot, &mut bank, &keep, 0, &log_ids.iter().copied().collect::<Vec<_>>()) {
             Ok(_) => {}
             Err(error) if crate::kit::survival::is_death_abort(&error) => {
-                step_bot.log("died on the bank trip, re-gearing to continue");
+                step_bot.warn("died on the bank trip, re-gearing to continue");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

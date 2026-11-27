@@ -187,7 +187,7 @@ pub fn run_essence_run(bot: &mut Bot, args: &[String]) -> ScriptResult {
         match bank_trip_resilient(step_bot, &mut bank, &trip_keep, 0, &[essence]) {
             Ok(_) => {}
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died on the bank trip, mining again");
+                step_bot.warn("died on the bank trip, mining again");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

@@ -64,26 +64,41 @@ var GuidesView = (function () {
     return String(Math.round(ticks));
   }
 
-  // A span of game time from ticks of 0.6 s: "45 s", "12 min", "3 h 05".
-  function spanText(ticks) {
-    if (isMissing(ticks)) return '-';
-    var seconds = Math.max(0, Math.round(ticks * TICK_SECONDS));
-    if (seconds < 90) return seconds + ' s';
-    if (seconds < 5400) return Math.round(seconds / 60) + ' min';
-    var hours = Math.floor(seconds / 3600);
-    var minutes = Math.round((seconds - hours * 3600) / 60);
-    return hours + ' h' + (minutes ? ' ' + (minutes < 10 ? '0' : '') + minutes : '');
+  // A span of seconds: "45 s", "12 min", "3 h 05", "2 d 3 h".
+  function durationText(seconds) {
+    if (isMissing(seconds)) return '-';
+    var total = Math.max(0, Math.round(seconds));
+    if (total < 90) return total + ' s';
+    if (total < 5400) return Math.round(total / 60) + ' min';
+    if (total < 172800) {
+      var hours = Math.floor(total / 3600);
+      var minutes = Math.round((total - hours * 3600) / 60);
+      return hours + ' h' + (minutes ? ' ' + (minutes < 10 ? '0' : '') + minutes : '');
+    }
+    var days = Math.floor(total / 86400);
+    var rest = Math.round((total - days * 86400) / 3600);
+    return days + ' d' + (rest ? ' ' + rest + ' h' : '');
   }
 
-  // "set built 42 s ago in 3.7 s, rebuilt every 300 s": the age of the
-  // precomputed set the API read (guides_store), then what the read
-  // approximates (a level under its band's last, quests on chains).
+  // A span of game time from ticks of 0.6 s.
+  function spanText(ticks) {
+    return isMissing(ticks) ? '-' : durationText(ticks * TICK_SECONDS);
+  }
+
+  // "1,135 ticks (≈ 11 min)".
+  function ticksLabel(ticks) {
+    return isMissing(ticks) ? '-' : grouped(Math.round(ticks)) + ' ticks (≈ ' + spanText(ticks) + ')';
+  }
+
+  // "Guide built 2 min ago, rebuilt every 5 min · average market wait: 1,135
+  // ticks (≈ 11 min) per lot": the age of the precomputed set the API read
+  // (guides_store).
   function freshnessText(payload) {
     if (!payload) return '';
     var age = Math.round((payload.age_ms || 0) / 1000);
-    var parts = ['set built ' + age + ' s ago in ' + (Math.round((payload.cycle_ms || 0) / 100) / 10) + ' s, rebuilt every ' + (payload.refresh_s || '?') + ' s'];
-    (payload.approximate || []).forEach(function (note) { parts.push('≈ ' + note); });
-    return parts.join(' · ');
+    var text = 'Guide built ' + (age < 5 ? 'just now' : durationText(age) + ' ago') + ', rebuilt every ' + durationText(payload.refresh_s || 300);
+    if (payload.market_wait_ticks) text += ' · average market wait: ' + ticksLabel(payload.market_wait_ticks) + ' per lot';
+    return text;
   }
 
   // Milliseconds before asking again: the first set is still building.
@@ -103,22 +118,61 @@ var GuidesView = (function () {
     return xpEntries(map).map(function (entry) { return entry[0] + ' ' + number(entry[1]); }).join(', ') || '-';
   }
 
-  // "smithing 30, no site within bank reach (impossible today), quest
-  // doric, buy coal 19/lot: asks 0, recent 5, shops 0": the conditions of
-  // a line (D22, the API's structured list, each with its text).
-  function conditionsText(conditions) {
-    if (!conditions || !conditions.length) return '-';
-    return conditions.map(function (condition) { return condition.text || condition.kind; }).join(', ');
+  // Skill sprite (LifeIcons) beside a name; without the icon sheet, the name alone.
+  function skillIcon(name) {
+    return typeof LifeIcons !== 'undefined' ? LifeIcons.skill(name) : '';
   }
 
-  // Markup of the conditions: the impossible ones (no site within bank
-  // reach, an input nothing makes) highlighted.
-  function conditionsHtml(conditions) {
+  function skillWithIcon(name, text) {
+    return '<span class="skill">' + skillIcon(name) + escapeHtml(text === undefined ? name : text) + '</span>';
+  }
+
+  // "mining 5.0k  smithing 200", each with its sprite: the skills of an XP map, best first.
+  function xpHtml(map, limit) {
+    var entries = xpEntries(map);
+    if (limit > 0) entries = entries.slice(0, limit);
+    return entries.length ? '<span class="xps">' + entries.map(function (entry) { return skillWithIcon(entry[0], entry[0] + ' ' + number(entry[1])); }).join('') + '</span>' : '-';
+  }
+
+  // "smithing 20 -> 30": the sprite of a skill named before a level.
+  function iconizeLevels(text) {
+    var pattern = new RegExp('\\b(' + SKILLS.join('|') + ') (?=\\d)', 'g');
+    return escapeHtml(text).replace(pattern, function (match, name) { return skillIcon(name) + name + ' '; });
+  }
+
+  var PLURAL_POINT = function (n) { return grouped(n) + ' quest point' + (n === 1 ? '' : 's'); };
+
+  // One condition of a line, in words (plain text; the API also sends its own text).
+  function conditionText(condition) {
+    switch (condition.kind) {
+      case 'level': return condition.skill + ' level ' + grouped(condition.level);
+      case 'combat': return 'Combat level ' + grouped(condition.level);
+      case 'stock': return 'In stock: ' + grouped(condition.units) + ' × ' + condition.item;
+      case 'tool': return 'Tool: ' + condition.tool + (condition.shop ? ' (sold in shops)' : ' (not sold in shops)');
+      case 'capital': return 'Capital: ' + grouped(Math.round(condition.coins)) + ' coins';
+      case 'ironman': return 'Not in ironman mode';
+      case 'quest': return 'Quest: ' + condition.quest;
+      case 'quest_points': return PLURAL_POINT(condition.points);
+      case 'site': return 'No site within bank reach';
+      case 'market': return 'Buy ' + condition.item + ': ' + grouped(condition.per_lot) + ' per lot · ' + grouped(condition.asks) + ' for sale, ' +
+        grouped(condition.recent) + ' sold recently, ' + grouped(condition.shops) + ' in shops';
+      default: return condition.reason || condition.text || condition.kind;
+    }
+  }
+
+  // Markup of a condition: a level carries its skill sprite.
+  function conditionHtml(condition) {
+    if (condition.kind === 'level') return skillWithIcon(condition.skill, conditionText(condition));
+    if (condition.kind === 'market') {
+      return escapeHtml('Buy ' + condition.item + ': ' + grouped(condition.per_lot) + ' per lot') + ' <span class="muted">· ' + escapeHtml(grouped(condition.asks) + ' for sale, ' +
+        grouped(condition.recent) + ' sold recently, ' + grouped(condition.shops) + ' in shops') + '</span>';
+    }
+    return escapeHtml(conditionText(condition));
+  }
+
+  function conditionsText(conditions) {
     if (!conditions || !conditions.length) return '-';
-    return conditions.map(function (condition) {
-      var text = escapeHtml(condition.text || condition.kind);
-      return condition.impossible ? '<span class="impossible">' + text + '</span>' : text;
-    }).join(', ');
+    return conditions.map(conditionText).join(', ');
   }
 
   // "after_prereqs: smithing 20 -> 30, buy hammer" or "infeasible:
@@ -268,12 +322,10 @@ var GuidesView = (function () {
     return { rows: slice, page: current, pages: pages, from: slice.length ? current * per + 1 : 0, to: current * per + slice.length, total: rows.length };
   }
 
-  // Row class (D22): a line is greyed (`locked`) only when it is
-  // infeasible for the profile typed in; without a profile no line is
-  // judged, none greyed (the conditions impossible for every bot stay
-  // red in the detail).
-  function rowClass(row, profiled) {
-    return profiled && row.feasibility && row.feasibility.state === 'infeasible' ? 'line locked' : 'line';
+  // Row class: every line looks the same; the feasibility chip of the
+  // column and of the detail says what a profile can do (nothing is greyed).
+  function rowClass() {
+    return 'line';
   }
 
   // Stable identity of a line (selection, URL).
@@ -313,7 +365,6 @@ var GuidesView = (function () {
     var xp = row.xp_6000 && typeof row.xp_6000 === 'object' ? row.xp_6000 : row.other_xp_6000;
     row._key = keyOf(row);
     row.xp_text = xpText(xp);
-    row.conditions_text = conditionsText(row.conditions);
     row.feasibility_text = feasibilityText(row.feasibility);
     row.confidence_text = confidenceText(row.confidence);
     row.s_profit = priced ? row.profit_6000 : null;
@@ -346,25 +397,24 @@ var GuidesView = (function () {
   }
 
   function skillCell(value) {
-    return '<span class="skill">' + (typeof LifeIcons !== 'undefined' ? LifeIcons.skill(value) : '') + escapeHtml(value) + '</span>';
+    return skillWithIcon(value);
   }
 
   function xpCell(value, row) {
-    var entries = xpEntries(row.xp_6000).slice(0, 2);
-    return entries.length ? entries.map(function (entry) { return escapeHtml(entry[0]) + ' ' + number(entry[1]); }).join(', ') : '-';
+    return xpHtml(row.xp_6000, 2);
   }
 
-  var FEAS_COL = { key: 's_rank', label: 'feasibility', kind: 'num', fmt: function (v, row) { return feasibilityChip(row) || '-'; } };
+  var FEAS_COL = { key: 's_rank', label: 'feasibility', title: 'Judged for the bot profile', kind: 'num', fmt: function (v, row) { return feasibilityChip(row) || '-'; } };
 
   function moneyColumns(judged) {
     return [
       { key: 'method', label: 'method', kind: 'str', fmt: methodCell },
       { key: 'family', label: 'family', kind: 'str', fmt: function (v) { return escapeHtml(familyLabel(v)); } },
-      { key: 'band', label: 'levels', kind: 'num', fmt: bandText },
-      { key: 's_profit', label: 'profit / h', kind: 'num', fmt: function (v, row) { return coinsHtml(row.profit_6000, row); } },
+      { key: 'band', label: 'levels', kind: 'num', fmt: bandText, title: 'Level band of the line' },
+      { key: 's_profit', label: 'profit / h', title: 'Coins earned per game hour (6,000 ticks), costs deducted', kind: 'num', fmt: function (v, row) { return coinsHtml(row.profit_6000, row); } },
       { key: 's_revenue', label: 'revenue / h', kind: 'num', fmt: function (v, row) { return amountHtml(row.revenue_6000, row); } },
       { key: 's_cost', label: 'cost / h', kind: 'num', fmt: function (v, row) { return amountHtml(row.cost_6000, row); } },
-      { key: 's_xp', label: 'XP / h', kind: 'num', fmt: xpCell },
+      { key: 's_xp', label: 'XP / h', title: 'The two skills that earn the most XP', kind: 'num', fmt: xpCell },
       { key: 'site', label: 'site', kind: 'str', fmt: siteCell },
       { key: 'tool', label: 'tool', kind: 'str' },
     ].concat(judged ? [FEAS_COL] : []);
@@ -374,12 +424,12 @@ var GuidesView = (function () {
     return [
       { key: 'skill', label: 'skill', kind: 'str', fmt: skillCell },
       { key: 'method', label: 'method', kind: 'str', fmt: methodCell },
-      { key: 'band', label: 'levels', kind: 'num', fmt: bandText },
-      { key: 's_eff', label: 'effective XP / h', kind: 'num', fmt: function (v, row) { return figureHtml(row.effective_xp_6000, row); } },
-      { key: 'xp_6000', label: 'XP / h', kind: 'num', fmt: function (v) { return figureHtml(v); } },
-      { key: 's_coins', label: 'coins / h', kind: 'num', fmt: function (v, row) { return coinsHtml(row.coins_6000, row); } },
+      { key: 'band', label: 'levels', kind: 'num', fmt: bandText, title: 'Level band of the line' },
+      { key: 's_eff', label: 'effective XP / h', title: 'XP per hour counting the time spent earning the coins the method costs', kind: 'num', fmt: function (v, row) { return figureHtml(row.effective_xp_6000, row); } },
+      { key: 'xp_6000', label: 'XP / h', title: 'XP earned per game hour (6,000 ticks)', kind: 'num', fmt: function (v) { return figureHtml(v); } },
+      { key: 's_coins', label: 'coins / h', title: 'Coins earned (or spent, negative) per hour', kind: 'num', fmt: function (v, row) { return coinsHtml(row.coins_6000, row); } },
       { key: 's_cpx', label: 'coins / XP', kind: 'num', fmt: function (v, row) { return row.priced === false ? unpricedHtml() : isMissing(row.coins_per_xp) ? '-' : String(Math.round(row.coins_per_xp * 100) / 100); } },
-      { key: 'ticks_to_band_end', label: 'time to band end', kind: 'num', fmt: spanText },
+      { key: 'ticks_to_band_end', label: 'time to band end', title: 'Game time to finish the level band', kind: 'num', fmt: spanText },
     ].concat(judged ? [FEAS_COL] : []);
   }
 
@@ -408,15 +458,27 @@ var GuidesView = (function () {
   var PRICE_LABELS = { traded: 'Traded prices', thin: 'Thinly traded market', 'book/npc': 'Reference or shop prices' };
   var READ_LABELS = { PriorOnly: 'estimate only', Exact: 'exact measure', AllSites: 'measure over all sites', AllSitesTools: 'measure over all sites and tools' };
 
-  // The way an input or consumable came by (decisions 2026-11-16 §1/§3):
-  // farmed by its source or bought, with what each way costs a unit.
-  function routeText(route) {
-    var way = route.route === 'farm' ? 'farm ' + (route.source || '?') : 'buy';
+  // The way an input or consumable comes by (decisions 2026-11-16 §1/§3):
+  // produced by its source or bought, with what each way costs a unit.
+  function routeParts(route) {
     var costs = [];
-    if (!isMissing(route.farm_coins_per_unit)) costs.push('farm ' + number(route.farm_coins_per_unit) + 'gp');
-    else if (!isMissing(route.farm_ticks_per_unit)) costs.push('farm ' + number(route.farm_ticks_per_unit) + ' ticks');
-    if (!isMissing(route.buy_coins_per_unit)) costs.push('buy ' + number(route.buy_coins_per_unit) + 'gp');
-    return (route.display || route.item) + ' (' + route.cause + '): ' + way + (costs.length ? ' [' + costs.join(', ') + ']' : '');
+    if (!isMissing(route.farm_coins_per_unit)) costs.push('produce ' + number(route.farm_coins_per_unit) + ' coins');
+    else if (!isMissing(route.farm_ticks_per_unit)) costs.push('produce ' + number(route.farm_ticks_per_unit) + ' ticks');
+    if (!isMissing(route.buy_coins_per_unit)) costs.push('buy ' + number(route.buy_coins_per_unit) + ' coins');
+    return { name: route.display || route.item, cause: CAUSE_LABELS[route.cause] || route.cause, costs: costs.length ? costs.join(' or ') + ' per unit' : '' };
+  }
+
+  function routeText(route) {
+    var parts = routeParts(route);
+    var way = route.route === 'farm' ? 'produced by ' + (route.source || '?') : 'bought';
+    return parts.name + ' (' + parts.cause + '): ' + way + (parts.costs ? ' [' + parts.costs + ']' : '');
+  }
+
+  function routeHtml(route) {
+    var parts = routeParts(route);
+    var way = route.route === 'farm' ? 'produced by <code>' + escapeHtml(route.source || '?') + '</code>' : 'bought';
+    return '<li><b>' + escapeHtml(parts.name) + '</b> <span class="muted">(' + escapeHtml(parts.cause) + ')</span>: ' + way +
+      (parts.costs ? ' <span class="muted">· ' + escapeHtml(parts.costs) + '</span>' : '') + '</li>';
   }
 
   function kvHtml(pairs) {
@@ -432,8 +494,8 @@ var GuidesView = (function () {
         ['Profit / h', coinsHtml(row.profit_6000, row)],
         ['Revenue / h', amountHtml(row.revenue_6000, row)],
         ['Cost / h', amountHtml(row.cost_6000, row)],
-        ['Extra waiting / h', row.extra_ticks_6000 > 0 ? spanText(row.extra_ticks_6000) : null],
-        ['XP / h', xpEntries(row.xp_6000).length ? escapeHtml(xpText(row.xp_6000)) : null],
+        ['Extra waiting / h', row.extra_ticks_6000 > 0 ? ticksLabel(row.extra_ticks_6000) : null],
+        ['XP / h', xpEntries(row.xp_6000).length ? xpHtml(row.xp_6000) : null],
       ];
     }
     return [
@@ -482,40 +544,45 @@ var GuidesView = (function () {
     if (row.band > 0) chips.push(chipHtml('levels ' + bandText(row.band)));
     chips.push(feasibilityChip(row));
     var html = '<div class="dhead"><div><h2>' + (row.skill ? skillCell(row.skill) + ' ' : '') + '<span class="m">' + escapeHtml(row.method) + '</span></h2><div class="chips">' + chips.join('') + '</div></div>' +
-      '<button class="toggle" type="button" data-act="close" title="Close the detail">Close</button></div>';
+      '<button class="toggle" type="button" data-act="close" title="Close the detail" aria-label="Close the detail">&times; Close</button></div>';
     html += kvHtml(summaryPairs(row, kind).concat([
       row.site ? ['Site', escapeHtml(row.site)] : null,
       row.tool ? ['Tool', escapeHtml(row.tool)] : null,
       ['Prices', escapeHtml(PRICE_LABELS[row.price_confidence] || row.price_confidence || '-')],
       confidence ? ['Reliability', (confidence.measured ? 'measured' : '<span class="prior">estimated</span>') + ' · ' + (confidence.runs || 0) + ' run' + (confidence.runs === 1 ? '' : 's') + ' · ' + escapeHtml(READ_LABELS[confidence.read] || confidence.read || '-')] : null,
     ]));
-    if (otherXp.length) html += '<h3>Extra XP <span class="muted">per game hour</span></h3><div>' + escapeHtml(xpText(row.other_xp_6000)) + '</div>';
+    if (otherXp.length) html += '<h3>Extra XP <span class="muted">per game hour</span></h3><div>' + xpHtml(row.other_xp_6000) + '</div>';
     if (row.quest_xp > 0) html += '<div class="muted">Quest XP ' + grouped(Math.round(row.quest_xp)) + (row.quest_ticks ? ', measured duration ' + spanText(row.quest_ticks) : '') + '</div>';
     html += '<h3>Conditions</h3>';
     html += conditions.length ? '<ul>' + conditions.map(function (condition) {
-      return '<li' + (condition.impossible ? ' class="impossible"' : '') + '>' + (condition.impossible ? chipHtml('impossible', 'neg') + ' ' : '') + escapeHtml(condition.text || condition.kind) + '</li>';
+      return '<li' + (condition.impossible ? ' class="impossible"' : '') + '>' + (condition.impossible ? chipHtml('impossible', 'neg') + ' ' : '') + conditionHtml(condition) + '</li>';
     }).join('') + '</ul>' : '<div class="muted">None</div>';
     html += '<h3>For the profile typed in</h3>';
     if (feasibility) {
       html += '<div>' + feasibilityChip(row) +
-        ((feasibility.pending || []).length ? '<div><span class="muted">To do first:</span> ' + escapeHtml(feasibility.pending.join('; ')) + '</div>' : '') +
-        ((feasibility.reasons || []).length ? '<div><span class="muted">What blocks it:</span> ' + escapeHtml(feasibility.reasons.join('; ')) + '</div>' : '') + '</div>';
+        ((feasibility.pending || []).length ? '<div><span class="muted">To do first:</span> ' + iconizeLevels(feasibility.pending.join('; ')) + '</div>' : '') +
+        ((feasibility.reasons || []).length ? '<div><span class="muted">What blocks it:</span> ' + iconizeLevels(feasibility.reasons.join('; ')) + '</div>' : '') + '</div>';
     } else {
       html += '<div class="muted">No profile typed in: the line is not judged.</div>';
     }
     html += flowsHtml(row) + stagesHtml(row);
-    if (row.routes && row.routes.length) html += '<h3>How to get the inputs</h3><ul>' + row.routes.map(function (route) { return '<li>' + escapeHtml(routeText(route)) + '</li>'; }).join('') + '</ul>';
+    if (row.routes && row.routes.length) html += '<h3>How to get the inputs</h3><ul>' + row.routes.map(routeHtml).join('') + '</ul>';
     return html;
   }
 
   // ---- Page --------------------------------------------------------------------
 
   var CSS = [
+    '.card, .box { border: 1px solid #333; border-radius: 3px; background: #0a0a0a; margin: 8px 0; }',
+    '#intro { padding: 8px 12px; } #intro .note { margin: 0; } #intro .note + .note { margin-top: 4px; }',
     '.note { color: #888; margin: 2px 0 8px; max-width: 980px; line-height: 1.5; }',
+    '#intro .note:first-child { color: #ccc; }',
     '.muted { color: #888; } .prior { color: #e0a030; } .impossible { color: #ff1744; }',
     '.up { color: #04A800; } .down { color: #ff1744; }',
-    '#filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin: 6px 0; }',
-    '#filters label.field { display: flex; flex-direction: column; gap: 2px; color: #888; font-size: 12px; }',
+    '#filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; padding: 8px 12px; margin: 8px 0; }',
+    '#filters .spacer { flex: 1 1 0; }',
+    '#filters .pick { display: flex; align-items: center; gap: 4px; } #filters .pick .ic { margin: 0; } #filters .pick .ic:empty { display: block; }',
+    '#app label.field { display: flex; flex-direction: column; gap: 2px; color: #888; font-size: 12px; }',
     '#app input, #app select { padding: 3px 5px; background: #0a0a0a; color: #eee; border: 1px solid #444; border-radius: 3px; font: inherit; }',
     '#app input:focus, #app select:focus { outline: none; border-color: #ff0; }',
     '#app select:disabled { color: #666; }',
@@ -525,18 +592,25 @@ var GuidesView = (function () {
     'button.toggle[aria-pressed="true"] { color: #ff0; border-color: #ff0; }',
     'button.toggle:disabled { color: #555; cursor: default; }',
     '.badge { color: #ff0; margin-left: 4px; } .badge:empty { display: none; }',
-    '#profile { border: 1px solid #333; border-radius: 3px; padding: 8px 10px; margin: 4px 0 8px; background: #0a0a0a; }',
+    '#profile { padding: 8px 12px; margin: 8px 0; }',
     '#profile[hidden] { display: none; }',
     '#profile p { margin: 0 0 8px; color: #888; }',
     '#profile .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 12px; }',
     '#profile input { width: 100%; box-sizing: border-box; }',
     '#status { margin: 4px 0; min-height: 18px; }',
     '#status strong { color: #ff0; font-weight: normal; }',
-    '#status .banner { border: 1px solid #333; border-radius: 3px; padding: 6px 10px; background: #0a0a0a; }',
+    '#status .banner { display: flex; gap: 8px; align-items: center; border: 1px solid #333; border-radius: 3px; padding: 6px 10px; background: #0a0a0a; }',
+    '#status .approx { color: #e0a030; }',
+    '.spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #ff0; border-right-color: transparent; animation: spin 0.9s linear infinite; }',
+    '@keyframes spin { to { transform: rotate(360deg); } }',
+    '@keyframes pulse { 50% { opacity: 0.4; } }',
+    '.skel { height: 22px; background: #1a1a1a; border-radius: 3px; animation: pulse 1.2s ease-in-out infinite; }',
     '#status .err { color: #ff1744; }',
     '#layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }',
     '#layout.has-detail { grid-template-columns: minmax(0, 1fr) minmax(340px, 440px); }',
     '#layout > section { min-width: 0; }',
+    '#results { container-type: inline-size; overflow: hidden; margin: 0; padding: 0; }',
+    '#results table.grid { border-width: 0; } #results .wrap { margin: 0; }',
     '#layout .wrap, #detail .wrap { overflow-x: auto; max-width: 100%; }',
     '#results.stale { opacity: 0.6; }',
     'table.grid { border-collapse: collapse; font-size: 12px; }',
@@ -552,39 +626,50 @@ var GuidesView = (function () {
     '#guide .m { display: inline-block; min-width: 170px; max-width: 360px; white-space: normal; overflow-wrap: anywhere; }',
     '#guide .m b { font-weight: normal; }',
     '#guide .m .site { display: block; font-size: 11px; }',
-    '#guide .skill { display: inline-flex; align-items: center; }',
-    '#pager { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }',
-    '#pager .info { color: #888; }',
+    '.skill { white-space: nowrap; } .xps { display: inline-flex; flex-wrap: wrap; gap: 2px 14px; justify-content: flex-end; }',
+    '#detail .xps { justify-content: flex-start; }',
+    '#detail dl.kv dd .xps { justify-content: flex-end; }',
+    '#pager { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 10px; border-top: 1px solid #333; }',
+    '#pager .info { color: #888; } #pager .sp { flex: 1 1 0; }',
     '.chip { display: inline-block; border: 1px solid #444; border-radius: 3px; padding: 0 6px; font-size: 11px; color: #ccc; white-space: nowrap; line-height: 16px; }',
     '.chip.pos { color: #04A800; border-color: #04A800; } .chip.warn { color: #e0a030; border-color: #e0a030; }',
     '.chip.neg { color: #ff1744; border-color: #ff1744; } .chip.info { color: #8ab4ff; border-color: #8ab4ff; }',
-    '#detail { border: 1px solid #333; border-radius: 3px; background: #0a0a0a; padding: 8px 12px; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }',
+    '#detail { border: 1px solid #333; border-radius: 3px; background: #0a0a0a; padding: 8px 12px; position: sticky; top: 8px; margin: 0; max-height: calc(100vh - 16px); overflow: auto; }',
     '#detail[hidden] { display: none; }',
     '#detail h2 { font-size: 14px; margin: 0 0 4px; color: #ff0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
     '#detail h3 { font-size: 13px; margin: 12px 0 4px; color: #ff0; font-weight: normal; }',
     '#detail h3 .muted { font-size: 12px; }',
     '#detail .dhead { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }',
     '#detail .chips { display: flex; flex-wrap: wrap; gap: 4px; }',
+    '#detail code, #unrated code { font-family: monospace; font-size: 12px; }',
     '#detail ul { margin: 4px 0; padding-left: 18px; } #detail li { margin: 3px 0; overflow-wrap: anywhere; }',
     '#detail .m { overflow-wrap: anywhere; }',
     '#detail dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 16px; margin: 0; }',
     '#detail dl.kv dt { color: #888; } #detail dl.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }',
-    '#detail table.sub { margin: 2px 0; }',
-    '#unrated { margin: 12px 0; } #unrated summary { cursor: pointer; color: #ff0; padding: 4px 0; }',
+    '#detail table.sub { margin: 2px 0; } #detail table.sub td.left:first-child { min-width: 120px; }',
+    '#unrated { padding: 0; } #unrated summary { cursor: pointer; color: #ff0; padding: 8px 12px; }',
+    '#unrated .inner { border-top: 1px solid #333; padding: 4px 12px 8px; }',
     '#unrated ul { margin: 4px 0; padding-left: 18px; } #unrated li { margin: 3px 0; overflow-wrap: anywhere; }',
+    // Columns give way by the width of the results box (a detail panel narrows it): 2 under 520 px, 3 under 760 px.
+    '@container (max-width: 760px) {',
+    '  #guide.money td:nth-child(n+5):nth-child(-n+9), #guide.money th:nth-child(n+5):nth-child(-n+9),',
+    '  #guide.training td:nth-child(n+6):nth-child(-n+8), #guide.training th:nth-child(n+6):nth-child(-n+8) { display: none; }',
+    '}',
+    '@container (max-width: 520px) {',
+    '  #guide.money td:nth-child(2), #guide.money th:nth-child(2), #guide.money td:nth-child(3), #guide.money th:nth-child(3), #guide.money td:nth-child(10), #guide.money th:nth-child(10),',
+    '  #guide.training td:nth-child(3), #guide.training th:nth-child(3), #guide.training td:nth-child(5), #guide.training th:nth-child(5), #guide.training td:nth-child(9), #guide.training th:nth-child(9) { display: none; }',
+    '}',
     '@media (max-width: 1100px) {',
     '  #layout.has-detail { grid-template-columns: minmax(0, 1fr); }',
     '  #layout.has-detail #detail { order: -1; position: static; max-height: none; overflow: visible; }',
     '}',
     '@media (max-width: 600px) {',
     '  #filters label.field { flex: 1 1 140px; }',
+    '  #filters .spacer { display: none; }',
+    '  #filters label.field.search { flex-basis: 100%; }',
+    '  #filters button.toggle { flex: 1 1 140px; }',
     '  #filters select, #filters input { width: 100%; box-sizing: border-box; }',
     '  .note.long { display: none; }',
-    '  #guide.money td:nth-child(2), #guide.money th:nth-child(2), #guide.money td:nth-child(5), #guide.money th:nth-child(5),',
-    '  #guide.money td:nth-child(6), #guide.money th:nth-child(6), #guide.money td:nth-child(7), #guide.money th:nth-child(7),',
-    '  #guide.money td:nth-child(8), #guide.money th:nth-child(8), #guide.money td:nth-child(9), #guide.money th:nth-child(9),',
-    '  #guide.training td:nth-child(5), #guide.training th:nth-child(5), #guide.training td:nth-child(7), #guide.training th:nth-child(7),',
-    '  #guide.training td:nth-child(8), #guide.training th:nth-child(8) { display: none; }',
     '  #guide .m { min-width: 120px; }',
     '}',
     '@media (pointer: coarse) { button.toggle { min-height: 34px; padding: 4px 12px; } }',
@@ -599,7 +684,7 @@ var GuidesView = (function () {
   }
 
   function field(label, control) {
-    return '<label class="field"><span>' + label + '</span>' + control + '</label>';
+    return '<label class="field' + (label === 'Search' ? ' search' : '') + '"><span>' + label + '</span>' + control + '</label>';
   }
 
   function start(kind) {
@@ -617,19 +702,20 @@ var GuidesView = (function () {
     var f = state.f;
 
     app.innerHTML =
-      '<p class="note">' + escapeHtml(guide.intro) + '</p>' +
-      '<p class="note long">Figures are per game hour (6,000 ticks) at current market prices. Click a line for its detail.</p>' +
-      '<div id="filters">' +
+      '<section class="card" id="intro"><p class="note">' + escapeHtml(guide.intro) + '</p>' +
+      '<p class="note long">Figures are per game hour (6,000 ticks) at current market prices. Click a line for its detail.</p></section>' +
+      '<div class="card" id="filters">' +
       field('Search', '<input id="q" type="search" placeholder="Search a method, item, site…" autocomplete="off" value="' + escapeHtml(f.q) + '">') +
-      field('Skill', '<select id="skill">' + optionsHtml(SKILLS, f.skill, 'All skills') + '</select>') +
+      field('Skill', '<span class="pick"><span id="skill-ic">' + (f.skill ? skillIcon(f.skill) : '') + '</span><select id="skill">' + optionsHtml(SKILLS, f.skill, 'All skills') + '</select></span>') +
       (guide.hasFamily ? field('Family', '<select id="family">' + optionsHtml(FAMILIES, f.family, 'All families') + '</select>') : '') +
       field('Feasibility', '<select id="feas" title="Needs a bot profile (Bot profile button)"><option value="">All lines</option>' +
         '<option value="reach"' + (f.feas === 'reach' ? ' selected' : '') + '>Feasible, or after prerequisites</option>' +
         '<option value="now"' + (f.feas === 'now' ? ' selected' : '') + '>Feasible now</option></select>') +
-      '<button class="toggle" type="button" id="profile-toggle" aria-pressed="' + state.profileOpen + '" aria-controls="profile">Bot profile<span class="badge" id="badge"></span></button>' +
+      '<span class="spacer"></span>' +
+      '<button class="toggle" type="button" id="profile-toggle" aria-pressed="' + state.profileOpen + '" aria-expanded="' + state.profileOpen + '" aria-controls="profile">Bot profile<span class="badge" id="badge"></span></button>' +
       '<button class="toggle" type="button" id="reset">Reset</button>' +
       '</div>' +
-      '<div id="profile"' + (state.profileOpen ? '' : ' hidden') + '>' +
+      '<div class="card" id="profile"' + (state.profileOpen ? '' : ' hidden') + '>' +
       '<p>Describe a bot so the guide judges each line for it (feasible now, after prerequisites, or not) and lists the feasible lines first.</p>' +
       '<div class="grid2">' +
       field('Level of every skill', '<input id="level" type="number" min="1" max="99" placeholder="empty: each method at its own gate" value="' + escapeHtml(f.level) + '">') +
@@ -639,9 +725,9 @@ var GuidesView = (function () {
       field('Free coins', '<input id="coins" type="number" min="0" placeholder="empty: capital not judged" value="' + escapeHtml(f.coins) + '">') +
       '</div></div>' +
       '<div id="status"></div>' +
-      '<div id="layout"><section id="results"><div id="pager-top"></div><div class="wrap"><table class="grid ' + kind + '" id="guide"></table></div><div id="pager"></div></section>' +
+      '<div id="layout"><section class="card" id="results"><div class="wrap"><table class="grid ' + kind + '" id="guide"></table></div><div id="pager"></div></section>' +
       '<aside id="detail" aria-label="Line detail" hidden></aside></div>' +
-      '<details id="unrated" hidden></details>';
+      '<details class="card" id="unrated" hidden></details>';
 
     function el(id) { return document.getElementById(id); }
     var currentSorted = [];
@@ -663,28 +749,27 @@ var GuidesView = (function () {
     function renderStatus(shown) {
       var box = el('status');
       if (state.pending) {
-        box.innerHTML = '<div class="banner">The daemon is building the guide for the first time (about a minute after it starts). Trying again every 5 seconds…</div>';
+        box.innerHTML = '<div class="banner"><span class="spin" aria-hidden="true"></span><span>The daemon is building the guide for the first time (about a minute after it starts). Trying again every 5 seconds.</span></div>';
       } else if (state.error && !state.payload) {
         box.innerHTML = '<div class="err">' + escapeHtml(state.error) + '</div>';
       } else if (!state.payload) {
-        box.innerHTML = state.loading ? '<span class="muted">loading…</span>' : '';
+        box.innerHTML = '';
       } else {
         var payload = state.payload;
-        var extra = payload.market_wait_ticks ? ' · average market wait ' + spanText(Math.round(payload.market_wait_ticks)) + ' per lot' : ' · market wait unmeasured';
         box.innerHTML = '<div><strong>' + grouped(shown) + ' line' + (shown === 1 ? '' : 's') + '</strong> <span class="muted">of ' + grouped(state.rows.length) + '</span>' +
           (state.loading ? ' <span class="muted">updating…</span>' : '') + (state.error ? ' <span class="err">' + escapeHtml(state.error) + '</span>' : '') + '</div>' +
-          '<div class="muted">' + escapeHtml(freshnessText(payload)) + escapeHtml(extra) + '</div>';
+          '<div class="muted">' + escapeHtml(freshnessText(payload)) + '</div>' +
+          (payload.approximate || []).map(function (note) { return '<div class="approx">Approximation: ' + escapeHtml(note) + '</div>'; }).join('');
       }
     }
 
     function renderPager(info) {
-      var html = '';
-      if (info.total > 0) {
-        html = '<button class="toggle" type="button" data-page="' + (info.page - 1) + '"' + (info.page <= 0 ? ' disabled' : '') + '>‹ Previous</button>' +
-          '<span class="info">' + grouped(info.from) + '–' + grouped(info.to) + ' of ' + grouped(info.total) + ' · page ' + (info.page + 1) + ' / ' + info.pages + '</span>' +
-          '<button class="toggle" type="button" data-page="' + (info.page + 1) + '"' + (info.page >= info.pages - 1 ? ' disabled' : '') + '>Next ›</button>';
-      }
-      el('pager').innerHTML = info.pages > 1 || info.total === 0 ? html : '';
+      el('pager').hidden = info.pages <= 1;
+      el('pager').innerHTML = info.pages <= 1 ? '' :
+        '<span class="info">' + grouped(info.from) + '–' + grouped(info.to) + ' of ' + grouped(info.total) + '</span><span class="sp"></span>' +
+        '<button class="toggle" type="button" data-page="' + (info.page - 1) + '"' + (info.page <= 0 ? ' disabled' : '') + '>Previous</button>' +
+        '<span class="info">' + (info.page + 1) + ' / ' + info.pages + '</span>' +
+        '<button class="toggle" type="button" data-page="' + (info.page + 1) + '"' + (info.page >= info.pages - 1 ? ' disabled' : '') + '>Next</button>';
     }
 
     function renderUnrated() {
@@ -693,8 +778,8 @@ var GuidesView = (function () {
       box.hidden = !gaps.length;
       if (!gaps.length || box.getAttribute('data-n') === String(gaps.length)) return;
       box.setAttribute('data-n', String(gaps.length));
-      box.innerHTML = '<summary>Methods without an estimate (' + gaps.length + ') <span class="muted">no measure and no computable prior: typed reason</span></summary><ul>' +
-        gaps.map(function (gap) { return '<li><b>' + escapeHtml(gap.method) + '</b> <span class="muted">' + escapeHtml(gap.reason) + '</span></li>'; }).join('') + '</ul>';
+      box.innerHTML = '<summary>Methods without an estimate (' + gaps.length + ')</summary><div class="inner"><p class="muted">Neither a measure nor a computable starting value: the reason is given for each.</p><ul>' +
+        gaps.map(function (gap) { return '<li><b>' + escapeHtml(gap.method) + '</b> <span class="muted">' + escapeHtml(gap.reason) + '</span></li>'; }).join('') + '</ul></div>';
     }
 
     function renderDetail() {
@@ -715,10 +800,17 @@ var GuidesView = (function () {
       var info = paginate(sorted, state.page, PAGE_SIZE);
       state.page = info.page;
       var profiled = judged();
-      var attrs = function (row) { return { 'data-key': row._key, class: rowClass(row, profiled) + (row._key === state.line ? ' picked' : '') }; };
+      var attrs = function (row) { return { 'data-key': row._key, tabindex: '0', class: rowClass(row, profiled) + (row._key === state.line ? ' picked' : '') }; };
       if (sorter) sorter.render('guide', cols, info.rows, { rowAttrs: attrs, onSort: function () { state.page = 0; syncUrl(); renderTable(); } });
       if (!info.rows.length) {
-        el('guide').innerHTML = '<tr><td class="left muted">' + (state.payload ? (state.rows.length ? 'No line matches the filters' : 'No line') : (state.pending ? '' : 'loading…')) + '</td></tr>';
+        var skeleton = [0, 1, 2, 3, 4, 5].map(function () { return '<tr><td class="left" colspan="' + cols.length + '"><div class="skel"></div></td></tr>'; }).join('');
+        el('guide').innerHTML = '<tr>' + cols.map(function (col) { return '<th class="' + (col.kind === 'num' ? '' : 'left') + '">' + escapeHtml(col.label) + '</th>'; }).join('') + '</tr>' +
+          (state.payload ? '<tr><td class="left muted" colspan="' + cols.length + '">' + (state.rows.length ? 'No line matches the filters' : 'No line') + '</td></tr>' : (state.pending ? '' : skeleton));
+      } else {
+        cols.forEach(function (col) {
+          var header = el('guide').querySelector('th[data-key="' + col.key + '"]');
+          if (header && col.title) header.title = col.title;
+        });
       }
       renderPager(info);
       renderStatus(rows.length);
@@ -797,7 +889,11 @@ var GuidesView = (function () {
     QUERY_KEYS.forEach(function (key) {
       var node = el(key);
       if (!node) return;
-      node.onchange = function () { f[key] = node.value.trim(); state.page = 0; syncUrl(); load(); };
+      node.onchange = function () {
+        f[key] = node.value.trim();
+        if (key === 'skill') el('skill-ic').innerHTML = f.skill ? skillIcon(f.skill) : '';
+        state.page = 0; syncUrl(); load();
+      };
     });
     el('feas').onchange = function () { f.feas = el('feas').value; state.page = 0; syncUrl(); renderTable(); };
     el('q').oninput = function () { f.q = el('q').value; state.page = 0; syncUrl(); renderTable(); };
@@ -805,18 +901,24 @@ var GuidesView = (function () {
       state.profileOpen = !state.profileOpen;
       el('profile').hidden = !state.profileOpen;
       el('profile-toggle').setAttribute('aria-pressed', String(state.profileOpen));
+      el('profile-toggle').setAttribute('aria-expanded', String(state.profileOpen));
     };
     el('reset').onclick = function () {
       Object.keys(f).forEach(function (key) { f[key] = ''; });
       state.line = null;
       state.page = 0;
       Array.prototype.forEach.call(app.querySelectorAll('input, select'), function (node) { node.value = ''; });
+      el('skill-ic').innerHTML = '';
       syncUrl();
       load();
     };
     el('guide').onclick = function (event) {
       var line = event.target.closest ? event.target.closest('tr.line') : null;
       if (line) select(line.getAttribute('data-key'));
+    };
+    el('guide').onkeydown = function (event) {
+      var line = event.target.closest ? event.target.closest('tr.line') : null;
+      if (line && event.target === line && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); select(line.getAttribute('data-key')); }
     };
     el('detail').onclick = function (event) {
       if (event.target.closest && event.target.closest('[data-act="close"]')) select(state.line);
@@ -837,8 +939,8 @@ var GuidesView = (function () {
 
   return {
     start: start, hasProfile: hasProfile, rowClass: rowClass, confidenceText: confidenceText, confidenceHtml: confidenceHtml,
-    queryOf: queryOf, visibleRows: visibleRows, conditionsText: conditionsText, conditionsHtml: conditionsHtml,
-    feasibilityText: feasibilityText, xpText: xpText, number: number, routeText: routeText, freshnessText: freshnessText,
+    queryOf: queryOf, visibleRows: visibleRows, conditionsText: conditionsText, conditionText: conditionText, conditionHtml: conditionHtml, xpHtml: xpHtml, iconizeLevels: iconizeLevels, durationText: durationText, ticksLabel: ticksLabel,
+    feasibilityText: feasibilityText, xpText: xpText, number: number, routeText: routeText, routeHtml: routeHtml, freshnessText: freshnessText,
     retryDelay: retryDelay, paginate: paginate, stateFromQuery: stateFromQuery, stateToQuery: stateToQuery, decorate: decorate,
     grouped: grouped, spanText: spanText, coinsHtml: coinsHtml, amountHtml: amountHtml, columns: function (name, judgedNow) { return GUIDES[name].columns(judgedNow); },
     detailHtml: detailHtml,

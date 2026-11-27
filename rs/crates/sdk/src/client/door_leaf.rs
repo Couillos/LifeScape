@@ -136,16 +136,16 @@ impl Bot {
                 return Ok(());
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("closing leaf {} timed out at {:?}", leaf.loc, self.position())));
+                return Err(Error::Timeout(format!("closing leaf {} timed out at {}", leaf.loc, crate::logline::pos_lxz(self.position()))));
             }
         }
         Err(Error::StepRefused(format!(
-            "open leaf {} at ({},{},{}) never closed from {:?}; last game: {}",
+            "open leaf {} at ({},{},{}) never closed from {}; last game: {}",
             leaf.loc,
             leaf.x,
             leaf.z,
             level,
-            self.position(),
+            crate::logline::pos_lxz(self.position()),
             super::travel::last_message(self),
         )))
     }

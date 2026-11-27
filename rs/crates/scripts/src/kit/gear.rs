@@ -258,14 +258,14 @@ fn free_one_slot(bot: &mut Bot, name: &str) -> Result<(), ScriptError> {
         .map(|(_, (obj, _))| (obj, knowledge::obj_by_id(usize::from(obj)).and_then(|row| row.name).unwrap_or_default().to_string()))
         .collect();
     let Some(spare) = spare_stack(&pack) else {
-        return Err(ScriptError::Failed(format!("{} run wears {name} and the pack holds only supplies: cannot take it off", bot.combat_style)));
+        return Err(crate::fail(bot, format!("{} run wears {name} and the pack holds only supplies: cannot take it off", bot.combat_style)));
     };
     let keep: Vec<u16> = pack.iter().map(|(obj, _)| *obj).filter(|obj| *obj != spare).collect();
     bot.log(&format!("pack full under {name}: banking {} to take it off", crate::kit::pack::obj_label(bot, spare)));
     let bank = crate::kit::bank::nearest_bank(bot)?;
     crate::kit::bank::bank_trip(bot, &bank, &keep, 0)?;
     if free_slots(bot) == 0 {
-        return Err(ScriptError::Failed(format!("{} run wears {name} and the pack is still full after the bank: cannot take it off", bot.combat_style)));
+        return Err(crate::fail(bot, format!("{} run wears {name} and the pack is still full after the bank: cannot take it off", bot.combat_style)));
     }
     Ok(())
 }
@@ -292,7 +292,7 @@ fn take_off(bot: &mut Bot, slot: i64, name: &str) -> Result<(), ScriptError> {
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("{} run still wears {name} after Remove", bot.combat_style)))
+    Err(crate::fail(bot, format!("{} run still wears {name} after Remove", bot.combat_style)))
 }
 
 /// Gear score of a non-weapon slot (and of every slot for a ranged or

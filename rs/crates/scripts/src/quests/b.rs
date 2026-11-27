@@ -65,10 +65,10 @@ fn go_level(bot: &mut Bot, level: i32) -> Result<(), ScriptError> {
             }
         }
         if !climbed {
-            return Err(ScriptError::Sdk(Error::Unreachable(format!("no ladder answers from {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::Unreachable(format!("no ladder answers from {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
     }
-    Err(ScriptError::Sdk(Error::Unreachable(format!("cannot reach level {level} from {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Unreachable(format!("cannot reach level {level} from {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 fn solve_blackknight(bot: &mut Bot) -> Result<(), ScriptError> {
@@ -81,14 +81,14 @@ fn solve_blackknight(bot: &mut Bot) -> Result<(), ScriptError> {
     let chainbody = solver::obj_id("iron_chainbody")?;
     let helm = solver::obj_id("bronze_med_helm")?;
     if solver::count(bot, chainbody) + solver::worn_count(bot, chainbody) < 1 || solver::count(bot, helm) + solver::worn_count(bot, helm) < 1 {
-        return Err(ScriptError::Sdk(Error::State(format!("no disguise (chainbody + med helm) at {:?}", bot.position()))));
+        return Err(ScriptError::Sdk(Error::State(format!("no disguise (chainbody + med helm) at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
     }
     if solver::varp(bot, "spy") < STARTED {
         solver::talk_like(bot, "sir_amik_varze", &["quest", "laugh", "give it a go"], None, 400)?;
     }
     if solver::varp(bot, "spy") < SABOTAGED {
         if solver::count(bot, solver::obj_id("cabbage")?) < 1 {
-            return Err(ScriptError::Sdk(Error::State(format!("no cabbage for the hole at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("no cabbage for the hole at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         bot.intend("quest blackknight: infiltrating the fortress");
         if (bot.world.x - 3016).abs() + (bot.world.z - 3515).abs() > 20 || bot.world.level != 0 {
@@ -125,7 +125,7 @@ fn solve_demon(bot: &mut Bot) -> Result<(), ScriptError> {
     bot.intend("quest demon: hunting the keys");
     let coins = solver::obj_id("coins")?;
     if solver::varp(bot, "demonstart") < 1 && solver::count(bot, coins) < 1 {
-        return Err(ScriptError::Sdk(Error::State(format!("no coin for Aris at {:?}", bot.position()))));
+        return Err(ScriptError::Sdk(Error::State(format!("no coin for Aris at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
     }
     // Traiborn eats 25 bones for his key; without it past stage 28 the key
     // was lost and he resets the hunt.
@@ -133,7 +133,7 @@ fn solve_demon(bot: &mut Bot) -> Result<(), ScriptError> {
         let bones = solver::obj_id("bones")?;
         let want = if solver::varp(bot, "demonstart") >= 28 || solver::varp(bot, "demonstart") < 3 { 25 } else { (28 - solver::varp(bot, "demonstart")).max(1) as u32 };
         if solver::count(bot, bones) < want {
-            return Err(ScriptError::Sdk(Error::State(format!("need {want} bones for Traiborn at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("need {want} bones for Traiborn at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         solver::talk_like(bot, "traiborn", &["knocking", "bones", "key"], None, 400)?;
         solver::talk_like(bot, "traiborn", &["bones", "give"], None, 400)?;
@@ -147,7 +147,7 @@ fn solve_demon(bot: &mut Bot) -> Result<(), ScriptError> {
         // Prysin's key down the kitchen drain: wash it into the Varrock
         // sewer, climb down the manhole and grab it before it despawns.
         if solver::count(bot, solver::obj_id("bucket_water")?) < 1 {
-            return Err(ScriptError::Sdk(Error::State(format!("need a bucket of water for the drain at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("need a bucket of water for the drain at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         let (drain_x, drain_z, drain_level, drain_loc) = solver::find_loc(bot, &["questdrain"], 150)?;
         bot.walk_to(drain_x, drain_z, drain_level, 6000)?;
@@ -182,7 +182,7 @@ fn solve_demon(bot: &mut Bot) -> Result<(), ScriptError> {
     solver::attack(bot, &["delrith"], 180)?;
     solver::finish_dialog_like(bot, &[INCANTATION], 300)?;
     if !solver::wait_complete(bot, 300)? {
-        return Err(Error::Timeout(format!("demon slayer never completed at {:?}", bot.position())).into());
+        return Err(Error::Timeout(format!("demon slayer never completed at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
     }
     Ok(())
 }
@@ -197,7 +197,7 @@ fn solve_squire(bot: &mut Bot) -> Result<(), ScriptError> {
     solver::talk_like(bot, "squire", &["life as a squire", "make a new sword", "dwarves make another", "give it a go"], None, 400)?;
     solver::talk_like(bot, "reldo", &["imcando"], None, 400)?;
     if solver::count(bot, solver::obj_id("redberry_pie")?) < 1 && solver::varp(bot, "squire") < 3 {
-        return Err(ScriptError::Sdk(Error::State(format!("no redberry pie for Thurgo at {:?}", bot.position()))));
+        return Err(ScriptError::Sdk(Error::State(format!("no redberry pie for Thurgo at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
     }
     solver::talk_like(bot, "thurgo", &["redberry pie"], None, 400)?;
     solver::talk_like(bot, "thurgo", &["special sword"], None, 400)?;
@@ -218,19 +218,19 @@ fn solve_squire(bot: &mut Bot) -> Result<(), ScriptError> {
             wait_ticks(bot, 5)?;
         }
         if solver::count(bot, solver::obj_id("knights_portrait")?) == 0 {
-            return Err(ScriptError::Sdk(Error::Unreachable(format!("could not take the portrait at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::Unreachable(format!("could not take the portrait at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
     }
     solver::talk_like(bot, "thurgo", &["sword", "picture"], None, 400)?;
     if solver::count(bot, solver::obj_id("faladian_sword")?) < 1 {
         if solver::count(bot, solver::obj_id("blurite_ore")?) < 1 || solver::count(bot, solver::obj_id("iron_bar")?) < 2 {
-            return Err(ScriptError::Sdk(Error::State(format!("missing sword materials at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("missing sword materials at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         solver::talk_like(bot, "thurgo", &["sword", "materials", "here"], None, 400)?;
     }
     solver::talk_like(bot, "squire", &["sword", "thank", "hurry"], None, 400)?;
     if !solver::wait_complete(bot, 300)? {
-        return Err(Error::Timeout(format!("knight's sword never completed at {:?}", bot.position())).into());
+        return Err(Error::Timeout(format!("knight's sword never completed at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
     }
     Ok(())
 }
@@ -246,7 +246,7 @@ fn sail(bot: &mut Bot, sailor: &str, keywords: &[&str]) -> Result<(), ScriptErro
             return Ok(());
         }
     }
-    Err(ScriptError::Sdk(Error::Timeout(format!("ship did not sail with {sailor} at {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Timeout(format!("ship did not sail with {sailor} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 fn solve_hunt(bot: &mut Bot) -> Result<(), ScriptError> {
@@ -257,7 +257,7 @@ fn solve_hunt(bot: &mut Bot) -> Result<(), ScriptError> {
     if solver::count(bot, solver::obj_id("coins")?) < 90 {
         // Boat fares (and Zambo's rum, which customs never lets off
         // Karamja: bought in the same trip by design) need coins.
-        bot.log(&format!("need at least 90 coins for the boat fares at {:?}", bot.position()));
+        bot.warn(&format!("need at least 90 coins for the boat fares at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         return Err(ScriptError::Blocked { missing: vec!["coins:90".to_string()] });
     }
     if solver::varp(bot, "hunt") < 2 && solver::count(bot, key) == 0 && solver::count(bot, message) == 0 {
@@ -288,7 +288,7 @@ fn solve_hunt(bot: &mut Bot) -> Result<(), ScriptError> {
         bot.op_loc(1, crate_x, crate_z, crate_loc)?;
         wait_ticks(bot, 10)?;
         if solver::count(bot, rum) < 1 {
-            return Err(ScriptError::Sdk(Error::State(format!("no rum in Wydin's back room crate at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("no rum in Wydin's back room crate at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
     }
     if solver::varp(bot, "hunt") == 1 && solver::count(bot, rum) > 0 && solver::count(bot, key) == 0 {
@@ -308,7 +308,7 @@ fn solve_hunt(bot: &mut Bot) -> Result<(), ScriptError> {
             bot.pump(5)?;
         }
         if solver::count(bot, message) < 1 {
-            return Err(ScriptError::Sdk(Error::State(format!("chest did not yield the pirate message at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("chest did not yield the pirate message at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
     }
     let (com, slot) = solver::inv_slot(bot, message)?;
@@ -324,7 +324,7 @@ fn solve_hunt(bot: &mut Bot) -> Result<(), ScriptError> {
     let (com, slots) = bot.backpack();
     let com = com.ok_or_else(|| ScriptError::Sdk(Error::State("backpack not streamed".to_string())))?;
     let slot = slots.into_iter().find(|(_, (held, _))| *held == spade).map(|(slot, _)| slot)
-        .ok_or_else(|| ScriptError::Sdk(Error::State(format!("no spade for the dig at {:?}", bot.position()))))?;
+        .ok_or_else(|| ScriptError::Sdk(Error::State(format!("no spade for the dig at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))?;
     for (tile_x, tile_z) in [(2999, 3383), (2998, 3383), (3000, 3383), (2999, 3382), (2999, 3384)] {
         if bot.approach(tile_x, tile_z, 0, 1, 6000).is_err() {
             continue;
@@ -335,7 +335,7 @@ fn solve_hunt(bot: &mut Bot) -> Result<(), ScriptError> {
             return Ok(());
         }
     }
-    Err(ScriptError::Sdk(Error::Unreachable(format!("could not dig at the Falador park spot at {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Unreachable(format!("could not dig at the Falador park spot at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 fn buy_from_shop(bot: &mut Bot, obj_name: &str) -> Result<(), ScriptError> {
@@ -349,7 +349,7 @@ fn buy_from_shop(bot: &mut Bot, obj_name: &str) -> Result<(), ScriptError> {
     if solver::count(bot, wanted) > 0 {
         return Ok(());
     }
-    Err(ScriptError::Failed(format!("could not buy {obj_name} from any F2P shop")))
+    Err(crate::fail(bot, format!("could not buy {obj_name} from any F2P shop")))
 }
 
 fn solve_prince(bot: &mut Bot) -> Result<(), ScriptError> {
@@ -367,19 +367,19 @@ fn solve_prince(bot: &mut Bot) -> Result<(), ScriptError> {
     if solver::varp(bot, "princequest") < 30 {
         for name in ["princeskey", "blondwig", "pink_skirt", "skinpaste"] {
             if solver::count(bot, solver::obj_id(name)?) < 1 {
-                return Err(ScriptError::Sdk(Error::State(format!("need {name} for Leela at {:?}", bot.position()))));
+                return Err(ScriptError::Sdk(Error::State(format!("need {name} for Leela at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
             }
         }
         solver::talk_like(bot, "leela", &["help", "free", "prince", "equipment", "guard"], None, 400)?;
     }
     if solver::varp(bot, "princequest") < 40 {
         if solver::count(bot, solver::obj_id("beer")?) < 3 {
-            return Err(ScriptError::Sdk(Error::State(format!("need 3 beers for Joe at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("need 3 beers for Joe at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         solver::talk_like(bot, "joe", &["beer", "fancy", "throat", "thirsty"], None, 400)?;
         solver::talk_like(bot, "joe", &["beer", "fancy", "throat", "thirsty"], None, 400)?;
         if solver::varp(bot, "princequest") < 40 {
-            return Err(ScriptError::Sdk(Error::State(format!("Joe did not drink the beers at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("Joe did not drink the beers at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
     }
     if solver::varp(bot, "princequest") < 100 {
@@ -390,14 +390,14 @@ fn solve_prince(bot: &mut Bot) -> Result<(), ScriptError> {
         }
         let key = solver::obj_id("princeskey")?;
         if solver::count(bot, key) < 1 {
-            return Err(ScriptError::Sdk(Error::State(format!("need princeskey for the cell at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("need princeskey for the cell at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         let rope = solver::obj_id("rope")?;
         let mut unlocked = false;
         for _ in 0..4 {
             if !bot.npcs_named(&["lady_keli"]).is_empty() {
                 if solver::count(bot, rope) < 1 {
-                    return Err(ScriptError::Sdk(Error::State(format!("need rope for Keli at {:?}", bot.position()))));
+                    return Err(ScriptError::Sdk(Error::State(format!("need rope for Keli at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
                 }
                 tie_keli(bot)?;
             }
@@ -425,13 +425,13 @@ fn solve_prince(bot: &mut Bot) -> Result<(), ScriptError> {
             }
         }
         if !unlocked {
-            return Err(ScriptError::Sdk(Error::Unreachable(format!("cell door refused at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::Unreachable(format!("cell door refused at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         solver::talk_like(bot, "prince_ali_prison", &["rescue", "disguise", "key", "leela"], Some((door_x, door_z + 1)), 400)?;
     }
     solver::talk_like(bot, "hassan", &["reward", "payment", "rescued", "emir"], None, 400)?;
     if !solver::wait_complete(bot, 300)? {
-        return Err(Error::Timeout(format!("prince ali never completed at {:?}", bot.position())).into());
+        return Err(Error::Timeout(format!("prince ali never completed at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
     }
     Ok(())
 }
@@ -456,14 +456,14 @@ fn tie_keli(bot: &mut Bot) -> Result<(), ScriptError> {
         let _ = bot.approach(npc_x, npc_z, bot.world.level, 1, 1500);
         let slot = bot.find_npc("lady_keli").unwrap_or(slot);
         let Ok((use_com, use_slot)) = solver::inv_slot(bot, rope) else {
-            return Err(ScriptError::Sdk(Error::State(format!("no rope for Keli at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("no rope for Keli at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         };
         bot.op_npc_u(slot, rope, u16::from(use_slot), use_com)?;
         wait_ticks(bot, 10)?;
         solver::drain_dialog(bot, 150)?;
         bot.pump(5)?;
     }
-    Err(ScriptError::Sdk(Error::Unreachable(format!("could not tie Keli at {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Unreachable(format!("could not tie Keli at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 fn solve_priest(bot: &mut Bot) -> Result<(), ScriptError> {
@@ -500,7 +500,7 @@ fn solve_priest(bot: &mut Bot) -> Result<(), ScriptError> {
             }
         }
         if !talked {
-            return Err(ScriptError::Sdk(Error::Unreachable(format!("ghost never talked at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::Unreachable(format!("ghost never talked at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
     }
     // The skull wakes its skeleton; take it and carry it to the altar.
@@ -539,7 +539,7 @@ fn solve_priest(bot: &mut Bot) -> Result<(), ScriptError> {
     }
     let _ = solver::wear(bot, "amulet_of_strength");
     if !solver::wait_complete(bot, 300)? {
-        return Err(Error::Timeout(format!("restless ghost never completed at {:?}", bot.position())).into());
+        return Err(Error::Timeout(format!("restless ghost never completed at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
     }
     Ok(())
 }
@@ -627,7 +627,7 @@ fn solve_dragon(bot: &mut Bot) -> Result<(), ScriptError> {
         let second = solver::obj_id("mappart2")?;
         for part in ["mappart1", "mappart2", "mappart3"] {
             if solver::count(bot, solver::obj_id(part)?) == 0 {
-                return Err(ScriptError::Sdk(Error::State(format!("missing map piece {part} at {:?}", bot.position()))));
+                return Err(ScriptError::Sdk(Error::State(format!("missing map piece {part} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
             }
         }
         let (com, slot) = solver::inv_slot(bot, first)?;
@@ -672,7 +672,7 @@ fn join_blackarm(bot: &mut Bot) -> Result<(), ScriptError> {
         1 => solver::talk_like(bot, "katrine", &["place", "black arm", "tramp", "member", "try", "no problem"], None, 400),
         2 => {
             if solver::count(bot, solver::obj_id("phoenix_crossbow")?) < 2 {
-                return Err(ScriptError::Sdk(Error::State(format!("need 2 phoenix crossbows: pair with a Phoenix insider at {:?}", bot.position()))));
+                return Err(ScriptError::Sdk(Error::State(format!("need 2 phoenix crossbows: pair with a Phoenix insider at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
             }
             solver::talk_like(bot, "katrine", &["crossbows", "yes"], None, 400)
         }
@@ -696,7 +696,7 @@ fn join_phoenix(bot: &mut Bot) -> Result<(), ScriptError> {
         2 => solver::talk_like(bot, "reldo", &["phoenix", "read", "shield"], None, 400),
         3 => {
             if solver::count(bot, solver::obj_id("coins")?) < 20 {
-                return Err(ScriptError::Sdk(Error::State(format!("need 20 coins for Baraek at {:?}", bot.position()))));
+                return Err(ScriptError::Sdk(Error::State(format!("need 20 coins for Baraek at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
             }
             solver::talk_like(bot, "baraek", &["phoenix", "have 20", "okay"], None, 400)
         }
@@ -714,7 +714,7 @@ fn join_phoenix(bot: &mut Bot) -> Result<(), ScriptError> {
             solver::talk_like(bot, "straven", &["report", "intelligence", "join"], None, 400)
         }
         9 => loot_and_finish(bot),
-        _ => Err(ScriptError::Sdk(Error::State(format!("Phoenix join did not finish at {:?}", bot.position())))),
+        _ => Err(ScriptError::Sdk(Error::State(format!("Phoenix join did not finish at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))),
     }
 }
 
@@ -724,7 +724,7 @@ fn join_phoenix(bot: &mut Bot) -> Result<(), ScriptError> {
 fn straven_goto(bot: &mut Bot) -> Result<(), ScriptError> {
     bot.intend("walking to Straven in the Phoenix HQ");
     bot.walk_to(3246, 9780, 0, 9000).map_err(|_| {
-        ScriptError::Sdk(Error::Unreachable(format!("Straven tile 3246,9780 unreachable on foot from {:?}: server map bug, needs manual positioning", bot.position())))
+        ScriptError::Sdk(Error::Unreachable(format!("Straven tile 3246,9780 unreachable on foot from {}: server map bug, needs manual positioning", lifescape_sdk::logline::pos_lxz(bot.position()))))
     })
 }
 
@@ -744,15 +744,15 @@ fn loot_and_finish(bot: &mut Bot) -> Result<(), ScriptError> {
         solver::operate_loc(bot, &["blackarmdoor"], 1, None)?;
     }
     if solver::count(bot, half1) < 1 || solver::count(bot, half2) < 1 {
-        return Err(ScriptError::Sdk(Error::State(format!("missing a shield half: pair with the other gang at {:?}", bot.position()))));
+        return Err(ScriptError::Sdk(Error::State(format!("missing a shield half: pair with the other gang at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
     }
     solver::talk_like(bot, "curator", &["retrieved", "shield", "reward", "certificate"], None, 400)?;
     if solver::count(bot, solver::obj_id("arravcertificate")?) < 1 {
-        return Err(ScriptError::Sdk(Error::State(format!("curator did not issue the certificate at {:?}", bot.position()))));
+        return Err(ScriptError::Sdk(Error::State(format!("curator did not issue the certificate at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
     }
     solver::talk_like(bot, "king_roald", &["majesty", "reward", "claim", "certificate"], None, 400)?;
     if !solver::wait_complete(bot, 300)? {
-        return Err(Error::Timeout(format!("shield of arrav never completed at {:?}", bot.position())).into());
+        return Err(Error::Timeout(format!("shield of arrav never completed at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
     }
     Ok(())
 }
@@ -765,7 +765,7 @@ fn solve_vampire(bot: &mut Bot) -> Result<(), ScriptError> {
     if solver::count(bot, solver::obj_id("beer")?) < 1 {
         let beer = solver::obj_id("beer")?;
         if bot.bank_withdraw(beer, 1, 60).is_err() {
-            return Err(ScriptError::Sdk(Error::State(format!("need a beer for Harlow at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("need a beer for Harlow at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
     }
     if solver::varp(bot, "vampire") < 2 {

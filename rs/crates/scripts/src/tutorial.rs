@@ -17,12 +17,25 @@ const SPELL_WIND_STRIKE: u16 = 1152;
 const TUT_TAB: u8 = 3;
 const TAB_WORN: u8 = 4;
 
-pub(crate) fn check(pos: (i32, i32, i32), ok: bool, what: &str) -> Result<(), ScriptError> {
-    println!("{} {what}", if ok { "ok" } else { "FAIL" });
+/// `check` with the ok value evaluated FIRST: the stamp (tick, position)
+/// is taken after the wait that decided it, not before.
+macro_rules! check_now {
+    ($bot:expr, $ok:expr, $what:expr) => {{
+        let ok = $ok;
+        let what = $what;
+        crate::tutorial::check($bot.log_ctx(), ok, &what)
+    }};
+}
+pub(crate) use check_now;
+
+pub(crate) fn check(ctx: lifescape_sdk::logline::LogCtx, ok: bool, what: &str) -> Result<(), ScriptError> {
+    use lifescape_sdk::logline::{Level, Source};
+    let (level, verdict) = if ok { (Level::Info, "ok") } else { (Level::Warn, "FAIL") };
+    ctx.emit(level, Source::Script, &format!("{verdict} {what}"));
     if ok {
         Ok(())
     } else {
-        Err(ScriptError::Sdk(Error::State(format!("tutorial stuck at: {what} pos={pos:?}"))))
+        Err(ScriptError::Sdk(Error::State(format!("tutorial stuck at: {what} pos={}", lifescape_sdk::logline::pos_lxz(ctx.position)))))
     }
 }
 
@@ -75,7 +88,7 @@ fn detect_stage(bot: &Bot) -> Option<&'static str> {
     let hits = all_matches(&text);
     if hits.len() > 1 {
         let snippet: String = text.chars().take(160).collect();
-        bot.log(&format!("ambiguous tutorial box {snippet:?} candidates {hits:?}"));
+        bot.warn(&format!("ambiguous tutorial box {snippet:?} candidates {hits:?}"));
     }
     hits.into_iter().next()
 }
@@ -104,7 +117,7 @@ fn finish_dialog(bot: &mut Bot, answers: &[&str], timeout: u64) -> Result<bool, 
                     still_since = Some(bot.world.ticks);
                 }
                 if elapsed_ticks(bot.world.ticks, still_since.unwrap_or(0)) > 75 {
-                    return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: dialog not closing at {:?} modal={:?}", bot.position(), bot.world.modal))));
+                    return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: dialog not closing at {} modal={:?}", lifescape_sdk::logline::pos_lxz(bot.position()), bot.world.modal))));
                 }
             } else {
                 still_since = None;
@@ -175,7 +188,7 @@ fn pass_door(bot: &mut Bot, door_name: &str, beyond: (i32, i32)) -> Result<(), S
             }
         }
     }
-    check(bot.position(), through(bot), &format!("through {door_name}"))
+    check_now!(bot, through(bot), &format!("through {door_name}"))
 }
 
 /// Mine region (z ~9500) vs surface island (z ~3100), same level 0: a
@@ -192,8 +205,8 @@ fn climb_down_mine(bot: &mut Bot) -> Result<(), ScriptError> {
         stand_orthogonal(bot, x, z)?;
         bot.op_loc(1, x, z, loc)?;
     }
-    check(bot.position(), wait_moved(bot, 20)?, "down the mine ladder")?;
-    check(bot.position(), is_mine_region(bot.world.z), "back underground for ranged prep")
+    check_now!(bot, wait_moved(bot, 20)?, "down the mine ladder")?;
+    check_now!(bot, is_mine_region(bot.world.z), "back underground for ranged prep")
 }
 
 /// Hint tile when set, else the bot tile (nearest is not always the target).
@@ -252,7 +265,7 @@ pub(crate) fn op_loc_near(bot: &mut Bot, loc_names: &[&str], op: u8, done: impl 
 }
 
 pub(crate) fn talk_step(bot: &mut Bot, npc: &str, near: (i32, i32), answers: &[&str], what: &str) -> Result<(), ScriptError> {
-    check(bot.position(), kit::talk(bot, npc, Some(near), 150)?, &format!("{what} found"))?;
+    check_now!(bot, kit::talk(bot, npc, Some(near), 150)?, &format!("{what} found"))?;
     finish_dialog(bot, answers, 300)?;
     Ok(())
 }
@@ -278,21 +291,21 @@ pub(crate) fn wait_modal_closed(bot: &mut Bot, timeout: u64) -> Result<bool, Scr
 fn chef(bot: &mut Bot) -> Result<(), ScriptError> {
     talk_step(bot, "cook_instructor", (3080, 3084), &["Nothing, thanks."], "chef")?;
     let flour = obj("newbie_pot_flour")?;
-    check(bot.position(), wait_inv(bot, "newbie_pot_flour", 1, 60)?, "flour+water given").map(|_| { let _ = flour; })
+    check_now!(bot, wait_inv(bot, "newbie_pot_flour", 1, 60)?, "flour+water given").map(|_| { let _ = flour; })
 }
 
 fn make_dough(bot: &mut Bot) -> Result<(), ScriptError> {
     if !has(bot, "newbie_pot_flour", 1) || !has(bot, "bucket_water", 1) {
         chef(bot)?;
     }
-    check(bot.position(), wait_inv(bot, "newbie_pot_flour", 1, 60)?, "flour+water ready")?;
-    check(bot.position(), wait_inv(bot, "bucket_water", 1, 60)?, "flour+water ready")?;
+    check_now!(bot, wait_inv(bot, "newbie_pot_flour", 1, 60)?, "flour+water ready")?;
+    check_now!(bot, wait_inv(bot, "bucket_water", 1, 60)?, "flour+water ready")?;
     let water = obj("bucket_water")?;
     let flour = obj("newbie_pot_flour")?;
     let (com, slot) = kit::inv_slot(bot, water)?;
     let (use_com, use_slot) = kit::inv_slot(bot, flour)?;
     bot.op_held_u(water, slot, com, flour, use_slot, use_com)?;
-    check(bot.position(), wait_inv(bot, "bread_dough", 1, 90)?, "dough mixed")
+    check_now!(bot, wait_inv(bot, "bread_dough", 1, 90)?, "dough mixed")
 }
 
 fn bake_bread(bot: &mut Bot) -> Result<(), ScriptError> {
@@ -301,7 +314,7 @@ fn bake_bread(bot: &mut Bot) -> Result<(), ScriptError> {
     }
     let dough = obj("bread_dough")?;
     let bread = obj("bread")?;
-    check(bot.position(), use_held_on_loc_near(bot, &["newbierange"], dough, |candidate| candidate.inventory().contains_key(&bread), 400)?, "bread baked")
+    check_now!(bot, use_held_on_loc_near(bot, &["newbierange"], dough, |candidate| candidate.inventory().contains_key(&bread), 400)?, "bread baked")
 }
 
 fn click_tab(bot: &mut Bot, tab: u8, what: &str) -> Result<(), ScriptError> {
@@ -313,16 +326,16 @@ fn click_tab(bot: &mut Bot, tab: u8, what: &str) -> Result<(), ScriptError> {
 
 // -- mine ------------------------------------------------------------------
 fn prospect(bot: &mut Bot) -> Result<(), ScriptError> {
-    check(bot.position(), op_loc_near(bot, &["newbiecopperrock"], 2, |candidate| kit::has_message(candidate, "contains copper"), 400)?, "copper prospected")?;
-    check(bot.position(), op_loc_near(bot, &["newbietinrock"], 2, |candidate| kit::has_message(candidate, "contains tin"), 400)?, "tin prospected")?;
+    check_now!(bot, op_loc_near(bot, &["newbiecopperrock"], 2, |candidate| kit::has_message(candidate, "contains copper"), 400)?, "copper prospected")?;
+    check_now!(bot, op_loc_near(bot, &["newbietinrock"], 2, |candidate| kit::has_message(candidate, "contains tin"), 400)?, "tin prospected")?;
     talk_step(bot, "mining_instructor", (3079, 9505), &["Nope, I'm ready to move on!"], "miner again")?;
-    check(bot.position(), wait_inv(bot, "bronze_pickaxe", 1, 60)?, "pickaxe given")
+    check_now!(bot, wait_inv(bot, "bronze_pickaxe", 1, 60)?, "pickaxe given")
 }
 
 fn dig(bot: &mut Bot, rock: &str, want: &str) -> Result<(), ScriptError> {
     let ore = obj(want)?;
     let had = bot.inventory().get(&ore).copied().unwrap_or(0);
-    check(bot.position(), op_loc_near(bot, &[rock], 1, |candidate| candidate.inventory().get(&ore).copied().unwrap_or(0) > had, 120)?, &format!("{want} mined"))
+    check_now!(bot, op_loc_near(bot, &[rock], 1, |candidate| candidate.inventory().get(&ore).copied().unwrap_or(0) > had, 120)?, &format!("{want} mined"))
 }
 
 fn smelt(bot: &mut Bot) -> Result<(), ScriptError> {
@@ -334,7 +347,7 @@ fn smelt(bot: &mut Bot) -> Result<(), ScriptError> {
     }
     let copper = obj("copper_ore")?;
     let bar = obj("bronze_bar")?;
-    check(bot.position(), use_held_on_loc_near(bot, &["newbiefurnace"], copper, |candidate| candidate.inventory().contains_key(&bar), 400)?, "bar smelted")
+    check_now!(bot, use_held_on_loc_near(bot, &["newbiefurnace"], copper, |candidate| candidate.inventory().contains_key(&bar), 400)?, "bar smelted")
 }
 
 fn smith_anvil(bot: &mut Bot) -> Result<(), ScriptError> {
@@ -343,17 +356,17 @@ fn smith_anvil(bot: &mut Bot) -> Result<(), ScriptError> {
     }
     let bar = obj("bronze_bar")?;
     let dagger = obj("bronze_dagger")?;
-    check(bot.position(), use_held_on_loc_near(bot, &["anvil"], bar, |candidate| candidate.world.modal.is_some(), 400)?, "smithing interface")?;
+    check_now!(bot, use_held_on_loc_near(bot, &["anvil"], bar, |candidate| candidate.world.modal.is_some(), 400)?, "smithing interface")?;
     bot.inv_button(1, dagger, 0, COM_SMITH_COL1)?;
     bot.close_modal()?;
     bot.pump(5)?;
-    check(bot.position(), wait_inv(bot, "bronze_dagger", 1, 90)?, "dagger smithed")
+    check_now!(bot, wait_inv(bot, "bronze_dagger", 1, 90)?, "dagger smithed")
 }
 
 // -- combat ----------------------------------------------------------------
 fn equip_held(bot: &mut Bot, name: &str) -> Result<(), ScriptError> {
     let id = obj(name)?;
-    check(bot.position(), wait_inv(bot, name, 1, 60)?, &format!("{name} held"))?;
+    check_now!(bot, wait_inv(bot, name, 1, 60)?, &format!("{name} held"))?;
     let (com, slot) = kit::inv_slot(bot, id)?;
     bot.op_held(2, id, slot, com)?;
     bot.pump(10)?;
@@ -387,7 +400,7 @@ fn melee(bot: &mut Bot) -> Result<(), ScriptError> {
         let Some(slot) = bot.find_npc("newbiegiantrat") else { continue };
         tries += 1;
         if tries % 10 == 1 {
-            bot.log(&format!("melee try {tries} at {:?} rat={slot}", bot.position()));
+            bot.warn(&format!("melee try {tries} at {} rat={slot}", lifescape_sdk::logline::pos_lxz(bot.position())));
         }
         let seen = bot.world.messages.len();
         if let Some(npc) = bot.world.npcs.get(&slot) {
@@ -399,7 +412,7 @@ fn melee(bot: &mut Bot) -> Result<(), ScriptError> {
             target = None;
         }
     }
-    check(bot.position(), wait_bones(bot, &bones, 100)?, "rat killed in melee")?;
+    check_now!(bot, wait_bones(bot, &bones, 100)?, "rat killed in melee")?;
     let _ = bot.take(None, Some("newbiebones"), 3000);
     bot.log("ok bones picked up");
     Ok(())
@@ -446,7 +459,7 @@ fn ranged_kill(bot: &mut Bot) -> Result<(), ScriptError> {
         }
         dud.push(found);
     }
-    check(bot.position(), false, "ranged rat kill")
+    check_now!(bot, false, "ranged rat kill")
 }
 
 /// The shot rat itself died: its slot left the world and bones lie where
@@ -541,11 +554,11 @@ fn terrova_runes(bot: &mut Bot) -> Result<(), ScriptError> {
         bot.log("ok terrova dialogue already open, continuing it");
         finish_dialog(bot, &["Yes."], 300)?;
         if wait_inv_through_dialog(bot, "airrune", 1, 20)? {
-            return check(bot.position(), true, "runes held");
+            return check_now!(bot, true, "runes held");
         }
     }
     talk_step(bot, "magic_instructor", (3141, 3089), &["Yes."], "terrova runes")?;
-    check(bot.position(), wait_inv_through_dialog(bot, "airrune", 1, 60)?, "runes held")
+    check_now!(bot, wait_inv_through_dialog(bot, "airrune", 1, 60)?, "runes held")
 }
 
 // -- driver ------------------------------------------------------------------
@@ -557,16 +570,16 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
         "survival_start" => talk_step(bot, "survival", (3103, 3095), &[], "survival"),
         "open_inventory" => {
             click_tab(bot, TUT_TAB, "inventory tab")?;
-            check(bot.position(), wait_inv(bot, "bronze_axe", 1, 30)?, "axe+tinderbox given")
+            check_now!(bot, wait_inv(bot, "bronze_axe", 1, 30)?, "axe+tinderbox given")
         }
         "chop" => chop(bot),
         "light_fire" => light_fire(bot).map(|_| ()),
         "open_stats" => click_tab(bot, 1, "stats tab"),
         "survival_food" => {
             talk_step(bot, "survival", (3103, 3095), &[], "survival again")?;
-            check(bot.position(), wait_inv(bot, "net", 1, 60)?, "net given")
+            check_now!(bot, wait_inv(bot, "net", 1, 60)?, "net given")
         }
-        "catch" => check(bot.position(), catch_shrimp(bot, 300)?, "shrimp caught"),
+        "catch" => check_now!(bot, catch_shrimp(bot, 300)?, "shrimp caught"),
         "cook_burnt" => cook_on_fire(bot, "newbieraw_shrimp", "burntfish1"),
         "cook_fresh" => cook_on_fire(bot, "newbieraw_shrimp", "shrimp"),
         "survival_gate" => {
@@ -581,7 +594,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
                 }
                 let _ = bot.walk_to(3085, 3092, 0, 400);
             }
-            check(bot.position(), bot.world.x < 3089, "through survival gate")?;
+            check_now!(bot, bot.world.x < 3089, "through survival gate")?;
             bot.walk_to(3080, 3086, 0, 6000)?;
             Ok(())
         }
@@ -610,7 +623,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
         "smelt" => smelt(bot),
         "smith_talk" => {
             talk_step(bot, "mining_instructor", (3079, 9505), &["Nope, I'm ready to move on!"], "miner for hammer")?;
-            check(bot.position(), wait_inv(bot, "hammer", 1, 60)?, "hammer given")
+            check_now!(bot, wait_inv(bot, "hammer", 1, 60)?, "hammer given")
         }
         "smith_anvil" => smith_anvil(bot),
         "mine_exit" => cross_gate(bot, &["newbiedoor4"], (3095, 9502), "out of the mine"),
@@ -627,7 +640,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
         }
         "sword_talk" => {
             talk_step(bot, "combat_instructor", (3107, 9510), &["Nope, I'm ready to move on!"], "combat instructor again")?;
-            check(bot.position(), wait_inv(bot, "bronze_sword", 1, 60)?, "sword+shield given")
+            check_now!(bot, wait_inv(bot, "bronze_sword", 1, 60)?, "sword+shield given")
         }
         "sword_equip" => {
             equip_held(bot, "bronze_sword")?;
@@ -646,7 +659,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
                 cross_gate(bot, &["newbiedoor5"], (3110, 9518), "inside rat pit")?;
                 bot.pump(5)?;
             }
-            check(bot.position(), (bot.world.x - 3109).abs() + (bot.world.z - 9519).abs() <= 2, "inside rat pit")
+            check_now!(bot, (bot.world.x - 3109).abs() + (bot.world.z - 9519).abs() <= 2, "inside rat pit")
         }
         "melee" | "melee_watch" => melee(bot),
         "ranged_prep" => {
@@ -654,7 +667,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
             // mid-quest resume): Vannaka is underground, the cross-region
             // walk_to is unroutable and scan_and_talk would swallow it.
             if !is_mine_region(bot.world.z) {
-                bot.log("ranged prep on surface, climbing back down");
+                bot.warn("ranged prep on surface, climbing back down");
                 climb_down_mine(bot)?;
             }
             // Exit east through the rat gate: click from the inside stand
@@ -670,7 +683,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
                 }
             }
             talk_step(bot, "combat_instructor", (3107, 9510), &["Nope, I'm ready to move on!"], "combat instructor ranged")?;
-            check(bot.position(), wait_inv(bot, "shortbow", 1, 60)?, "bow given")?;
+            check_now!(bot, wait_inv(bot, "shortbow", 1, 60)?, "bow given")?;
             equip_held(bot, "shortbow")?;
             equip_held(bot, "bronze_arrow")
         }
@@ -680,7 +693,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
                 stand_orthogonal(bot, x, z)?;
                 bot.op_loc(1, x, z, loc)?;
             }
-            check(bot.position(), wait_moved(bot, 20)?, "up the bank ladder")
+            check_now!(bot, wait_moved(bot, 20)?, "up the bank ladder")
         }
         "bank_booth" => {
             // The banker offers Yes/No (standard multi2 header); Yes opens
@@ -711,7 +724,7 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
             }
             bot.close_modal()?;
             bot.pump(5)?;
-            check(bot.position(), wait_modal_closed(bot, 60)?, "bank visited")
+            check_now!(bot, wait_modal_closed(bot, 60)?, "bank visited")
         }
         "bank_door" => pass_door(bot, "newbie_door6", (3127, 3124)),
         "advisor_talk" => talk_step(bot, "account_instructor", (3127, 3124), &["No thanks."], "advisor"),
@@ -747,9 +760,9 @@ fn step(bot: &mut Bot, stage: &str) -> Result<(), ScriptError> {
                     return Ok(());
                 }
             }
-            check(bot.position(), false, "teleported to mainland")
+            check_now!(bot, false, "teleported to mainland")
         }
-        _ => Err(ScriptError::Failed(format!("tutorial stuck: unknown stage {stage:?}"))),
+        _ => Err(crate::fail(bot, format!("tutorial stuck: unknown stage {stage:?}"))),
     }
 }
 
@@ -805,7 +818,7 @@ fn cross_gate(bot: &mut Bot, loc_names: &[&str], beyond: (i32, i32), what: &str)
     }
     let done = (bot.world.x, bot.world.z) == beyond
         || last_gate.is_some_and(|gate| crossed_door(bot, gate, start));
-    check(bot.position(), done, &format!("through {what}"))
+    check_now!(bot, done, &format!("through {what}"))
 }
 
 /// Exact tile step: the planner reports Ok without moving on refusal.
@@ -827,12 +840,12 @@ fn stand_orthogonal(bot: &mut Bot, x: i32, z: i32) -> Result<(), ScriptError> {
             return Ok(());
         }
     }
-    Err(ScriptError::Sdk(Error::Unreachable(format!("no orthogonal stand near {x},{z} at {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Unreachable(format!("no orthogonal stand near {x},{z} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 /// Run the tutorial island from any stage to the mainland teleport.
 pub fn run_tutorial(bot: &mut Bot, _args: &[String]) -> ScriptResult {
-    bot.log(&format!("start {:?}", bot.position()));
+    bot.log(&format!("start {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     design(bot)?;
     bot.close_modal()?;
     bot.pump(5)?;
@@ -850,11 +863,11 @@ pub fn run_tutorial(bot: &mut Bot, _args: &[String]) -> ScriptResult {
     let mut repeats = 0u32;
     loop {
         if bot.world.x > 3200 && bot.world.level == 0 {
-            bot.log(&format!("done {:?}", bot.position()));
+            bot.log(&format!("done {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(0);
         }
         if elapsed_ticks(bot.world.ticks, started) > 20000 {
-            return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: 20000 ticks elapsed at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: 20000 ticks elapsed at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         }
         let Some(stage) = detect_stage(bot) else {
             bot.pump(10)?;
@@ -864,7 +877,7 @@ pub fn run_tutorial(bot: &mut Bot, _args: &[String]) -> ScriptResult {
                 bot.pump(5)?;
                 continue;
             }
-            bot.log(&format!("no stage match for instruction: {:?}", &instruction(bot)[..instruction(bot).len().min(200)]));
+            bot.warn(&format!("no stage match for instruction: {:?}", &instruction(bot)[..instruction(bot).len().min(200)]));
             if instruction(bot).trim().is_empty() {
                 // Empty box after a step or relogin: re-click the tab,
                 // several rounds (tab clicks cannot skip real work).
@@ -888,17 +901,17 @@ pub fn run_tutorial(bot: &mut Bot, _args: &[String]) -> ScriptResult {
                     // Empty box after login, death or resume: re-enter from
                     // geography plus kit instead of failing the run.
                     if let Some(stage) = fallback_stage(bot) {
-                        bot.log(&format!("empty box at {:?}, fallback: {stage}", bot.position()));
+                        bot.warn(&format!("empty box at {}, fallback: {stage}", lifescape_sdk::logline::pos_lxz(bot.position())));
                         bot.intend(&format!("tutorial: {stage}"));
                         step(bot, stage)?;
                         bot.pump(5)?;
                         continue;
                     }
-                    return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: no instruction at {:?}", bot.position()))));
+                    return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: no instruction at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
                 }
                 continue;
             }
-            return Err(ScriptError::Sdk(Error::State(format!("tutorial stuck: unmapped instruction at {:?}", bot.position()))));
+            return Err(ScriptError::Sdk(Error::State(format!("tutorial stuck: unmapped instruction at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
         };
         bot.intend(&format!("tutorial: {stage}"));
         if stage == "wait" {
@@ -908,7 +921,7 @@ pub fn run_tutorial(bot: &mut Bot, _args: &[String]) -> ScriptResult {
         if stage == last_key {
             repeats += 1;
             if repeats >= 5 {
-                return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: stage {stage} not progressing at {:?}", bot.position()))));
+                return Err(ScriptError::Sdk(Error::Timeout(format!("tutorial stuck: stage {stage} not progressing at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
             }
         } else {
             last_key = stage.to_string();

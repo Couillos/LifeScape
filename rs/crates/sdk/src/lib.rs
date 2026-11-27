@@ -9,6 +9,7 @@ pub mod connection;
 pub mod engagement;
 pub mod error;
 pub mod isaac;
+pub mod logline;
 pub mod protocol;
 pub mod provenance;
 pub mod rsa;

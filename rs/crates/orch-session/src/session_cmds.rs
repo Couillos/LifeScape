@@ -12,7 +12,8 @@ use lifescape_json::{self as json, Value, object, str_value};
 
 use crate::worker_command::WorkerCommand;
 
-use crate::session::{now_secs, reconnect_flow, spawn_script_thread, worker_out, write_heartbeat, QueuedCall, Shared};
+use lifescape_sdk::logline::{Level, Source};
+use crate::session::{now_secs, reconnect_flow, spawn_script_thread, write_heartbeat, QueuedCall, Shared};
 use crate::session_calls::{execute_write, method_lists, read_from_snapshot};
 
 /// A queued SDK call waits at most this long (in ticks) for a safe-point.
@@ -122,7 +123,7 @@ fn cmd_unload(shared: &Arc<Shared>) -> Value {
         }
         inner.status = "busy".to_string();
     }
-    shared.log(&format!("=== session unload {} ===", shared.account));
+    shared.emit(Level::Info, Source::Session, &format!("=== session unload {} ===", shared.account));
     shared.stop_requested.store(true, Ordering::SeqCst);
     let start_tick = current_ticks(shared);
     let start_wall = now_secs();
@@ -133,7 +134,7 @@ fn cmd_unload(shared: &Arc<Shared>) -> Value {
         std::thread::sleep(Duration::from_millis(200));
     }
     if shared.inner.lock().unwrap().script_alive {
-        worker_out(shared, "script thread survived unload, it finishes on its own");
+        shared.emit(Level::Warn, Source::Session, "script thread survived unload, it finishes on its own");
         return object(vec![("ok", Value::Bool(true)), ("session", shared.describe())]);
     }
     {
@@ -175,7 +176,7 @@ fn cmd_pause(shared: &Arc<Shared>) -> Value {
         }
         inner.paused = true;
     }
-    shared.log(&format!("=== session pause {} ===", shared.account));
+    shared.emit(Level::Info, Source::Session, &format!("=== session pause {} ===", shared.account));
     object(vec![("ok", Value::Bool(true)), ("session", shared.describe())])
 }
 
@@ -183,7 +184,7 @@ fn cmd_pause(shared: &Arc<Shared>) -> Value {
 /// resumed. The session stays open for manual `call` piloting.
 fn cmd_hold(shared: &Arc<Shared>) -> Value {
     shared.inner.lock().unwrap().held = true;
-    shared.log(&format!("=== session hold {} ===", shared.account));
+    shared.emit(Level::Info, Source::Session, &format!("=== session hold {} ===", shared.account));
     cmd_unload(shared)
 }
 
@@ -196,12 +197,12 @@ fn cmd_resume(shared: &Arc<Shared>) -> Value {
         }
         inner.paused = false;
     }
-    shared.log(&format!("=== session resume {} ===", shared.account));
+    shared.emit(Level::Info, Source::Session, &format!("=== session resume {} ===", shared.account));
     object(vec![("ok", Value::Bool(true)), ("session", shared.describe())])
 }
 
 fn cmd_call(shared: &Arc<Shared>, method: &str, args: &[Value], admin: bool) -> Value {
-    shared.log(&format!("=== session call {} {method} ===", shared.account));
+    shared.emit(Level::Info, Source::Session, &format!("=== session call {} {method} ===", shared.account));
     let (reads, writes) = method_lists(admin);
     if reads.iter().any(|name| name == method) {
         return match shared.heartbeat.lock().unwrap().clone() {
@@ -321,8 +322,9 @@ const CLOSE_LOCK_BACKSTOP: f64 = 10.0;
 /// loop, so the process exits. The daemon waits that exit (bounded),
 /// then terminates whatever is left.
 fn cmd_close(shared: &Arc<Shared>) -> Value {
-    shared.log(&format!("=== session close {} ===", shared.account));
+    shared.emit(Level::Info, Source::Session, &format!("=== session close {} ===", shared.account));
     shared.stop_requested.store(true, Ordering::SeqCst);
+    crate::session_log::set_write_through(&shared.log_path);
     let session = shared.describe();
     let worker = Arc::clone(shared);
     let thread_name = format!("session-close-{}", worker.account);
@@ -345,7 +347,7 @@ fn cmd_close(shared: &Arc<Shared>) -> Value {
                     break;
                 }
                 if now_secs() - start_wall > CLOSE_LOCK_BACKSTOP {
-                    worker_out(&worker, "close: bot still busy, exiting without the logout button");
+                    worker.emit(Level::Warn, Source::Session, "close: bot still busy, exiting without the logout button");
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -392,5 +394,14 @@ pub(crate) fn dispatch_typed(shared: &Arc<Shared>, command: WorkerCommand) -> Va
         WorkerCommand::PoseMarket { script, args } => cmd_pose_market(shared, &script, &args.iter().map(|arg| str_value(arg)).collect::<Vec<Value>>()),
         WorkerCommand::Call { method, args, admin } => cmd_call(shared, &method, &args, admin),
         WorkerCommand::Close => cmd_close(shared),
+        WorkerCommand::Note { level, text } => cmd_note(shared, &level, &text),
     }
+}
+
+/// A brain note: one `brain` line in the bot's own log (the daemon's
+/// incident sink sends it; an unknown level reads as a warning).
+fn cmd_note(shared: &Arc<Shared>, level: &str, text: &str) -> Value {
+    let level = if level == Level::Err.as_str() { Level::Err } else { Level::Warn };
+    shared.emit(level, Source::Brain, text);
+    object(vec![("ok", Value::Bool(true))])
 }

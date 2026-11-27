@@ -132,9 +132,9 @@ fn open_columns(bot: &mut Bot, post: &knowledge::stations::Station, bar: u16) ->
 /// the stall window; the caller re-presses for what is left
 /// (`produce::chain_cut`). Returns the units made; none is loud.
 pub fn smith_batch(bot: &mut Bot, post: &knowledge::stations::Station, forge: &AnvilPress, cell: (u8, u8), button: u8, items: u32) -> Result<u32, ScriptError> {
-    let column_com = (bot.tables.com_id)(&format!("smithing:column{}", cell.0)).ok_or_else(|| ScriptError::Usage(format!("unknown smithing column{} at {:?}", cell.0, bot.position())))?;
+    let column_com = (bot.tables.com_id)(&format!("smithing:column{}", cell.0)).ok_or_else(|| ScriptError::Usage(format!("unknown smithing column{} at {}", cell.0, lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     if !open_columns(bot, post, forge.bar)? {
-        return Err(ScriptError::Failed(format!("smithing interface never opened at {:?} (anvil {} at ({},{}))", bot.position(), post.loc, post.x, post.z)));
+        return Err(crate::fail(bot, format!("smithing interface never opened (anvil {} on tile ({},{}))", post.loc, post.x, post.z)));
     }
     let had = pack_total(bot, forge.product);
     bot.inv_button(button, forge.product, cell.1, column_com)?;
@@ -149,7 +149,7 @@ pub fn smith_batch(bot: &mut Bot, post: &knowledge::stations::Station, forge: &A
     let made = pack_total(bot, forge.product).saturating_sub(had);
     if made == 0 {
         let last = bot.world.messages.last().cloned().unwrap_or_default();
-        return Err(ScriptError::Failed(format!("nothing smithed at {:?} (last line {last:?})", bot.position())));
+        return Err(crate::fail(bot, format!("nothing smithed (last line {last:?})")));
     }
     Ok(made)
 }

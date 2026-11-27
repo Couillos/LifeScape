@@ -264,17 +264,17 @@ fn approach_maze_door(
     // E/O neighbours to try in the same call. Bounded walk legs only.
     let ordered = maze_approach_order(entry, eff_angle, door_x, door_z, bot.world.x, bot.world.z);
     bot.log(&format!(
-        "maze approach door ({door_x},{door_z}) live={} from {:?} entry={entry} angle={eff_angle}({angle_source}) order={ordered:?}",
+        "maze approach door ({door_x},{door_z}) live={} from {} entry={entry} angle={eff_angle}({angle_source}) order={ordered:?}",
         match live_here {
             Some((live_id, live_shape, live_angle)) => format!("loc {live_id} shape={live_shape} angle={live_angle}"),
             None => "none".to_string(),
         },
-        bot.position(),
+        lifescape_sdk::logline::pos_lxz(bot.position()),
     ));
     // The only static read: one window batch. Down service fails loud,
     // never a blind walk.
     let rows = bot.tiles_flags(&window_tiles(bot.world.x, bot.world.z, door_level, 10)).map_err(|error| {
-        bot.log(&format!("maze approach door ({door_x},{door_z}) static batch down: {error}"));
+        bot.warn(&format!("maze approach door ({door_x},{door_z}) static batch down: {error}"));
         error
     })?;
     let (scratch, _) = scratch_from_rows(&rows);
@@ -346,7 +346,7 @@ pub fn open_maze_door(bot: &mut Bot, door_x: i32, door_z: i32, door_level: i32) 
         Some(triple) if is_maze_door(triple.0) => triple,
         _ => {
             let rows = bot.tiles_flags(&[(door_x, door_z, door_level)]).map_err(|error| {
-                bot.log(&format!("maze door ({door_x},{door_z}) identity batch down: {error}"));
+                bot.warn(&format!("maze door ({door_x},{door_z}) identity batch down: {error}"));
                 error
             })?;
             match rows.into_iter().next().and_then(|row| row.door.or(row.loc)).filter(|triple| is_maze_door(triple.0)) {
@@ -360,20 +360,20 @@ pub fn open_maze_door(bot: &mut Bot, door_x: i32, door_z: i32, door_level: i32) 
     let open_op = bot
         .door_defs(std::slice::from_ref(&loc_id))
         .map_err(|error| {
-            bot.log(&format!("maze door loc {loc_id} at ({door_x},{door_z}) defs down: {error}"));
+            bot.warn(&format!("maze door loc {loc_id} at ({door_x},{door_z}) defs down: {error}"));
             error
         })?
         .into_iter()
         .next()
         .and_then(|def| def.open_op);
     let Some(op) = open_op else {
-        bot.log(&format!("maze door loc {loc_id} at ({door_x},{door_z}) has no open action, leaving it shut"));
+        bot.warn(&format!("maze door loc {loc_id} at ({door_x},{door_z}) has no open action, leaving it shut"));
         return Ok(false);
     };
     if !approach_maze_door(bot, door_x, door_z, door_level, loc_id, angle)? {
-        bot.log(&format!(
-            "maze door {loc_id} at ({door_x},{door_z}) unreachable from {:?}, leaving it shut",
-            bot.position()
+        bot.warn(&format!(
+            "maze door {loc_id} at ({door_x},{door_z}) unreachable from {}, leaving it shut",
+            lifescape_sdk::logline::pos_lxz(bot.position())
         ));
         return Ok(false);
     }
@@ -400,7 +400,7 @@ pub fn open_maze_door(bot: &mut Bot, door_x: i32, door_z: i32, door_level: i32) 
         let live_now = bot.world.loc_at(door_x, door_z, door_level);
         let entry_now = maze_entry_side(loc_id).unwrap_or(0);
         let (eff_now, source_now) = maze_effective_angle(live_now, loc_id, angle);
-        bot.log(&maze_door_diag(
+        bot.warn(&maze_door_diag(
             door_x, door_z, door_level, live_now,
             bot.world.x, bot.world.z, bot.world.level,
             entry_now, eff_now, source_now, bot.world.x, bot.world.z,
@@ -442,7 +442,7 @@ pub fn open_maze_door(bot: &mut Bot, door_x: i32, door_z: i32, door_level: i32) 
         // blacklisting a working door.
         return Ok(true);
     }
-    bot.log(&format!("maze door loc {loc_id} at ({door_x},{door_z}) did not open, leaving it shut"));
+    bot.warn(&format!("maze door loc {loc_id} at ({door_x},{door_z}) did not open, leaving it shut"));
     if bot.world.modal.as_ref().is_some_and(|modal| modal.layer != "overlay") {
         let _ = bot.close_modal();
         let _ = bot.pump(2);
@@ -470,7 +470,7 @@ pub fn walk_maze_steps(bot: &mut Bot, steps: &[(i32, i32)], timeout: u64) -> Res
     tiles.sort();
     tiles.dedup();
     let rows = bot.tiles_flags(&tiles).map_err(|error| {
-        bot.log(&format!("maze walk batch down at {:?}: {error}", bot.position()));
+        bot.warn(&format!("maze walk batch down at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position())));
         error
     })?;
     let (scratch, doors) = scratch_from_rows(&rows);
@@ -483,8 +483,8 @@ pub fn walk_maze_steps(bot: &mut Bot, steps: &[(i32, i32)], timeout: u64) -> Res
     while index < steps.len() {
         if bot.world.ticks > deadline {
             return Err(Error::Timeout(format!(
-                "walk_path timed out at {:?} ({} ticks)",
-                bot.position(),
+                "walk_path timed out at {} ({} ticks)",
+                lifescape_sdk::logline::pos_lxz(bot.position()),
                 timeout
             )));
         }
@@ -529,16 +529,16 @@ pub fn walk_maze_steps(bot: &mut Bot, steps: &[(i32, i32)], timeout: u64) -> Res
                                 return Err(error);
                             }
                             Err(error) => {
-                                bot.log(&format!("maze walk corner door at ({tile_x},{tile_z}) failed loud: {error}"));
+                                bot.warn(&format!("maze walk corner door at ({tile_x},{tile_z}) failed loud: {error}"));
                             }
                         }
                     }
                     break;
                 }
             }
-            bot.log(&format!(
-                "maze walk corner shut at {:?} wanted ({step_x},{step_z}), replanning",
-                bot.position()
+            bot.warn(&format!(
+                "maze walk corner shut at {} wanted ({step_x},{step_z}), replanning",
+                lifescape_sdk::logline::pos_lxz(bot.position())
             ));
             return Ok(false);
         }
@@ -568,7 +568,7 @@ pub fn walk_maze_steps(bot: &mut Bot, steps: &[(i32, i32)], timeout: u64) -> Res
                                 return Err(error);
                             }
                             Err(error) => {
-                                bot.log(&format!("maze walk door at ({next_x},{next_z}) failed loud: {error}"));
+                                bot.warn(&format!("maze walk door at ({next_x},{next_z}) failed loud: {error}"));
                             }
                         }
                         break;
@@ -577,9 +577,9 @@ pub fn walk_maze_steps(bot: &mut Bot, steps: &[(i32, i32)], timeout: u64) -> Res
                         match bot.open_shut_door(next_x, next_z, level, loc_id) {
                             Ok(true) => {}
                             Ok(false) => {
-                                bot.log(&format!(
-                                    "maze walk door loc {loc_id} at ({next_x},{next_z}) stays shut from {:?}, replanning",
-                                    bot.position()
+                                bot.warn(&format!(
+                                    "maze walk door loc {loc_id} at ({next_x},{next_z}) stays shut from {}, replanning",
+                                    lifescape_sdk::logline::pos_lxz(bot.position())
                                 ));
                                 break;
                             }
@@ -590,14 +590,14 @@ pub fn walk_maze_steps(bot: &mut Bot, steps: &[(i32, i32)], timeout: u64) -> Res
                                 return Err(error)
                             }
                             Err(error) => {
-                                bot.log(&format!("maze walk door loc {loc_id} at ({next_x},{next_z}) failed loud: {error}"));
+                                bot.warn(&format!("maze walk door loc {loc_id} at ({next_x},{next_z}) failed loud: {error}"));
                                 break;
                             }
                         }
                     }
                     None => {
                         let live = bot.world.loc_at(next_x, next_z, level);
-                        bot.log(&maze_refused_line((next_x, next_z), (bot.world.x, bot.world.z, level), live, flag_of((next_x, next_z))));
+                        bot.warn(&maze_refused_line((next_x, next_z), (bot.world.x, bot.world.z, level), live, flag_of((next_x, next_z))));
                         break;
                     }
                 }
@@ -608,7 +608,7 @@ pub fn walk_maze_steps(bot: &mut Bot, steps: &[(i32, i32)], timeout: u64) -> Res
                 }
                 Ok(false) => {
                     let live = bot.world.loc_at(next_x, next_z, level);
-                    bot.log(&maze_refused_line((next_x, next_z), (bot.world.x, bot.world.z, level), live, flag_of((next_x, next_z))));
+                    bot.warn(&maze_refused_line((next_x, next_z), (bot.world.x, bot.world.z, level), live, flag_of((next_x, next_z))));
                     break;
                 }
                 Err(error) if lifescape_sdk::error::is_interrupted(&error) || matches!(error, Error::Io(_) | Error::Login(_)) => return Err(error),

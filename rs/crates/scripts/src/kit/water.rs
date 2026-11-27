@@ -140,7 +140,7 @@ pub fn mix(bot: &mut Bot, input: u16, vessels: &[(u16, u16)], product: u16) -> R
             let deadline = bot.world.ticks + MIX_TICKS;
             while bot.world.ticks < deadline && pack_total(bot, product) == had {
                 if bot.world.modal.is_some() || !bot.chat_options().is_empty() || bot.world.count_dialog {
-                    return Err(ScriptError::Failed(format!("mixing opened an interface at {:?}", bot.position())));
+                    return Err(crate::fail(bot, "mixing opened an interface"));
                 }
                 bot.pump(1)?;
             }
@@ -149,7 +149,7 @@ pub fn mix(bot: &mut Bot, input: u16, vessels: &[(u16, u16)], product: u16) -> R
             }
         }
         if pack_total(bot, product) == had {
-            return Err(ScriptError::Failed(format!("mixing with water made nothing in {MIX_SENDS} sends at {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("mixing with water made nothing in {MIX_SENDS} sends")));
         }
     }
     let made = pack_total(bot, product).saturating_sub(start);
@@ -173,7 +173,7 @@ pub fn mix_all(bot: &mut Bot, input: u16, vessels: &[(u16, u16)], product: u16, 
             return Ok(made);
         }
         if refill(bot, vessels, near)? == 0 {
-            return Err(ScriptError::Failed(format!("no water vessel filled near {near:?} at {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("no water vessel filled near ({},{})", near.0, near.1)));
         }
     }
 }

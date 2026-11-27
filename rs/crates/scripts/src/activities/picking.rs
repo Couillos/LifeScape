@@ -138,7 +138,7 @@ pub fn run_picking(bot: &mut Bot, args: &[String]) -> ScriptResult {
     check_events(bot)?;
     let kind = resource.as_deref().unwrap_or("wheat");
     let product_name = crop_product(kind)
-        .ok_or_else(|| ScriptError::Usage(format!("no F2P field crop named {kind:?} at {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("no F2P field crop named {kind:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let product = obj_id(bot, product_name)?;
     let mut bank = nearest_bank(bot)?;
     bot.log(&format!("bank at ({},{})", bank.x, bank.z));
@@ -151,7 +151,7 @@ pub fn run_picking(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let Some((x, z, loc)) = pick_field(step_bot, kind, &banned, now) else {
             empty += 1;
             if empty >= EMPTY_LIMIT {
-                return Err(ScriptError::Failed(format!("no {kind} field near {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("no {kind} field near here")));
             }
             step_bot.log("field empty, waiting for respawns");
             for _ in 0..10 {
@@ -168,10 +168,10 @@ pub fn run_picking(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 return Ok(StepControl::Continue);
             }
             WorkOutcome::NoTool | WorkOutcome::NoBait => {
-                return Err(ScriptError::Failed(format!("picking {kind} refused at {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("picking {kind} refused")));
             }
             WorkOutcome::Threat | WorkOutcome::Blocked | WorkOutcome::LevelLocked => {
-                return Err(ScriptError::Failed(format!("picking stopped ({outcome:?}) at {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("picking stopped ({outcome:?})")));
             }
             WorkOutcome::Full => {}
         }
@@ -183,7 +183,7 @@ pub fn run_picking(bot: &mut Bot, args: &[String]) -> ScriptResult {
         match bank_trip_resilient(step_bot, &mut bank, &keep, 0, &[product]) {
             Ok(_) => {}
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died on the bank trip, picking again");
+                step_bot.warn("died on the bank trip, picking again");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

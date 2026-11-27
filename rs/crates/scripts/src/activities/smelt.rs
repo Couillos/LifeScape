@@ -113,9 +113,9 @@ pub fn run_smelt(bot: &mut Bot, args: &[String]) -> ScriptResult {
     check_events(bot)?;
     let level = learn_level(bot, SMITHING_STAT, 1);
     let wanted = resource.as_deref().unwrap_or_else(|| bar_for_level(level));
-    let recipe = smelt_recipe(wanted).or_else(|| ore_recipe(wanted)).ok_or_else(|| ScriptError::Usage(format!("no F2P smelt recipe eats or makes {wanted:?} at {:?}", bot.position())))?;
+    let recipe = smelt_recipe(wanted).or_else(|| ore_recipe(wanted)).ok_or_else(|| ScriptError::Usage(format!("no F2P smelt recipe eats or makes {wanted:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let Some((bar_name, _)) = recipe.outputs.first() else {
-        return Err(ScriptError::Usage(format!("smelt {wanted:?} makes nothing at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("smelt {wanted:?} makes nothing at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     };
     if level < recipe.level {
         return Err(crate::kit::cycle::blocked_level("smithing", i64::from(recipe.level)));
@@ -124,7 +124,7 @@ pub fn run_smelt(bot: &mut Bot, args: &[String]) -> ScriptResult {
     // (`smelt_ore_single`: copper → bronze, iron + 2 coal → steel), never
     // from coal alone. Every other input rides in the same set.
     let Some((primary_name, _)) = recipe.inputs.iter().find(|(name, _)| *name != "coal") else {
-        return Err(ScriptError::Usage(format!("smelt {bar_name} has no ore input at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("smelt {bar_name} has no ore input at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     };
     let mut inputs: Vec<SetInput> = Vec::new();
     for (name, each) in &recipe.inputs {
@@ -132,7 +132,7 @@ pub fn run_smelt(bot: &mut Bot, args: &[String]) -> ScriptResult {
     }
     let primary = obj_id(bot, primary_name)?;
     let bar = obj_id(bot, bar_name)?;
-    let smelt = smelt_produce(bar_name).ok_or_else(|| ScriptError::Usage(format!("{bar_name} is not on the furnace menu at {:?}", bot.position())))?;
+    let smelt = smelt_produce(bar_name).ok_or_else(|| ScriptError::Usage(format!("{bar_name} is not on the furnace menu at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let mut bank = nearest_bank(bot)?;
     // The brain's `--site` furnace, else the nearest one to the bot.
     let (here_x, here_z, here_level) = match spec.site {
@@ -140,7 +140,7 @@ pub fn run_smelt(bot: &mut Bot, args: &[String]) -> ScriptResult {
         None => (i64::from(bot.world.x), i64::from(bot.world.z), i64::from(bot.world.level)),
     };
     let post = furnace_post(here_x, here_z, here_level)
-        .ok_or_else(|| ScriptError::Usage(format!("no furnace on level {here_level} from {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("no furnace on level {here_level} from {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     bot.log(&format!("furnace post at ({},{})", post.x, post.z));
     let odds = knowledge::recipes::success_odds(&recipe.source);
     let still_wanted = |seen: &Bot, goal: Option<WantGoal>| wanted_sets(goal, pack_total(seen, bar).saturating_add(banked_usable(seen, bar)), bar, odds);
@@ -166,7 +166,7 @@ pub fn run_smelt(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let job = ProduceJob { spec: &smelt, input: primary, input_name: primary_name, want: sets, products: vec![bar], near: (post.x as i32, post.z as i32), until: state.want_goal(step_bot, &spec) };
         match produce::run_job(step_bot, &job) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died smelting, restocking to retry");
+                step_bot.warn("died smelting, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

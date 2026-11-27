@@ -118,6 +118,60 @@ check('zoom: out-of-range saved value falls back to the default', P.zoomStep(9, 
 check('view radius: tiles each side to fill the canvas, plus margin', P.viewRadius(560, 16), 20);
 check('view radius: zoomed out shows more tiles', P.viewRadius(1000, 6), 86);
 
+// ---- error sentence ----
+var E = SpectatorPanels;
+check('age text', [E.ageText(45), E.ageText(300), E.ageText(2 * 3600 + 13 * 60)], ['45 s', '5 min', '2 h 13 min']);
+check('error sentence, new object', E.errorSentence({ where: 'woodcut', type: 'Script', kind: 'Timeout', message: 'timeout: x', at: [0, 3087, 3228], tick: 5, at_unix: 1000 }, 1300).text,
+  'Timeout in woodcut at (3087,3228,0) · 5 min ago — timeout: x');
+check('error sentence, old object', E.errorSentence({ where: 'mine', type: 'Blocked', message: 'blocked, missing: x', at: [0, 1, 2], at_unix: 1000 }, 1045).text,
+  'Blocked in mine at (1,2,0) · 45 s ago — blocked, missing: x');
+check('error sentence, bare', E.errorSentence({ type: 'Failed' }, 5).text, 'Failed');
+check('error sentence, none', E.errorSentence(null, 5), null);
+var longError = E.errorSentence({ kind: 'K', message: new Array(400).join('a') }, 5);
+check('error sentence clips the message', longError.text.length, 'K — '.length + 200);
+check('error sentence title is the full JSON', JSON.parse(longError.title).message.length, 399);
+// ---- log lines ----
+var L = E.parseLogLine;
+check('new line', L('[09:15:22] [t=129837 Market] INFO act walk_to (3087,3228,0) timeout=40'),
+  { clock: '09:15:22', tick: 129837, zone: 'Market', level: 'INFO', source: 'act', text: 'walk_to (3087,3228,0) timeout=40', legacy: false });
+check('new ERR', L('[09:15:30] [t=129900 Lumbridge] ERR session event script_error woodcut resolved=false: timeout').level, 'ERR');
+check('new zone with apostrophe', L("[09:15:30] [t=1 Cooks' Guild] WARN brain n36 abandoned x").zone, "Cooks' Guild");
+check('new brain WARN', [L('[09:15:40] [t=129990 Lumbridge] WARN brain n36 abandoned').source, L('[09:15:40] [t=129990 Lumbridge] BLOCK market x').level], ['brain', 'BLOCK']);
+check('old act', L('[11:17:42] act [t=312525 Varrock] trade_request amber_moore'),
+  { clock: '11:17:42', tick: 312525, zone: 'Varrock', level: 'INFO', source: 'act', text: 'trade_request amber_moore', legacy: true });
+check('old nav ok', L('[11:17:43] [t=312528 Varrock] nav seg 1/1 Walk tiles=1 (3210,3432,0)->(3210,3432,0) -> ok en 2 ticks').source, 'nav');
+check('old nav text drops the word', L('[11:17:43] [t=3 Varrock] nav plan 1 segments').text, 'plan 1 segments');
+check('old nav FAIL is WARN', L('[11:17:43] [t=3 Varrock] nav seg 1/1 Walk -> FAIL x').level, 'WARN');
+check('old nav pause refused is WARN', L('[11:17:47] [t=312608 Varrock] nav pause: 627 ticks (step refused: paused)').level, 'WARN');
+check('old msg', L('[11:17:43] [t=312527 Varrock] msg [t=312528 Varrock] Sending trade offer...'),
+  { clock: '11:17:43', tick: 312527, zone: 'Varrock', level: 'INFO', source: 'msg', text: 'Sending trade offer...', legacy: true });
+check('old msg without clock', L('[t=10 Varrock] msg [t=12 Varrock] hi').text, 'hi');
+check('old script line', L('[11:18:04] [t=312883 Lumbridge] mining iron_ore at (3294,3310)').source, 'script');
+check('old session failed', L('=== session failed: x'), { clock: '', tick: null, zone: '', level: 'ERR', source: 'session', text: '=== session failed: x', legacy: true });
+check('old session ok is INFO', L('=== session ok').level, 'INFO');
+check('old script_error', L('[09:00:00] [t=5 Lumbridge] event script_error woodcut resolved=false').level, 'ERR');
+check('old blocked', L('[09:00:00] [t=5 Lumbridge] blocked woodcut missing willow_axe').level, 'BLOCK');
+check('old task_report', [L('[09:00:00] [t=5 Lumbridge] task_report {"a":1}').source, L('[09:00:00] [t=5 Lumbridge] task_report alert x').level], ['report', 'WARN']);
+check('old dossier cut', [L('[09:00:00] [t=5 Z] dossier written').level, L('[09:00:00] [t=5 Z] cut by a market pause').level], ['WARN', 'WARN']);
+check('repeat marker kept', L('[09:00:00] [t=5 Z] INFO act walk_to … répété ×12').text, 'walk_to … répété ×12');
+check('unparseable line', L('plain').source, 'script');
+// ---- task_report summary ----
+var report = 'task_report ' + JSON.stringify({ activity: 'woodcut', stop: 'budget_exhausted', ticks: 18827, flows: [{ cause: 'traded', name: 'Coins', qty: 44172 }, { cause: 'product', name: 'willow_logs', qty: 23 }, { cause: 'input', name: 'Axe', qty: -1 }], xp: [{ skill: 'woodcutting', xp: 575 }], error: null });
+var info = E.reportInfo(report);
+check('report summary', info.summary, 'woodcut · budget_exhausted · 3 h 08 min · 23 Willow_logs · +575 xp woodcutting'.replace('Willow_logs', 'Willow logs'));
+check('report json is pretty', JSON.parse(info.json).activity, 'woodcut');
+check('report alert flag', E.reportInfo('task_report alert unattributed Coins -10').alert, true);
+check('report alert text', E.reportInfo('task_report alert unattributed Coins -10').summary, 'alert unattributed Coins -10');
+check('report with a bad json', E.reportInfo('task_report {oops').json, '');
+check('not a report', E.reportInfo('walk_to'), null);
+
+check('legacy msg never WARN', L('[09:00:00] [t=1 X] msg [t=2 X] The guard refused to talk').level, 'INFO');
+check('legacy msg never BLOCK', L('[09:00:00] [t=1 X] msg [t=2 X] blocked and missing').level, 'INFO');
+check('legacy act never WARN', L('[09:00:00] act [t=1 X] say refused').level, 'INFO');
+check('legacy nav FAIL still WARN', L('[09:00:00] [t=1 X] nav seg -> FAIL x').level, 'WARN');
+check('unknown new source goes to script', L('[09:00:00] [t=1 X] INFO foo some text').source, 'script');
+check('unknown new source keeps its word', L('[09:00:00] [t=1 X] INFO foo some text').text, 'foo some text');
+
 if (failures) {
   console.log(failures + ' failure(s)');
   process.exit(1);

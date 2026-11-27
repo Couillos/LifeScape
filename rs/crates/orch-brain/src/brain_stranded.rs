@@ -133,12 +133,18 @@ pub(crate) fn gate(account: &str, position: Option<Tile3>) -> Option<(Tile3, boo
     Some((tile, first))
 }
 
-/// The verdict line (one per stranded tile).
-pub fn verdict_line(account: &str, tile: Tile3) -> String {
-    format!(
-        "brain {account}: {STRANDED_MARKER}({},{},{}): no route leaves this tile (NoRoute Disconnected to {STRAND_EVIDENCE} destinations), launches held, orders retired; operator decision needed",
-        tile.0, tile.1, tile.2
+/// The verdict (one per stranded tile), as a typed incident.
+pub fn verdict(account: &str, tile: Tile3) -> lifescape_orch_core::incident::BrainIncident {
+    lifescape_orch_core::incident::BrainIncident::stranded(
+        account,
+        tile,
+        &format!("no route leaves this tile (NoRoute Disconnected to {STRAND_EVIDENCE} destinations), launches held, orders retired; operator decision needed"),
     )
+}
+
+/// The verdict's daemon line.
+pub fn verdict_line(account: &str, tile: Tile3) -> String {
+    verdict(account, tile).line()
 }
 
 #[cfg(test)]
@@ -180,10 +186,18 @@ mod tests {
         assert_eq!(book.holds("bot", Some(DECK)), None, "fresh evidence needed again");
     }
 
+    /// The typed verdict writes the line the daemon always wrote.
+    #[test]
+    fn the_verdict_line_is_unchanged() {
+        let line = super::verdict_line("bot", DECK);
+        assert!(line.starts_with("brain bot: stranded at (3032,3214,1): no route leaves this tile (NoRoute Disconnected to "), "{line}");
+        assert!(line.ends_with(" destinations), launches held, orders retired; operator decision needed"), "{line}");
+    }
+
     /// The verdict lands in error_events once, as kind `stranded`.
     #[test]
     fn the_verdict_is_an_error_row() {
-        let row = crate::errors_model::from_brain_line(&super::verdict_line("bot", DECK), 0).expect("brain row");
+        let row = crate::errors_model::from_incident(&super::verdict("bot", DECK), 0);
         assert_eq!((row.kind.as_str(), row.account.as_str()), ("stranded", "bot"));
     }
 }

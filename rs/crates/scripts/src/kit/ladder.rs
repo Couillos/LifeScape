@@ -226,10 +226,10 @@ pub fn pick(bot: &mut Bot, excluded: &[&str]) -> Result<(knowledge::combat_spots
         }
         Some(Pick::NeedFood { rung, count }) => {
             let food = asked_food(bot);
-            bot.log(&format!("ladder: {} needs food ({count} {food}), none owned: blocking", rung.key));
+            bot.warn(&format!("ladder: {} needs food ({count} {food}), none owned: blocking", rung.key));
             Err(food_blocked(food))
         }
-        None => Err(ScriptError::Failed(format!("ladder: no workable melee rung at {:?}", bot.position()))),
+        None => Err(crate::fail(bot, "ladder: no workable melee rung")),
     }
 }
 

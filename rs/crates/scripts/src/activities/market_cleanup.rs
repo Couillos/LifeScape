@@ -104,7 +104,7 @@ fn free_one_slot(bot: &mut Bot, sheltered: &HashSet<u16>, target: u16) -> Result
         .filter(|(held, _)| !sheltered.contains(held) && *held != target && Some(*held) != coins && !crate::kit::pack::is_worn(bot, *held))
         .min_by_key(|(held, count)| lifescape_gamedata::obj_by_id(usize::from(*held)).map(|entry| entry.price.max(1)).unwrap_or(1) * i64::from(*count));
     let Some((held, _)) = victim else {
-        bot.log("cleanup D17: the pack is full of protected stacks, nothing to drop");
+        bot.warn("cleanup D17: the pack is full of protected stacks, nothing to drop");
         return Ok(());
     };
     bot.log(&format!("cleanup D17: dropping {} to free a pack slot", crate::kit::pack::obj_label(bot, held)));
@@ -261,7 +261,7 @@ pub fn run_cleanup(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 }
             }
             if known_bank(bot).get(&id).copied().unwrap_or(0) > 0 {
-                bot.log(&format!("cleanup D17 could not clear {name} (still banked: locked, or no pack room)"));
+                bot.warn(&format!("cleanup D17 could not clear {name} (still banked: locked, or no pack room)"));
                 continue;
             }
             bot.log(&format!("cleanup D17 dropped {name}"));

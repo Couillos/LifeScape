@@ -194,7 +194,7 @@ pub fn run_magic(bot: &mut Bot, args: &[String]) -> ScriptResult {
         }
         let next = queue.iter().position(|queued| !tally.excludes(queued.key));
         let Some(next) = next else {
-            bot.log("all remaining spots excluded after deaths, stopping");
+            bot.warn("all remaining spots excluded after deaths, stopping");
             break;
         };
         let spot = queue.remove(next);
@@ -212,7 +212,7 @@ pub fn run_magic(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 }
                 match crate::kit::fight::fallback_spot(bot, &spot, tally.excluded()) {
                     Some(fallback) => {
-                        bot.log(&format!("{} across the toll fence, falling back to {}", spot.key, fallback.key));
+                        bot.warn(&format!("{} across the toll fence, falling back to {}", spot.key, fallback.key));
                         queue.insert(0, fallback);
                         continue;
                     }
@@ -242,7 +242,7 @@ pub fn run_magic(bot: &mut Bot, args: &[String]) -> ScriptResult {
         // camp's guard trips (`DeathTally::note_death`).
         if crate::kit::survival::takes_back(bot, &tally, spot.key) { queue.insert(0, spot); continue; }
         if queue.iter().any(|queued| !tally.excludes(queued.key)) {
-            bot.log(&format!("{} killed us, re-picking without it", spot.key));
+            bot.warn(&format!("{} killed us, re-picking without it", spot.key));
             continue;
         }
         // The brain's spot is an order: never swap it for a "safer" one
@@ -252,14 +252,14 @@ pub fn run_magic(bot: &mut Bot, args: &[String]) -> ScriptResult {
         }
         match crate::kit::fight::fallback_spot(bot, &spot, tally.excluded()) {
             Some(fallback) => {
-                bot.log(&format!("{} killed us, falling back to {}", spot.key, fallback.key));
+                bot.warn(&format!("{} killed us, falling back to {}", spot.key, fallback.key));
                 queue.insert(0, fallback);
             }
             None => {
                 if !no_bank {
                     crate::kit::gear::prepare_at_bank(bot)?;
                 }
-                bot.log(&format!("{} killed us, nothing safer on foot: banked and stopping", spot.key));
+                bot.warn(&format!("{} killed us, nothing safer on foot: banked and stopping", spot.key));
                 break;
             }
         }

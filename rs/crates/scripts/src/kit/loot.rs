@@ -89,13 +89,13 @@ pub fn bury_kill_bones(bot: &mut Bot, death: (i32, i32)) -> Result<bool, ScriptE
     };
     let name = obj_label(bot, oid);
     if free_slots(bot) == 0 {
-        bot.log(&format!("kill bones {name} at ({bones_x},{bones_z}) left: pack full at {:?}", bot.position()));
+        bot.warn(&format!("kill bones {name} at ({bones_x},{bones_z}) left: pack full at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         return Ok(false);
     }
     match bot.take(Some(oid), None, TAKE_TICKS) {
         Ok(true) => {}
         Ok(false) => {
-            bot.log(&format!("kill bones {name} at ({bones_x},{bones_z}) gave nothing at {:?}", bot.position()));
+            bot.warn(&format!("kill bones {name} at ({bones_x},{bones_z}) gave nothing at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(false);
         }
         Err(error)
@@ -104,7 +104,7 @@ pub fn bury_kill_bones(bot: &mut Bot, death: (i32, i32)) -> Result<bool, ScriptE
             return Err(error.into())
         }
         Err(error) => {
-            bot.log(&format!("kill bones {name} at ({bones_x},{bones_z}) failed at {:?}: {error}", bot.position()));
+            bot.warn(&format!("kill bones {name} at ({bones_x},{bones_z}) failed at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(false);
         }
     }
@@ -161,7 +161,7 @@ pub fn loot_ground(bot: &mut Bot) -> Result<u32, ScriptError> {
         // Dead socket, not a missed pickup: typed instead of skipping.
         match bot.take(Some(oid), None, TAKE_TICKS) {
             Ok(true) => taken += 1,
-            Ok(false) => bot.log(&format!("loot {name} gave nothing at {:?}", bot.position())),
+            Ok(false) => bot.warn(&format!("loot {name} gave nothing at {}", lifescape_sdk::logline::pos_lxz(bot.position()))),
             Err(error)
                 if matches!(
                     error,
@@ -170,7 +170,7 @@ pub fn loot_ground(bot: &mut Bot) -> Result<u32, ScriptError> {
             {
                 return Err(error.into())
             }
-            Err(error) => bot.log(&format!("loot {name} failed at {:?}: {error}", bot.position())),
+            Err(error) => bot.warn(&format!("loot {name} failed at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position()))),
         }
     }
     bury_bones(bot)?;
@@ -219,7 +219,7 @@ pub fn recover_arrows(bot: &mut Bot) -> Result<u32, ScriptError> {
             {
                 return Err(error.into())
             }
-            Err(error) => bot.log(&format!("arrow pickup failed at {:?}: {error}", bot.position())),
+            Err(error) => bot.warn(&format!("arrow pickup failed at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position()))),
         }
     }
     if taken > 0 {
@@ -273,9 +273,9 @@ pub fn bury_bones(bot: &mut Bot) -> Result<u32, ScriptError> {
         }
         if clicks > BURY_CLICKS {
             return Err(Error::Unreachable(format!(
-                "{} in slot {slot} still held after {BURY_CLICKS} bury clicks at {:?}",
+                "{} in slot {slot} still held after {BURY_CLICKS} bury clicks at {}",
                 obj_label(bot, held),
-                bot.position()
+                lifescape_sdk::logline::pos_lxz(bot.position())
             ))
             .into());
         }

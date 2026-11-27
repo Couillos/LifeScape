@@ -67,13 +67,13 @@ pub fn run_superheat(bot: &mut Bot, args: &[String]) -> ScriptResult {
     if level < SUPERHEAT_LEVEL {
         return Err(crate::kit::cycle::blocked_level("magic", i64::from(SUPERHEAT_LEVEL)));
     }
-    let ordered = resource.as_deref().ok_or_else(|| ScriptError::Usage(format!("superheat <bar|ore> [count], nothing named at {:?}", bot.position())))?;
-    let (ore_name, bar_name) = ore_for(ordered).ok_or_else(|| ScriptError::Usage(format!("no F2P smelt recipe makes or eats {ordered:?} at {:?}", bot.position())))?;
+    let ordered = resource.as_deref().ok_or_else(|| ScriptError::Usage(format!("superheat <bar|ore> [count], nothing named at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
+    let (ore_name, bar_name) = ore_for(ordered).ok_or_else(|| ScriptError::Usage(format!("no F2P smelt recipe makes or eats {ordered:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let ore = obj_id(bot, &ore_name)?;
     let bar = obj_id(bot, &bar_name)?;
     let runes = superheat_runes();
     if runes.is_empty() {
-        return Err(ScriptError::Usage(format!("{SUPERHEAT_SPELL} has no runes in the dump at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("{SUPERHEAT_SPELL} has no runes in the dump at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     }
     // Pack, then the known bank (`kit::spell_load`): the recipe's inputs
     // (steel: the ore plus two coal) ride per cast, a fire staff pays the

@@ -51,7 +51,7 @@ pub fn run_dye(bot: &mut Bot, args: &[String]) -> ScriptResult {
     wait_pack_streamed(bot)?;
     check_events(bot)?;
     let dye_name = resource.as_deref().unwrap_or(DEFAULT_DYE);
-    let (ingredient_name, _, product_name) = dye_row(dye_name).ok_or_else(|| ScriptError::Usage(format!("no F2P dye named {dye_name:?} at {:?}", bot.position())))?;
+    let (ingredient_name, _, product_name) = dye_row(dye_name).ok_or_else(|| ScriptError::Usage(format!("no F2P dye named {dye_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let ingredient = obj_id(bot, ingredient_name)?;
     let coins = obj_id(bot, COINS)?;
     let _ = obj_id(bot, product_name)?;
@@ -81,7 +81,7 @@ pub fn run_dye(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let job = ProduceJob { spec: &DYEING, input: ingredient, input_name: ingredient_name, want: 0, products: vec![obj_id(step_bot, product_name)?], near: (bank.x as i32, bank.z as i32), until: state.want_goal(step_bot, &spec) };
         match produce::run_job(step_bot, &job) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died dyeing, restocking to retry");
+                step_bot.warn("died dyeing, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

@@ -38,10 +38,6 @@ impl Autopilot for BrainAutopilot {
         crate::brain_idle::remember_line(line);
     }
 
-    fn is_collected_brain_line(&self, line: &str) -> bool {
-        line.contains(crate::brain_idle::ALERT_MARKER) || line.contains(crate::brain_stranded::STRANDED_MARKER)
-    }
-
     fn observe_no_route(&self, account: &str, origin: Option<(i64, i64, i64)>, dest: Option<(i64, i64, i64)>, message: &str) {
         crate::brain_stranded::observe_no_route(account, origin, dest, message);
     }

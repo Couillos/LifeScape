@@ -7,7 +7,7 @@
 use lifescape_gamedata::player_design::{self, PlayerDesign};
 use lifescape_sdk::Bot;
 
-use crate::tutorial::{check, wait_modal_closed};
+use crate::tutorial::{check_now, wait_modal_closed};
 use crate::ScriptError;
 
 /// `player_kit:accept` (server `[if_button,player_kit:accept]`).
@@ -46,7 +46,7 @@ pub(crate) fn design(bot: &mut Bot) -> Result<(), ScriptError> {
     bot.log(&format!("design {}", describe(&look)));
     bot.save_player_design(look.gender, &look.kits, &look.colours)?;
     bot.if_button(COM_DESIGN_ACCEPT)?;
-    check(bot.position(), wait_modal_closed(bot, 50)?, "design accepted")
+    check_now!(bot, wait_modal_closed(bot, 50)?, "design accepted")
 }
 
 #[cfg(test)]

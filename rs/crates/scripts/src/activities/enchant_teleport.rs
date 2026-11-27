@@ -111,7 +111,7 @@ pub fn run_enchant_teleport(bot: &mut Bot, args: &[String]) -> ScriptResult {
     wait_pack_streamed(bot)?;
     check_events(bot)?;
     let level = learn_level(bot, MAGIC_STAT, 1);
-    let wanted = resource.as_deref().ok_or_else(|| ScriptError::Usage(format!("enchant_teleport <spell|amulet> [count], nothing named at {:?}", bot.position())))?;
+    let wanted = resource.as_deref().ok_or_else(|| ScriptError::Usage(format!("enchant_teleport <spell|amulet> [count], nothing named at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let (spell, need, input) = if let Some((spell, need, _)) = enchant_for(wanted) {
         (spell, need, strung_input(wanted))
     } else if let Some(need) = teleport_level(wanted) {
@@ -120,14 +120,14 @@ pub fn run_enchant_teleport(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let need = knowledge::spells::by_name(BONES_TO_BANANAS).into_iter().next().map(|row| row.level).unwrap_or(15);
         (BONES_TO_BANANAS.to_string(), need, BANANA_BONES.to_string())
     } else {
-        return Err(ScriptError::Usage(format!("no F2P enchant, teleport or {BONES_TO_BANANAS} named {wanted:?} at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("no F2P enchant, teleport or {BONES_TO_BANANAS} named {wanted:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     };
     if level < need {
         return Err(crate::kit::cycle::blocked_level("magic", i64::from(need)));
     }
     let runes = spell_runes(&spell);
     if runes.is_empty() {
-        return Err(ScriptError::Usage(format!("{spell} has no runes in the dump at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("{spell} has no runes in the dump at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     }
     let target_obj = if input.is_empty() { None } else { Some(obj_id(bot, &input)?) };
     let inputs = if input.is_empty() { Vec::new() } else { vec![(input.clone(), 1)] };

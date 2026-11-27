@@ -47,7 +47,7 @@ pub fn run_firemaking(bot: &mut Bot, args: &[String]) -> ScriptResult {
     check_events(bot)?;
     let level = learn_level(bot, FIREMAKING_STAT, 1);
     let log_name = resource.as_deref().unwrap_or_else(|| best_log(level));
-    let need = log_level(log_name).ok_or_else(|| ScriptError::Usage(format!("no F2P firemaking log named {log_name:?} at {:?}", bot.position())))?;
+    let need = log_level(log_name).ok_or_else(|| ScriptError::Usage(format!("no F2P firemaking log named {log_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     if level < need {
         return Err(crate::kit::cycle::blocked_level("firemaking", i64::from(need)));
     }
@@ -78,7 +78,7 @@ pub fn run_firemaking(bot: &mut Bot, args: &[String]) -> ScriptResult {
         crate::kit::withdraw::ensure_tool(step_bot, &bank, tinderbox, TINDERBOX)?;
         let lit = match crate::kit::fireline::burn_load(step_bot, log, tinderbox) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died firemaking, restocking to retry");
+                step_bot.warn("died firemaking, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             other => other?,

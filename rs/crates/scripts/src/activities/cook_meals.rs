@@ -74,7 +74,7 @@ pub fn run_cook_meals(bot: &mut Bot, args: &[String]) -> ScriptResult {
     wait_pack_streamed(bot)?;
     check_events(bot)?;
     let meal = meal_for(meal_name.as_deref().unwrap_or("redberry_pie"))
-        .ok_or_else(|| ScriptError::Usage(format!("no F2P composed meal named {meal_name:?} at {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("no F2P composed meal named {meal_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let level = learn_level(bot, COOK_STAT, 1);
     if level < meal.level {
         return Err(crate::kit::cycle::blocked_level("cooking", i64::from(meal.level)));
@@ -82,7 +82,7 @@ pub fn run_cook_meals(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let mut products: Vec<u16> = Vec::new();
     if !meal.wine {
         let recipe = produce::cook_recipe(meal.input)
-            .ok_or_else(|| ScriptError::Usage(format!("no F2P cook recipe bakes {:?} at {:?}", meal.input, bot.position())))?;
+            .ok_or_else(|| ScriptError::Usage(format!("no F2P cook recipe bakes {:?} at {}", meal.input, lifescape_sdk::logline::pos_lxz(bot.position()))))?;
         products = recipe.outputs.iter().filter_map(|(name, _)| obj_id(bot, name).ok()).collect();
         if let Some(burnt) = recipe.burnt.as_deref() {
             if let Ok(id) = obj_id(bot, burnt) { products.push(id); }
@@ -126,13 +126,13 @@ pub fn run_cook_meals(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 step_bot.pump(2)?;
             }
             if pack_total(step_bot, input) >= had {
-                return Err(ScriptError::Failed(format!("wine never fermented at {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("wine never fermented")));
             }
         } else {
             let job = ProduceJob { spec: &BAKE, input, input_name: meal.input, want: 0, products: products.clone(), near: (bank.x as i32, bank.z as i32), until: state.want_goal(step_bot, &spec) };
             match produce::run_job(step_bot, &job) {
                 Err(error) if is_death_abort(&error) => {
-                    step_bot.log("died baking, restocking to retry");
+                    step_bot.warn("died baking, restocking to retry");
                     return Ok(StepControl::Continue);
                 }
                 Err(error) => return Err(error),
@@ -218,10 +218,10 @@ fn click_inv(bot: &mut Bot, held: u16, target: u16, pick: Option<&str>) -> Resul
     while bot.world.ticks < until {
         if !bot.chat_options().is_empty() {
             let Some(choice) = pick else {
-                return Err(ScriptError::Failed(format!("unexpected choice at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("unexpected choice")));
             };
             if produce::match_option(&bot.chat_options(), choice).is_none() {
-                return Err(ScriptError::Failed(format!("choice {choice:?} matches no option at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("choice {choice:?} matches no option")));
             }
             bot.chat_choose(choice)?;
             bot.pump(5)?;
@@ -234,7 +234,7 @@ fn click_inv(bot: &mut Bot, held: u16, target: u16, pick: Option<&str>) -> Resul
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("nothing mixed at {:?}", bot.position())))
+    Err(crate::fail(bot, format!("nothing mixed")))
 }
 
 #[cfg(test)]

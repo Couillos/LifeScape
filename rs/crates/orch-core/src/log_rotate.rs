@@ -5,10 +5,11 @@
 //! in the background by the system `gzip` (std only: no compression crate,
 //! the binary is spawned) into `<name>.log.<secs>.gz`; the newest
 //! `KEEP_GENERATIONS` archives of each log are kept, older ones removed.
-//! Bot session logs are renamed (their sink reopens the path on each
-//! flush). The daemon log is the daemon's own stdout/stderr (an O_APPEND
-//! descriptor): it is copied then truncated while holding the stdout lock,
-//! so no `logln!` line is lost. Legacy `.log.1` generations (before this
+//! No log is ever renamed: a renamed file keeps receiving the writes of
+//! descriptors opened before (the worker's stdout/stderr), which would then
+//! land in a deleted inode. Session logs (`rotate_in_place`) and the daemon
+//! log are copied then truncated while holding the stdout/stderr locks, so
+//! no `println!`/`logln!` line is lost. Legacy `.log.1` generations (before this
 //! module) are compressed once at daemon start.
 
 use std::path::{Path, PathBuf};
@@ -116,11 +117,22 @@ fn compress_in_background(generation: PathBuf, log: PathBuf) {
     }
 }
 
-/// Renames `path` to a fresh generation and compresses it in the
-/// background. For files reopened by path on each write (session logs).
-pub fn rotate_renamed(path: &Path) -> Result<(), RotateError> {
-    let generation = generation_path(path, unix_secs());
-    std::fs::rename(path, &generation).map_err(|error| io_error(path, error))?;
+/// Rotates a log that other writers keep open in append mode (the worker's
+/// own stdout/stderr descriptors): copy then truncate while holding the
+/// process stdout and stderr locks, so no `println!` line lands between the
+/// copy and the truncation, then compresses the generation in the background.
+///
+/// The stdout/stderr locks (and, for session logs, the sinks mutex of the
+/// caller) are held for the whole copy (about 1 s for 100 MB): worker
+/// `println!` and `append_log` calls block meanwhile. Accepted: it is the
+/// price of losing no line. (The daemon variant locks stdout only: the
+/// daemon log descriptor is its stdout, stderr is not redirected there.)
+pub fn rotate_in_place(path: &Path) -> Result<(), RotateError> {
+    let generation = {
+        let _out = std::io::stdout().lock();
+        let _err = std::io::stderr().lock();
+        copy_truncate(path)?
+    };
     compress_in_background(generation, path.to_path_buf());
     Ok(())
 }
@@ -130,10 +142,19 @@ pub fn rotate_renamed(path: &Path) -> Result<(), RotateError> {
 /// lock keeps writers out between the copy and the truncation.
 pub fn copy_truncate(path: &Path) -> Result<PathBuf, RotateError> {
     let generation = generation_path(path, unix_secs());
-    std::fs::copy(path, &generation).map_err(|error| io_error(path, error))?;
-    let handle = std::fs::OpenOptions::new().write(true).open(path).map_err(|error| io_error(path, error))?;
-    handle.set_len(0).map_err(|error| io_error(path, error))?;
-    Ok(generation)
+    // Any failure after the copy started removes the generation: a partial
+    // or duplicate file would never be gzipped nor pruned.
+    let result = std::fs::copy(path, &generation).map_err(|error| io_error(path, error)).and_then(|_| {
+        let handle = std::fs::OpenOptions::new().write(true).open(path).map_err(|error| io_error(path, error))?;
+        handle.set_len(0).map_err(|error| io_error(path, error))
+    });
+    match result {
+        Ok(()) => Ok(generation),
+        Err(error) => {
+            let _ = std::fs::remove_file(&generation);
+            Err(error)
+        }
+    }
 }
 
 fn rotate_daemon_log(path: &Path) -> Result<(), RotateError> {

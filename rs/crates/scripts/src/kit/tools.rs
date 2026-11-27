@@ -79,7 +79,7 @@ pub fn restore_banked_tool(
         crate::kit::withdraw::walk_to_bank_for(bot, bank, "a tool")?;
     }
     if far(bot) {
-        bot.log(&format!("tool restore: bank at ({},{}) too far from {:?}", bank.x, bank.z, bot.position()));
+        bot.warn(&format!("tool restore: bank at ({},{}) too far from {}", bank.x, bank.z, lifescape_sdk::logline::pos_lxz(bot.position())));
         return Ok(false);
     }
     let Some((booth_x, booth_z, booth_loc)) = live_bank_booth(bot, bank.x as i32, bank.z as i32) else {

@@ -66,7 +66,7 @@ pub fn run_fishing(bot: &mut Bot, args: &[String]) -> ScriptResult {
             if let Some(contended) = crate::kit::site::contended_error(step_bot) {
                 return Err(contended);
             }
-            return Err(ScriptError::Failed(format!("fish failed at {:?}", step_bot.position())));
+            return Err(crate::fail(step_bot, format!("fish failed")));
         }
         // Training a level (`--no-bank`): only XP counts, the catch is
         // dropped where it was caught. No bank loop at all (the Draynor
@@ -108,7 +108,7 @@ fn drop_catch(bot: &mut Bot, keep: &[u16]) -> Result<u32, ScriptError> {
     for id in fish {
         while pack_total(bot, id) > 0 {
             if !bot.drop(id, 20)? {
-                return Err(ScriptError::Failed(format!("drop of obj {id} never landed at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("drop of obj {id} never landed")));
             }
             dropped += 1;
         }

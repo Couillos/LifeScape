@@ -59,7 +59,7 @@ fn solve_romeojuliet(bot: &mut Bot) -> Result<(), ScriptError> {
     solver::talk_like(bot, "juliet", &["potion", "plan", "yes"], None, 400)?;
     solver::talk_like(bot, "romeo", &["juliet", "plan", "crypt"], None, 400)?;
     if !solver::wait_complete(bot, 300)? {
-        return Err(lifescape_sdk::Error::Timeout(format!("romeo & juliet never completed at {:?}", bot.position())).into());
+        return Err(lifescape_sdk::Error::Timeout(format!("romeo & juliet never completed at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
     }
     Ok(())
 }
@@ -82,7 +82,7 @@ fn solve_haunted(bot: &mut Bot) -> Result<(), ScriptError> {
             let food = solver::obj_id("fish_food")?;
             let poison = solver::obj_id("poison")?;
             if solver::count(bot, food) == 0 || solver::count(bot, poison) == 0 {
-                return Err(lifescape_sdk::Error::State(format!("need fish food and poison for the fountain at {:?}", bot.position())).into());
+                return Err(lifescape_sdk::Error::State(format!("need fish food and poison for the fountain at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
             }
             let (com, slot) = solver::inv_slot(bot, food)?;
             let (use_com, use_slot) = solver::inv_slot(bot, poison)?;
@@ -95,7 +95,7 @@ fn solve_haunted(bot: &mut Bot) -> Result<(), ScriptError> {
     }
     solver::talk_like(bot, "professor_oddenstein", &["found", "everything", "gauge", "tube", "oil"], None, 400)?;
     if !solver::wait_complete(bot, 300)? {
-        return Err(lifescape_sdk::Error::Timeout(format!("ernest never completed at {:?}", bot.position())).into());
+        return Err(lifescape_sdk::Error::Timeout(format!("ernest never completed at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into());
     }
     Ok(())
 }

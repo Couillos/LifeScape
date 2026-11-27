@@ -18,7 +18,7 @@ pub fn find_or_walk(bot: &mut Bot, names: &[&str], verb: &str) -> Result<Option<
         return Ok(Some(found));
     }
     let Some(spawn) = nearest_spawn(bot, names) else { return Ok(None) };
-    bot.log(&format!("{verb} {names:?} out of sight: walking to its spawn {spawn:?}"));
+    bot.log(&format!("{verb} {names:?} out of sight: walking to its spawn {}", lifescape_sdk::logline::pos(spawn.0, spawn.1, spawn.2)));
     bot.travel_to(lifescape_sdk::plan::Tile { x: spawn.0, z: spawn.1, level: spawn.2 })?;
     Ok(find(bot))
 }

@@ -68,10 +68,10 @@ pub fn teleport_to_mine(bot: &mut Bot) -> Result<(), ScriptError> {
         }
     }
     if crate::quests::common::has_message(bot, "rune mysteries") {
-        bot.log(&format!("essence needs {NEED_QUEST} at {:?}", bot.position()));
+        bot.warn(&format!("essence needs {NEED_QUEST} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         return Err(crate::kit::cycle::blocked_quest("runemysteries"));
     }
-    Err(ScriptError::Failed(format!("Aubury did not teleport at {:?}", bot.position())))
+    Err(crate::fail(bot, "Aubury did not teleport"))
 }
 
 /// Step back through the exit portal (op 1, `essence_mine.rs2` picks the
@@ -107,10 +107,10 @@ pub fn return_through_portal(bot: &mut Bot) -> Result<(), ScriptError> {
                     }
                 }
             }
-            return Err(ScriptError::Failed(format!("portal ({x},{z}) did not move us at {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("portal ({x},{z}) did not move us")));
         }
         bot.pump(5)?;
     }
-    Err(ScriptError::Failed(format!("no essence portal near {:?}", bot.position())))
+    Err(crate::fail(bot, "no essence portal in view"))
 }
 

@@ -18,3 +18,4 @@ pub mod session_heartbeat;
 pub mod session_report;
 pub mod session_rescue;
 pub mod session_log;
+pub(crate) mod session_error;

@@ -86,6 +86,15 @@ pub struct EventFrame {
     pub script: String,
     pub args: Vec<Value>,
     pub message: String,
+    /// `script_error` only, empty when an older worker sent none (wire
+    /// keys `err_type`, `err_kind`, `detail`, `dossier`; the frame's own
+    /// `type` is `event`): coarse type (`Sdk`, `Usage`, `Failed`,
+    /// `Blocked`), fine kind (the SDK kind, `NoRoute`, `Timeout`...), the
+    /// text without the type prefix, the travel dossier path.
+    pub err_type: String,
+    pub err_kind: String,
+    pub detail: String,
+    pub dossier: String,
     /// Where it happened, as the worker wrote it.
     pub at: Value,
 }
@@ -170,6 +179,10 @@ impl Frame {
                 script: text(&line, "script").unwrap_or_default(),
                 args: line.get("args").as_arr().cloned().unwrap_or_default(),
                 message: text(&line, "message").unwrap_or_default(),
+                err_type: text(&line, "err_type").unwrap_or_default(),
+                err_kind: text(&line, "err_kind").unwrap_or_default(),
+                detail: text(&line, "detail").unwrap_or_default(),
+                dossier: text(&line, "dossier").unwrap_or_default(),
                 at: line.get("at").clone(),
             }),
             _ => return Err(FrameError::UnknownType { account, kind }),
@@ -276,7 +289,7 @@ impl ReportFrame {
 
 impl EventFrame {
     pub fn encode(&self) -> Value {
-        object(vec![
+        let mut fields = vec![
             ("type", str_value("event")),
             ("account", str_value(&self.account)),
             ("kind", str_value(&self.kind)),
@@ -287,7 +300,13 @@ impl EventFrame {
             ("args", Value::Arr(self.args.clone())),
             ("message", str_value(&self.message)),
             ("at", self.at.clone()),
-        ])
+        ];
+        for (key, value) in [("err_type", &self.err_type), ("err_kind", &self.err_kind), ("detail", &self.detail), ("dossier", &self.dossier)] {
+            if !value.is_empty() {
+                fields.push((key, str_value(value)));
+            }
+        }
+        object(fields)
     }
 }
 

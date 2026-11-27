@@ -24,7 +24,7 @@ pub const IDLE_REPEAT_SECS: f64 = 900.0;
 const REASON_LINES: usize = 3;
 /// Longest reason line kept.
 const REASON_CHARS: usize = 240;
-/// Marker of the alert line (parsed by `errors_model::from_brain_line`).
+/// Marker of the alert line (`BrainIncident::idle_bot` writes it).
 pub use crate::log_markers::ALERT_MARKER;
 
 /// What the supervisor read of a worker this sweep.
@@ -154,7 +154,7 @@ pub fn watch(job: &Job) {
     if !crate::paths::life_path(&job.account).exists() {
         return;
     }
-    crate::logln!("brain {}: idle {idle}{ALERT_MARKER}{}", job.account, reasons_of(&job.account));
+    lifescape_orch_core::incident::report(lifescape_orch_core::incident::BrainIncident::idle_bot(&job.account, idle, &reasons_of(&job.account)));
 }
 
 #[cfg(test)]

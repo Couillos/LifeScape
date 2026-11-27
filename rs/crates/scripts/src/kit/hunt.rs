@@ -134,7 +134,7 @@ pub(crate) fn flank_home(site: Option<(i32, i32, i32)>, here: (i32, i32)) -> (i3
 /// 0" relaunched every pass.
 pub(crate) fn hunt_end(total: u32, reached: bool, spot: &str, at: (i32, i32, i32)) -> Result<u32, ScriptError> {
     if total == 0 && !reached {
-        return Err(ScriptError::Failed(format!("no {spot} cluster reached from {at:?}: every walk failed")));
+        return Err(ScriptError::Failed(format!("no {spot} cluster reached from {}: every walk failed", lifescape_sdk::logline::pos_lxz(at))));
     }
     Ok(total)
 }
@@ -160,14 +160,14 @@ pub fn budget_left(ticks_limit: u64, started: u64, now: u64) -> u64 {
 /// Typed failure of a spot with no free spawn on the hunt's level: never
 /// a 0-tick "goal reached".
 pub fn no_spawn_error(bot: &Bot, spot: &str) -> ScriptError {
-    ScriptError::Failed(format!("no spawn for {spot} on level {} near {:?} (site {:?})", bot.world.level, bot.position(), bot.assigned_site))
+    crate::fail(bot, format!("no spawn for {spot} on level {} (site {})", bot.world.level, lifescape_sdk::logline::site(bot.assigned_site)))
 }
 
 /// Typed failure of a fight run that killed nothing, banked nothing and
 /// never died: every cluster walk failed. Reported as `goal_reached` it
 /// read as a success and the brain relaunched it at once.
 pub fn nothing_hunted_error(bot: &Bot, style: &str, spots: &[&str]) -> ScriptError {
-    ScriptError::Failed(format!("{style} {}: nothing killed, no cluster reached from {:?}", spots.join(","), bot.position()))
+    crate::fail(bot, format!("{style} {}: nothing killed, no cluster reached", spots.join(",")))
 }
 
 /// True when a hunt must refuse a spot whose camp of record is
@@ -217,9 +217,9 @@ pub fn run_spot_with(
         // brain's site (both routed offline); a bare spot name never
         // walks down (`underground_refused`).
         return Err(ScriptError::Usage(format!(
-            "spot {} is underground, not traversable from {:?}",
+            "spot {} is underground, not traversable from {}",
             spot.key,
-            bot.position()
+            lifescape_sdk::logline::pos_lxz(bot.position())
         )));
     }
     // The brain's site (`--site`) anchors the hunt: clusters are ranked
@@ -237,7 +237,7 @@ pub fn run_spot_with(
         None => site_side_clusters(crate::kit::foes::ranked_clusters(bot, spot), bot.assigned_site),
     };
     if targets.is_empty() {
-        bot.log(&format!("no spawn for {}", spot.key));
+        bot.warn(&format!("no spawn for {}", spot.key));
         if plan.clusters.is_none() {
             return Err(no_spawn_error(bot, spot.key));
         }
@@ -258,9 +258,9 @@ pub fn run_spot_with(
         // "ok killed 0" (t02 live). Fail named instead.
         if kept.is_empty() {
             return Err(ScriptError::Usage(format!(
-                "spot {} is across the toll fence (line {line}) from {:?}: re-run with `toll` once the bot carries coins",
+                "spot {} is across the toll fence (line {line}) from {}: re-run with `toll` once the bot carries coins",
                 spot.key,
-                bot.position()
+                lifescape_sdk::logline::pos_lxz(bot.position())
             )));
         }
         targets = kept;
@@ -310,7 +310,7 @@ pub fn run_spot_with(
             // Never walk into a spot that bites without food (user rule:
             // food everywhere but cows and chickens).
             if foodless(plan, food_count(bot)) {
-                bot.log(&format!("no food for {} after the bank trip, blocking", spot.key));
+                bot.warn(&format!("no food for {} after the bank trip, blocking", spot.key));
                 return Err(food_blocked(crate::kit::ladder::asked_food(bot)));
             }
             // A dead socket must reconnect, not limp to the next cluster:

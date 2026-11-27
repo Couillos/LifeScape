@@ -130,7 +130,7 @@ fn place_side(bot: &mut Bot, args: &[String], buying: bool) -> ScriptResult {
         // A hold is a typed block, never a bare exit code (plan P16, rule
         // 6: 71 « run returned 1 » the brain could not class).
         let Some(quoted) = seller_quote(bot, item, qty)? else {
-            return Err(ScriptError::Failed(format!("market sell {}: held (no own cost known or nothing free to list)", args.get(1).map(String::as_str).unwrap_or("?"))));
+            return Err(crate::fail(bot, format!("market sell {}: held (no own cost known or nothing free to list)", args.get(1).map(String::as_str).unwrap_or("?"))));
         };
         qty = quoted.qty;
         let reserve = floor.unwrap_or(quoted.floor).max(quoted.floor);
@@ -198,11 +198,11 @@ pub(crate) fn seller_quote(bot: &mut Bot, item: u16, qty: i64) -> Result<Option<
     match SellerQuote::from_reply(&reply) {
         Ok(Some(quote)) => Ok(Some(quote)),
         Ok(None) => {
-            bot.log(&format!("sell {item}: holding ({})", reply.get("hold").as_str().unwrap_or("?")));
+            bot.warn(&format!("sell {item}: holding ({})", reply.get("hold").as_str().unwrap_or("?")));
             Ok(None)
         }
         Err(error) => {
-            bot.log(&format!("sell {item}: no quote ({error})"));
+            bot.warn(&format!("sell {item}: no quote ({error})"));
             Ok(None)
         }
     }

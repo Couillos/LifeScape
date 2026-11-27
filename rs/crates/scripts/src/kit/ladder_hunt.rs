@@ -42,7 +42,7 @@ pub fn run_ladder(bot: &mut Bot, spec: &TaskSpec, no_bank: bool, label: &str) ->
         let remaining = spec.targets.count.map(|want| want.saturating_sub(state.units())).unwrap_or(0);
         let (total, died, banked) = match crate::kit::fight::run_spot_with(bot, &spot, &plan, remaining, spec.budget_max_ticks, no_bank) {
             Err(crate::ScriptError::Usage(detail)) if detail.contains("toll fence") => {
-                bot.log(&format!("{} across the toll fence, re-picking without it: {detail}", spot.key));
+                bot.warn(&format!("{} across the toll fence, re-picking without it: {detail}", spot.key));
                 tally.exclude(spot.key);
                 continue;
             }
@@ -69,11 +69,11 @@ pub fn run_ladder(bot: &mut Bot, spec: &TaskSpec, no_bank: bool, label: &str) ->
                     crate::kit::gear::prepare_at_bank(bot)?;
                 }
             } else {
-                bot.log(&format!("{} killed us, re-picking without it", spot.key));
+                bot.warn(&format!("{} killed us, re-picking without it", spot.key));
             }
         } else if total == 0 {
             // Every cluster failed its walk: never loop on it.
-            bot.log(&format!("{} yielded nothing, re-picking without it", spot.key));
+            bot.warn(&format!("{} yielded nothing, re-picking without it", spot.key));
             tally.exclude(spot.key);
         }
     }

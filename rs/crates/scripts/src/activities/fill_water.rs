@@ -62,7 +62,7 @@ pub fn run_fill_water(bot: &mut Bot, args: &[String]) -> ScriptResult {
     wait_pack_streamed(bot)?;
     check_events(bot)?;
     let empty_name = resource.as_deref().map(normalize_container).unwrap_or(Some("bucket_empty"))
-        .ok_or_else(|| ScriptError::Usage(format!("no F2P water vessel named {:?} at {:?}", resource, bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("no F2P water vessel named {:?} at {}", resource, lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let full_name = empty_to_full(empty_name).expect("pair covers every vessel");
     let empty = obj_id(bot, empty_name)?;
     let full = obj_id(bot, full_name)?;
@@ -88,7 +88,7 @@ pub fn run_fill_water(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let job = ProduceJob { spec: &fill, input: empty, input_name: empty_name, want: 0, products: vec![full], near: (bank.x as i32, bank.z as i32), until: state.want_goal(step_bot, &spec) };
         match produce::run_job(step_bot, &job) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died filling, restocking to retry");
+                step_bot.warn("died filling, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),
@@ -98,7 +98,7 @@ pub fn run_fill_water(bot: &mut Bot, args: &[String]) -> ScriptResult {
         match bank_trip_resilient(step_bot, &mut bank, &task_keep, 0, &[full]) {
             Ok(_) => {}
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died on the bank trip, filling again");
+                step_bot.warn("died on the bank trip, filling again");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

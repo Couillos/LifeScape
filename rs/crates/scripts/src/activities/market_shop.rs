@@ -129,9 +129,9 @@ pub fn run_shopbuy(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 if pauses_at_load.is_some() {
                     restarts += 1;
                     if restarts > crate::kit::site::PASS_PAUSE_RESTARTS {
-                        return Err(ScriptError::Failed(format!("shopbuy {item}: {} market pauses already broke the trip, at {:?}", crate::kit::site::PASS_PAUSE_RESTARTS, bot.position())));
+                        return Err(crate::fail(bot, format!("shopbuy {item}: {} market pauses already broke the trip", crate::kit::site::PASS_PAUSE_RESTARTS)));
                     }
-                    bot.log(&format!("shopbuy {item}: a market pause left us at {:?}, coins and shop again", bot.position()));
+                    bot.warn(&format!("shopbuy {item}: a market pause left us at {}, coins and shop again", lifescape_sdk::logline::pos_lxz(bot.position())));
                 }
                 pauses_at_load = Some(bot.pauses_done);
                 walked = false;
@@ -143,7 +143,7 @@ pub fn run_shopbuy(bot: &mut Bot, args: &[String]) -> ScriptResult {
                     return Err(blocked);
                 }
                 if free_slots(bot) < item_slots(entry.stackable, pack_total(bot, item_id) > 0, 1) {
-                    return Err(ScriptError::Failed(format!("shopbuy {item}: no pack slot for it after the bank (what stays fills the pack) at {:?}", bot.position())));
+                    return Err(crate::fail(bot, format!("shopbuy {item}: no pack slot for it after the bank (what stays fills the pack)")));
                 }
             }
             crate::kit::site::PassLeg::Walk => {
@@ -151,7 +151,7 @@ pub fn run_shopbuy(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 // Champions' Guild (level 1); the keeper pick reads the bot's level.
                 let Some((x, z, level)) = site else { continue };
                 if !crate::skill_walk::walk_checked_at(bot, x, z, level, crate::kit::site::SITE_WALK_TICKS)? {
-                    return Err(ScriptError::Failed(format!("shopbuy {item}: shop site ({x},{z}) not reached from {:?}", bot.position())));
+                    return Err(crate::fail(bot, format!("shopbuy {item}: shop site {} not reached", lifescape_sdk::logline::pos(x, z, level))));
                 }
                 walked = true;
             }
@@ -162,7 +162,7 @@ pub fn run_shopbuy(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 // counter that refuses every click.
                 if pack_total(bot, coins) < price_each {
                     if route_reloads > 0 {
-                        return Err(unpaid_load(pack_total(bot, coins), price_each, need, 0).unwrap_or_else(|| ScriptError::Failed(format!("shopbuy {item}: coins spent on the way at {:?}", bot.position()))));
+                        return Err(unpaid_load(pack_total(bot, coins), price_each, need, 0).unwrap_or_else(|| crate::fail(bot, format!("shopbuy {item}: coins spent on the way"))));
                     }
                     route_reloads += 1;
                     bot.log(&format!("shopbuy {item}: {} coins left at the shop, one unit costs up to {price_each}: coins again", pack_total(bot, coins)));
@@ -185,10 +185,10 @@ pub fn run_shopbuy(bot: &mut Bot, args: &[String]) -> ScriptResult {
     bot.log(&format!("shopbuy {item} x{qty}: bought {bought}, holding {held}"));
     if !shop_bought_any(bought, held, qty) {
         let from = shop.as_deref().map_or_else(|| "no reachable shop".to_string(), |key| format!("shop {key}"));
-        return Err(ScriptError::Failed(format!("shopbuy {item}: {from} sold none at {:?}", bot.position())));
+        return Err(crate::fail(bot, format!("shopbuy {item}: {from} sold none")));
     }
     if held < qty {
-        bot.log(&format!("shopbuy {item}: the shop had {bought} of {qty}, the rest comes another way"));
+        bot.warn(&format!("shopbuy {item}: the shop had {bought} of {qty}, the rest comes another way"));
     }
     Ok(0)
 }

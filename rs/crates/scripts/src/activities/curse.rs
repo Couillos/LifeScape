@@ -87,7 +87,7 @@ fn finish(bot: &mut Bot, slot: u16) -> Result<(), ScriptError> {
         }
         bot.pump(1)?;
     }
-    bot.log(&format!("aggressor {slot} still on us after {FINISH_TICKS} ticks at {:?}", bot.position()));
+    bot.warn(&format!("aggressor {slot} still on us after {FINISH_TICKS} ticks at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     Ok(())
 }
 
@@ -209,7 +209,7 @@ fn curse_once(bot: &mut Bot, spot: &knowledge::combat_spots::CombatSpot, spell: 
         CastSpent::Picks => format!("{PICKS_PER_CAST} refused casts"),
         CastSpent::Ticks => format!("{CAST_WAIT_TICKS} ticks"),
     };
-    Err(ScriptError::Failed(format!("no {} foe took {spell} in {bound} at {:?} (last line {last:?})", spot.key, bot.position())))
+    Err(crate::fail(bot, format!("no {} foe took {spell} in {bound} (last line {last:?})", spot.key)))
 }
 
 /// `curse <spot> --spell <confuse|weaken|curse|bind> [count] [--level
@@ -217,7 +217,7 @@ fn curse_once(bot: &mut Bot, spot: &knowledge::combat_spots::CombatSpot, spell: 
 /// (level, count, budget); runes refilled from the bank between loads.
 pub fn run_curse(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let spec = crate::kit::cycle::parse_cli("curse", args)?;
-    let key = spec.resource.first().ok_or_else(|| ScriptError::Usage(format!("curse <spot> --spell <spell>, no camp named at {:?}", bot.position())))?;
+    let key = spec.resource.first().ok_or_else(|| ScriptError::Usage(format!("curse <spot> --spell <spell>, no camp named at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let spot = knowledge::combat_spots::by_key(key).ok_or_else(|| ScriptError::Usage(format!("unknown combat spot {key:?}")))?;
     let spell = spec.spell.clone().ok_or_else(|| ScriptError::Usage(format!("curse {key}: no --spell named")))?;
     let need = debuff_level(&spell).ok_or_else(|| ScriptError::Usage(format!("{spell:?} is no F2P curse (confuse, weaken, curse, bind)")))?;

@@ -23,6 +23,9 @@ pub enum WorkerCommand {
     Call { method: String, args: Vec<Value>, admin: bool },
     Methods { admin: bool },
     PoseMarket { script: String, args: Vec<String> },
+    /// One line for the bot's own log (`brain` source): a brain incident
+    /// (`incident::report`). `level` is `WARN` or `ERR`.
+    Note { level: String, text: String },
 }
 
 impl WorkerCommand {
@@ -41,6 +44,7 @@ impl WorkerCommand {
             WorkerCommand::Call { .. } => "call",
             WorkerCommand::Methods { .. } => "methods",
             WorkerCommand::PoseMarket { .. } => "pose_market",
+            WorkerCommand::Note { .. } => "note",
         }
     }
 
@@ -60,6 +64,10 @@ impl WorkerCommand {
             WorkerCommand::PoseMarket { script, args } => {
                 entries.push(("script", str_value(script)));
                 entries.push(("args", Value::Arr(args.iter().map(|arg| str_value(arg)).collect())));
+            }
+            WorkerCommand::Note { level, text } => {
+                entries.push(("level", str_value(level)));
+                entries.push(("text", str_value(text)));
             }
             _ => {}
         }
@@ -86,6 +94,7 @@ impl WorkerCommand {
                 script: request.get("script").as_str().unwrap_or("").to_string(),
                 args: args().iter().filter_map(|arg| arg.as_str().map(str::to_string)).collect(),
             },
+            "note" => WorkerCommand::Note { level: request.get("level").as_str().unwrap_or("WARN").to_string(), text: request.get("text").as_str().unwrap_or("").to_string() },
             _ => return None,
         })
     }

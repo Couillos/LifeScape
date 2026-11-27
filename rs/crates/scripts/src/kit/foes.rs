@@ -187,18 +187,18 @@ pub fn attack_nearest(
                 // is out for this fight, not the foe. One approach burned
                 // per tile, never a retry campaign.
                 if matches!(error, lifescape_sdk::Error::DoorDidNotOpen(_)) {
-                    bot.log(&format!("goblin {slot} at ({x},{z}) behind uncrossable door, excluding: {error}"));
+                    bot.warn(&format!("goblin {slot} at ({x},{z}) behind uncrossable door, excluding: {error}"));
                     avoid.ban_until((x, z), DOOR_BAN_TICKS);
                     continue;
                 }
-                bot.log(&format!("goblin {slot} at ({x},{z}) unreachable: {error}"));
+                bot.warn(&format!("goblin {slot} at ({x},{z}) unreachable: {error}"));
                 avoid.ban_for((x, z), bot.world.ticks, BLOCKED_BAN_TICKS);
                 continue;
             }
         }
         // Taken while we walked up: next foe, no refused click.
         if bot.npc_engaged_by_other(slot) {
-            bot.log(&format!("npc {slot} at ({x},{z}) engaged by another player on arrival, next"));
+            bot.warn(&format!("npc {slot} at ({x},{z}) engaged by another player on arrival, next"));
             continue;
         }
         // A magic run never opens with Attack: the server would swing the

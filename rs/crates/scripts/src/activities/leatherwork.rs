@@ -61,7 +61,7 @@ pub fn run_leatherwork(bot: &mut Bot, args: &[String]) -> ScriptResult {
     if product_name.ends_with("_hide") {
         return crate::kit::tan::run_tanning(bot, &spec, product_name);
     }
-    let recipe = leather_recipe(product_name).ok_or_else(|| ScriptError::Usage(format!("no F2P leather recipe makes {product_name:?} at {:?}", bot.position())))?;
+    let recipe = leather_recipe(product_name).ok_or_else(|| ScriptError::Usage(format!("no F2P leather recipe makes {product_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     if level < recipe.level {
         return Err(crate::kit::cycle::blocked_level("crafting", i64::from(recipe.level)));
     }
@@ -107,7 +107,7 @@ pub fn run_leatherwork(bot: &mut Bot, args: &[String]) -> ScriptResult {
         while pack_total(step_bot, leather) > 0 && pack_total(step_bot, thread) > 0 && !state.want_met(step_bot, &spec) {
             match sew_batch(step_bot, &Sew { leather, needle, thread }, product_name, state.want_left(step_bot, &spec)) {
                 Err(error) if is_death_abort(&error) => {
-                    step_bot.log("died sewing, restocking to retry");
+                    step_bot.warn("died sewing, restocking to retry");
                     return Ok(StepControl::Continue);
                 }
                 Err(error) => return Err(error),
@@ -159,7 +159,7 @@ fn tan_from_bank(
     let tanned = crate::kit::tan::tan_run(bot, product)?;
     bot.log(&format!("ok tanned {tanned} {hide_name}"));
     if !walk_checked_at(bot, bank.x as i32, bank.z as i32, bank.level as i32, crate::kit::tan::TANNER_WALK_TICKS)? {
-        return Err(ScriptError::Usage(format!("no walk back to the bank at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("no walk back to the bank at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     }
     bank_trip(bot, bank, keep_sew, 0)?;
     fill_sew(bot, bank, leather, thread)?;
@@ -246,18 +246,18 @@ fn sew_batch(bot: &mut Bot, sew: &Sew, product_name: &str, due: u32) -> Result<(
     while bot.world.ticks < target {
         if !bot.chat_options().is_empty() {
             if match_option(&bot.chat_options(), product_name).is_none() {
-                return Err(ScriptError::Failed(format!("sew {product_name:?} matches no option at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("sew {product_name:?} matches no option")));
             }
             bot.chat_choose(product_name)?;
         } else if grid.is_some_and(|grid| bot.world.modal.as_ref().is_some_and(|modal| modal.interface_id == grid)) {
             let Some(com) = button else {
-                return Err(ScriptError::Usage(format!("sew {product_name:?} has no verified grid button at {:?}", bot.position())));
+                return Err(ScriptError::Usage(format!("sew {product_name:?} has no verified grid button at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
             };
             bot.if_button(com)?;
             let thread = sew.thread;
             let chain = Chain { input: sew.leather, per_item: 1, items, stall_ticks: SEW_STALL_TICKS, tail_ticks: 1 };
             follow_chain(bot, &chain, move |bot: &Bot| pack_total(bot, thread) == 0)?;
-            return if pack_total(bot, sew.leather) < had { Ok(()) } else { Err(ScriptError::Failed(format!("{product_name} never sewed at {:?}", bot.position()))) };
+            return if pack_total(bot, sew.leather) < had { Ok(()) } else { Err(crate::fail(bot, format!("{product_name} never sewed"))) };
         }
         if bot.world.count_dialog {
             bot.resume_pcount(count_answer(had, due))?;
@@ -267,7 +267,7 @@ fn sew_batch(bot: &mut Bot, sew: &Sew, product_name: &str, due: u32) -> Result<(
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("{product_name} never sewed at {:?}", bot.position())))
+    Err(crate::fail(bot, format!("{product_name} never sewed")))
 }
 
 /// Silence after which a sewing chain reads as cut (a piece every 2-3

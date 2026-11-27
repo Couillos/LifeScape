@@ -77,6 +77,17 @@ check('ago min', ErrorsPage.ago(1000, 1000 + 12 * 60), '12 min ago');
 check('ago hours', ErrorsPage.ago(0, 3 * 3600 + 5), '3 h ago');
 check('ago days', ErrorsPage.ago(0, 2 * 86400), '2 d ago');
 
+check('kind label StepRefused', ErrorsPage.kindLabel('StepRefused'), 'Step refused');
+check('kind label NoRoute', ErrorsPage.kindLabel('NoRoute'), 'No route');
+check('kind label graph_stuck', ErrorsPage.kindLabel('graph_stuck'), 'Graph stuck');
+check('kind label no_progress', ErrorsPage.kindLabel('no_progress'), 'No progress');
+check('kind label unknown as is', ErrorsPage.kindLabel('WeirdKind'), 'WeirdKind');
+check('kind label empty', ErrorsPage.kindLabel(undefined), '');
+check('kind label no prototype leak', ErrorsPage.kindLabel('constructor'), 'constructor');
+
+check('kind labels live', ['Io','Sdk','RideDidNotMove','RideWrongDestination','mismatch','no_show','short','timeout','Timeout','daemon_restart'].map(ErrorsPage.kindLabel),
+  ['Connection','SDK (old)','Ride did not move','Ride landed elsewhere','Items did not match','No-show','Short quantity','Deal timed out','Timed out','Daemon restart']);
+
 if (failures) {
   console.log(failures + ' FAILURE(S)');
   process.exit(1);

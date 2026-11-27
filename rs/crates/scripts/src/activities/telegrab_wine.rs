@@ -49,7 +49,7 @@ fn cast_telegrab(bot: &mut Bot, wine: u16) -> Result<(), ScriptError> {
     let ((tile, _), _) = ground
         .iter()
         .min_by_key(|((tile, _), _)| (tile.0 - bot.world.x).abs() + (tile.1 - bot.world.z).abs())
-        .ok_or_else(|| ScriptError::Failed(format!("wine gone at {WINE_SPAWN:?} from {:?}", bot.position())))?;
+        .ok_or_else(|| crate::fail(bot, format!("wine gone from spawn {}", lifescape_sdk::logline::pos(WINE_SPAWN.0, WINE_SPAWN.1, WINE_SPAWN.2))))?;
     cast_on_ground(bot, SPELL, tile.0, tile.1, wine)?;
     for _ in 0..CAST_TICKS {
         bot.pump(1)?;
@@ -58,7 +58,7 @@ fn cast_telegrab(bot: &mut Bot, wine: u16) -> Result<(), ScriptError> {
             return Ok(());
         }
     }
-    Err(ScriptError::Usage(format!("telegrab fizzled at {WINE_SPAWN:?} from {:?}", bot.position())))
+    Err(ScriptError::Usage(format!("telegrab fizzled at {} from {}", lifescape_sdk::logline::pos(WINE_SPAWN.0, WINE_SPAWN.1, WINE_SPAWN.2), lifescape_sdk::logline::pos_lxz(bot.position()))))
 }
 
 /// Stand on the altar tile or an orthogonal neighbour (the altar loc
@@ -66,7 +66,7 @@ fn cast_telegrab(bot: &mut Bot, wine: u16) -> Result<(), ScriptError> {
 fn walk_to_stand(bot: &mut Bot) -> Result<(), ScriptError> {
     let (x, z, level) = WINE_SPAWN;
     if bot.world.level != level {
-        return Err(ScriptError::Usage(format!("wine is on level {level}, bot at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("wine is on level {level}, bot at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     }
     if walk_checked(bot, x, z, ALTAR_WALK_TICKS)? {
         return Ok(());
@@ -79,7 +79,7 @@ fn walk_to_stand(bot: &mut Bot) -> Result<(), ScriptError> {
             Err(_) => {}
         }
     }
-    Err(ScriptError::Failed(format!("no altar stand near ({x},{z}) from {:?}", bot.position())))
+    Err(crate::fail(bot, format!("no altar stand near {}", lifescape_sdk::logline::pos(x, z, level))))
 }
 
 /// True when the wine is on the floor nearby.
@@ -126,12 +126,12 @@ pub fn run_telegrab_wine(bot: &mut Bot, args: &[String]) -> ScriptResult {
             break;
         }
         restarts += 1;
-        bot.log(&format!("telegrab: a market pause left us at {:?}, runes and stand again", bot.position()));
+        bot.warn(&format!("telegrab: a market pause left us at {}, runes and stand again", lifescape_sdk::logline::pos_lxz(bot.position())));
     }
     if !wine_on_floor(bot, wine) {
         return Err(lost_wine());
     }
-    bot.log(&format!("ok casting telegrab near {WINE_SPAWN:?} (magic={level})"));
+    bot.log(&format!("ok casting telegrab near {} (magic={level})", lifescape_sdk::logline::pos(WINE_SPAWN.0, WINE_SPAWN.1, WINE_SPAWN.2)));
     bot.intend("telegrabbing the wine of Zamorak");
     let before = crate::kit::pack::pack_total(bot, wine);
     cast_telegrab(bot, wine)?;

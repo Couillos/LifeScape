@@ -235,7 +235,7 @@ pub fn refill(bot: &mut Bot, bank: &knowledge::banks::Bank, load: &SpellLoad, ke
     if !missing.is_empty() {
         return Err(ScriptError::Blocked { missing });
     }
-    Err(ScriptError::Failed(format!("{} load never reached the pack at {:?} ({} free slots)", load.spell, bot.position(), free_slots(bot))))
+    Err(crate::fail(bot, format!("{} load never reached the pack ({} free slots)", load.spell, free_slots(bot))))
 }
 
 /// Pack funds a cast, or a bank refill makes it so (single casts:

@@ -83,7 +83,7 @@ pub fn swap_open(bot: &mut Bot, spec: &ToolSpec, family: &str, stat: u8) -> Resu
     let better_id = obj_id(bot, &better)?;
     bot.bank_withdraw(better_id, 1, 50)?;
     if pack_total(bot, better_id) == 0 {
-        bot.log(&format!("tool upgrade: {better} did not leave the bank (held {held:?}, {} free slots)", crate::kit::pack::free_slots(bot)));
+        bot.warn(&format!("tool upgrade: {better} did not leave the bank (held {held:?}, {} free slots)", crate::kit::pack::free_slots(bot)));
         return Ok(false);
     }
     let lesser: Vec<u16> = spec.known_ids(bot).into_iter().filter(|id| *id != better_id && pack_total(bot, *id) > 0).collect();

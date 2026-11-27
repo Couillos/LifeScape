@@ -82,7 +82,7 @@ pub fn loot_arrows(bot: &mut Bot) -> Result<u32, crate::ScriptError> {
         }
         match bot.take(Some(oid), None, crate::kit::loot::TAKE_TICKS) {
             Ok(true) => taken += 1,
-            Ok(false) => bot.log(&format!("arrow {name} gave nothing at {:?}", bot.position())),
+            Ok(false) => bot.warn(&format!("arrow {name} gave nothing at {}", lifescape_sdk::logline::pos_lxz(bot.position()))),
             Err(error)
                 if matches!(
                     error,
@@ -91,7 +91,7 @@ pub fn loot_arrows(bot: &mut Bot) -> Result<u32, crate::ScriptError> {
             {
                 return Err(error.into())
             }
-            Err(error) => bot.log(&format!("arrow {name} failed at {:?}: {error}", bot.position())),
+            Err(error) => bot.warn(&format!("arrow {name} failed at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position()))),
         }
     }
     crate::kit::loot::bury_bones(bot)?;

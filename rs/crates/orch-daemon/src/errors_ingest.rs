@@ -4,7 +4,7 @@
 //!
 //! Pushed sources go through a bounded channel, never blocking the
 //! caller: script error events and failed/blocked task reports (from
-//! `ingest_push`), brain lines (from `logln!`). Pulled sources are
+//! `ingest_push`), typed brain incidents (`incident::report`). Pulled sources are
 //! rescanned every 30 s: nav dossiers (`run/failures/*.json`, by mtime;
 //! incremental: only names never seen are stat'ed, a full stat pass runs
 //! hourly to catch a name rewritten in place) and failed deals (`deals` table). Pulled rows carry a unique
@@ -19,6 +19,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use lifescape_json::{self as json, Value};
+use lifescape_orch_core::incident::BrainIncident;
 use lifescape_store::{ErrorRecord, Store, TaskOutcome};
 
 use crate::daemon::Orchestrator;
@@ -47,7 +48,8 @@ enum Intake {
     Report { account: String, report: Value, position: Option<(i64, i64, i64)>, clock: i64 },
     /// A report the silent-loop detector flags (`report_progress`).
     Idle { account: String, report: Value, position: Option<(i64, i64, i64)>, clock: i64 },
-    Brain { line: String, clock: i64 },
+    /// A typed brain incident (`incident::report`).
+    Incident { incident: BrainIncident, clock: i64 },
 }
 
 static SENDER: OnceLock<SyncSender<Intake>> = OnceLock::new();
@@ -105,35 +107,32 @@ pub fn observe_report(account: &str, report: &Value, job: &Job) {
     send(Intake::Report { account: account.to_string(), report: report.clone(), position, clock: now_clock() });
 }
 
-/// Registers `observe_log_line` as the `logln!` sink (`log_sink`); the
-/// binary calls it first thing in `main`, tests that need the idle
-/// reasons call it too.
+/// Registers the daemon's sinks (the binary calls it first thing in
+/// `main`, tests that need the idle reasons call it too): the `logln!` sink
+/// (`observe_log_line`, the idle reasons), the errors collector's incident
+/// sink and the bot-note sink (`bot_note`).
 pub fn register_log_sink() {
     crate::log_sink::register(observe_log_line);
+    crate::incident::register_sink(observe_incident);
+    crate::incident::register_note_sink(crate::bot_note::offer);
 }
 
-/// Hook of every daemon log line (`logln!`): brain abandons, stuck
-/// graphs and goals, bans. Cheap prefix test first; a no-op until the
-/// collector runs (workers and CLI never start it).
+/// Hook of every daemon log line (`logln!`): brain lines feed the idle
+/// detector's reasons. Cheap prefix test first; the incidents themselves
+/// arrive typed (`observe_incident`), never discovered in the text.
 pub fn observe_log_line(line: &str) {
-    if !line.starts_with("brain ") {
-        return;
+    if line.starts_with("brain ") {
+        crate::autopilot::current().remember_line(line);
     }
-    // The idle detector's reasons: the account's last brain decisions.
-    crate::autopilot::current().remember_line(line);
+}
+
+/// A typed brain incident (abandon, stuck graph or goal, ban, revive cap,
+/// no progress, idle or stranded bot); a no-op until the collector runs.
+pub fn observe_incident(incident: &BrainIncident) {
     if SENDER.get().is_none() {
         return;
     }
-    let wanted = line.contains(" -> abandoned (")
-        || line.contains(": graph stuck")
-        || line.contains(": goal stuck")
-        || line.contains(" banned ")
-        || line.contains(": revive cap reached")
-        || line.contains(" no progress: ")
-        || crate::autopilot::current().is_collected_brain_line(line);
-    if wanted {
-        send(Intake::Brain { line: line.to_string(), clock: now_clock() });
-    }
+    send(Intake::Incident { incident: incident.clone(), clock: now_clock() });
 }
 
 /// Start the collector thread once (daemon only).
@@ -268,17 +267,16 @@ fn prepare(intakes: &[Intake], orch: &Weak<Orchestrator>) -> Vec<Step> {
                     steps.push(Step::Row(row));
                 }
             }
-            Intake::Brain { line, clock } => {
-                if let Some(mut row) = errors_model::from_brain_line(line, *clock) {
-                    let (position, script, args) = live_context(orch, &row.account);
-                    if row.script.is_empty() {
-                        row.script = script;
-                        row.args = args;
-                    }
-                    row.position = position;
-                    row.zone = position.map(|(pos_x, pos_z, _)| zone_of(pos_x, pos_z)).unwrap_or_default();
-                    steps.push(Step::Row(row));
+            Intake::Incident { incident, clock } => {
+                let mut row = errors_model::from_incident(incident, *clock);
+                let (position, script, args) = live_context(orch, &row.account);
+                if row.script.is_empty() {
+                    row.script = script;
+                    row.args = args;
                 }
+                row.position = position;
+                row.zone = position.map(|(pos_x, pos_z, _)| zone_of(pos_x, pos_z)).unwrap_or_default();
+                steps.push(Step::Row(row));
             }
             Intake::Idle { account, report, position, clock } => {
                 if let Some(row) = errors_model::from_idle_report(account, report, *position, *clock, zone_of) {
@@ -676,7 +674,7 @@ mod tests {
             Intake::Event { account: "t01".to_string(), frame, clock: 100 },
             Intake::Report { account: "t01".to_string(), report: failed, position: None, clock: 101 },
             Intake::Report { account: "t01".to_string(), report: blocked, position: Some((5, 6, 0)), clock: 102 },
-            Intake::Brain { line: "brain t01: graph stuck, nothing left to run; abandoned: n9=x".to_string(), clock: 103 },
+            Intake::Incident { incident: BrainIncident::graph_stuck("t01", "n9=x"), clock: 103 },
         ];
         flush(&store, &intakes, &Weak::new()).unwrap();
         let rows = store.errors_matching(&lifescape_store::ErrorFilter::default()).unwrap();

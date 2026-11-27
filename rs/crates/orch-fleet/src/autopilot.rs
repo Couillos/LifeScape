@@ -50,12 +50,6 @@ pub trait Autopilot: Send + Sync {
     /// reasons (`brain_idle::remember_line`).
     fn remember_line(&self, _line: &str) {}
 
-    /// Does the errors collector want this brain line (idle alerts and
-    /// strandings; the daemon tests the other markers itself)?
-    fn is_collected_brain_line(&self, _line: &str) -> bool {
-        false
-    }
-
     /// A `NoRoute` dossier: a walled-in origin strands the bot
     /// (`brain_stranded::observe_no_route`).
     fn observe_no_route(&self, _account: &str, _origin: Option<(i64, i64, i64)>, _dest: Option<(i64, i64, i64)>, _message: &str) {}

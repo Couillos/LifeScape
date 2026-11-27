@@ -68,7 +68,7 @@ pub fn sell_units_stop(bot: &mut Bot, form: u16, obj_name: &str, shop: &str, cou
     let mut stop = SaleStop::Done;
     while sold < count {
         if !shop_view_open(bot, main_com, side_com) {
-            bot.log(&format!("shopsell {obj_name}: the shop closed after {sold} (a hit closes every interface) at {:?}", bot.position()));
+            bot.warn(&format!("shopsell {obj_name}: the shop closed after {sold} (a hit closes every interface) at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             stop = SaleStop::ShopClosed;
             break;
         }
@@ -85,13 +85,13 @@ pub fn sell_units_stop(bot: &mut Bot, form: u16, obj_name: &str, shop: &str, cou
         // Both stops are logged: 3 294 lots of the day ended "sold 0"
         // with no line saying why (lot 8, cause still open).
         let Some((button, size)) = sell_batch_for(paying.min(units_before)) else {
-            bot.log(&format!("shopsell {obj_name}: no unit of form {form} in the pack view after {sold} (paying {paying}) at {:?}", bot.position()));
+            bot.warn(&format!("shopsell {obj_name}: no unit of form {form} in the pack view after {sold} (paying {paying}) at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             stop = SaleStop::Other;
             break;
         };
         let Some(slot) = bot.world.inv.get(&side_com).and_then(|slots| slots.iter().find(|(_, (held, _))| *held == form).map(|(slot, _)| *slot)) else {
             let side = bot.world.inv.get(&side_com).map(|slots| slots.len());
-            bot.log(&format!("shopsell {obj_name}: form {form} not in the shop's side inventory ({side:?} slots) after {sold} at {:?}", bot.position()));
+            bot.warn(&format!("shopsell {obj_name}: form {form} not in the shop's side inventory ({side:?} slots) after {sold} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             stop = SaleStop::Other;
             break;
         };
@@ -103,12 +103,12 @@ pub fn sell_units_stop(bot: &mut Bot, form: u16, obj_name: &str, shop: &str, cou
             bot.pump(1)?;
         }
         let Some(gone) = batch_sold(units_before, pack_total(bot, form), pauses_before, bot.pauses_done) else {
-            bot.log(&format!("shopsell {obj_name}: a market pause cut the sale after {sold} at {:?}", bot.position()));
+            bot.warn(&format!("shopsell {obj_name}: a market pause cut the sale after {sold} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             stop = SaleStop::Other;
             break;
         };
         if gone == 0 {
-            bot.log(&format!("shopsell {obj_name}: the shop took nothing of a {size} batch at {:?}", bot.position()));
+            bot.warn(&format!("shopsell {obj_name}: the shop took nothing of a {size} batch at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             stop = if shop_view_open(bot, main_com, side_com) { SaleStop::Other } else { SaleStop::ShopClosed };
             break;
         }
@@ -116,7 +116,7 @@ pub fn sell_units_stop(bot: &mut Bot, form: u16, obj_name: &str, shop: &str, cou
         sold += gone;
         if bot.pauses_done != pauses_before {
             // Sold before the pause, its coins banked by it: no coin read.
-            bot.log(&format!("shopsell {obj_name}: a market pause followed the batch after {sold} at {:?}", bot.position()));
+            bot.warn(&format!("shopsell {obj_name}: a market pause followed the batch after {sold} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             stop = SaleStop::Other;
             break;
         }
@@ -146,13 +146,13 @@ pub fn sell_lot_reopening(bot: &mut Bot, keeper: &str, spawn: (i32, i32, i32), f
         let after = after_stop(stop, lot.qty - sold, *reopens, crate::kit::shop_defense::attackers(bot).len());
         match after {
             AfterStop::NextLot => return Ok((sold, coins)),
-            AfterStop::GiveUp => return Err(ScriptError::Failed(format!("shopsell: the shop of {keeper} closed {SHOP_REOPEN_LIMIT} times (attacks) at {:?}, {sold} of {} {} sold", bot.position(), lot.qty, lot.item))),
+            AfterStop::GiveUp => return Err(crate::fail(bot, format!("shopsell: the shop of {keeper} closed {SHOP_REOPEN_LIMIT} times (attacks), {sold} of {} {} sold", lot.qty, lot.item))),
             AfterStop::Reopen | AfterStop::FightThenReopen => {
                 if after == AfterStop::FightThenReopen {
                     crate::kit::shop_defense::defend(bot, &["brawling_bandit", "guard_bandit"])?;
                 }
                 *reopens += 1;
-                bot.log(&format!("shopsell {}: the shop closed after {sold}/{}, reopening ({}/{SHOP_REOPEN_LIMIT})", lot.item, lot.qty, *reopens));
+                bot.warn(&format!("shopsell {}: the shop closed after {sold}/{}, reopening ({}/{SHOP_REOPEN_LIMIT})", lot.item, lot.qty, *reopens));
                 let opened = trade_to_keeper(bot, keeper, spawn)?;
                 if let Some(resume) = reopen_failure(opened, pause_seen(bot)) {
                     // A market pause during the reopen walk banked the lots
@@ -162,7 +162,7 @@ pub fn sell_lot_reopening(bot: &mut Bot, keeper: &str, spawn: (i32, i32, i32), f
                     if resume {
                         return Ok((sold, coins));
                     }
-                    return Err(ScriptError::Failed(format!("shopsell: trade with {keeper} failed again at {:?}", bot.position())));
+                    return Err(crate::fail(bot, format!("shopsell: trade with {keeper} failed again")));
                 }
             }
         }
@@ -186,7 +186,7 @@ pub fn bank_after_failed_sale(bot: &mut Bot, error: &ScriptError) {
         Ok(())
     })();
     if let Err(banking) = outcome {
-        bot.log(&format!("shopsell: banking after the failed sale did not work ({banking})"));
+        bot.warn(&format!("shopsell: banking after the failed sale did not work ({banking})"));
     }
 }
 

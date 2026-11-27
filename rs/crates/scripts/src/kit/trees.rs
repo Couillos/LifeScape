@@ -266,7 +266,7 @@ pub(crate) fn pick_tree_spot(
             observe,
         );
         if let Some((dist, (spot_x, spot_z))) = hop {
-            bot.log(&format!(
+            bot.warn(&format!(
                 "no {} near bank ({},{}), hopping same tier to ({spot_x},{spot_z}) +{dist} tiles",
                 top.product, bank.x, bank.z
             ));
@@ -290,7 +290,7 @@ pub(crate) fn pick_tree_spot(
                 &mut saw_f2p_only,
                 observe,
             ) {
-                bot.log(&format!(
+                bot.warn(&format!(
                     "no {} on this side of the toll fence, relocating across to ({spot_x},{spot_z}) +{dist} tiles",
                     top.product
                 ));
@@ -351,7 +351,7 @@ pub(crate) fn pick_tree_spot(
                 notes.push(format!("({spot_x},{spot_z}){why}+{dist}"));
             }
             let degrading = fallback.is_some();
-            bot.log(&format!(
+            bot.warn(&format!(
                 "no {} reachable anywhere{}: {} disqualified [{}]",
                 top.product,
                 if degrading { ", degrading a tier" } else { "" },
@@ -367,7 +367,7 @@ pub(crate) fn pick_tree_spot(
             // breaks unanimity above ("noroute", never released): retrying
             // it from the same tile is provably futile until the bot moves.
             if let Some(oldest) = banned.release_oldest_if_starved(notes.len(), &banned_notes) {
-                bot.log(&format!(
+                bot.warn(&format!(
                     "tier starved by bans: {} {} banned in range, releasing oldest ({},{})",
                     banned_notes.len(),
                     top.product,
@@ -391,7 +391,7 @@ pub(crate) fn pick_tree_spot(
     let (down, cands) = fallback?;
     if let Some(top) = best {
         if down.level < top.level {
-            bot.log(&format!("degrading {}->{} for this repick (best tier unreachable, reasons above)", top.product, down.product));
+            bot.warn(&format!("degrading {}->{} for this repick (best tier unreachable, reasons above)", top.product, down.product));
         }
     }
     let cands = drop_occupied(bot, cands, OCCUPIED_RADIUS);
@@ -412,7 +412,7 @@ pub(crate) fn resolve_loc(bot: &mut Bot, tile_x: i32, tile_z: i32) -> Result<(u1
     if let Some((loc, _, angle)) = rows.into_iter().next().and_then(|row| row.loc) {
         return Ok((loc, angle));
     }
-    Err(ScriptError::Failed(format!("no loc at {tile_x},{tile_z} from {:?}", bot.position())))
+    Err(crate::fail(bot, format!("no loc on tile {tile_x},{tile_z}")))
 }
 
 /// Live loc id at a tile (live stream first, static template as fallback).

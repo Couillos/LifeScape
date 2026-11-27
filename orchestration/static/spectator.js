@@ -17,6 +17,130 @@ var SpectatorPanels = (function () {
     return label + ': ' + JSON.stringify(error) + (age ? ' (' + age + ')' : '');
   }
 
+  // ---- Error sentence (Info panel) ----------------------------------------
+  // "2 h 13 min" / "5 min" / "45 s" from a number of seconds.
+  function ageText(secs) {
+    const total = Math.max(0, Math.floor(secs));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    if (hours > 0) return hours + ' h ' + String(minutes).padStart(2, '0') + ' min';
+    if (minutes > 0) return minutes + ' min';
+    return total + ' s';
+  }
+  // `at` is [level, x, z] (new and old objects); an {x, z, level} object is accepted too.
+  function errorPlace(at) {
+    if (Array.isArray(at) && at.length >= 3 && at.every(Number.isFinite)) return '(' + at[1] + ',' + at[2] + ',' + at[0] + ')';
+    if (at && typeof at === 'object' && Number.isFinite(at.x) && Number.isFinite(at.z)) return '(' + at.x + ',' + at.z + ',' + (at.level || 0) + ')';
+    return '';
+  }
+  const ERROR_MESSAGE_MAX = 200;
+  // `<kind or type> in <where> at (x,z,level) · <age> ago — <message>`; the
+  // parts an old object lacks (kind, where, at, at_unix) are left out.
+  // { text, title }: title = the full JSON, for the hover.
+  function errorSentence(error, nowSeconds) {
+    if (!error) return null;
+    let head = String(error.kind || error.type || 'error');
+    if (error.where) head += ' in ' + error.where;
+    const place = errorPlace(error.at);
+    if (place) head += ' at ' + place;
+    if (typeof error.at_unix === 'number') head += ' · ' + ageText(nowSeconds - error.at_unix) + ' ago';
+    let message = typeof error.message === 'string' ? error.message.replace(/\s+/g, ' ').trim() : '';
+    if (message.length > ERROR_MESSAGE_MAX) message = message.slice(0, ERROR_MESSAGE_MAX - 1) + '…';
+    return { text: message ? head + ' — ' + message : head, title: JSON.stringify(error) };
+  }
+
+  // ---- Log lines ----------------------------------------------------------
+  const LOG_LEVELS = ['ERR', 'WARN', 'BLOCK', 'INFO'];
+  const LOG_SOURCES = ['act', 'nav', 'msg', 'script', 'session', 'report', 'market', 'brain'];
+  const NEW_LOG = /^\[t=(\d+) ([^\]]*)\] (INFO|WARN|BLOCK|ERR) (\w+) ([\s\S]*)$/;
+  const OLD_STAMP = /^\[t=(\d+) ([^\]]*)\] ?([\s\S]*)$/;
+  // Level of an old-format line (no level field): inferred from its text.
+  function legacyLevel(rest) {
+    if (/event script_error|^=== session failed/.test(rest)) return 'ERR';
+    if (/blocked\b.*\bmissing\b/.test(rest)) return 'BLOCK';
+    if (/-> FAIL|refused|dossier|cut by a market pause|task_report alert/.test(rest)) return 'WARN';
+    return 'INFO';
+  }
+  // One log line -> { clock, tick, zone, level, source, text, legacy }.
+  // New: `[HH:MM:SS] [t=T zone] LEVEL source text`. Old: `[HH:MM:SS] act [t=T zone] text`,
+  // `[HH:MM:SS] [t=T zone] nav ...`, `[t=A zone] msg [t=B zone] text`, `=== session ...`,
+  // `task_report {json}`, `blocked ... missing ...`, `event script_error ...`.
+  function parseLogLine(line) {
+    let rest = String(line === undefined || line === null ? '' : line);
+    let clock = '';
+    const clockMatch = /^\[(\d\d:\d\d:\d\d)\] ?/.exec(rest);
+    if (clockMatch) { clock = clockMatch[1]; rest = rest.slice(clockMatch[0].length); }
+    const fresh = NEW_LOG.exec(rest);
+    if (fresh) {
+      const known = LOG_SOURCES.indexOf(fresh[4]) >= 0;
+      return { clock: clock, tick: Number(fresh[1]), zone: fresh[2], level: fresh[3], source: known ? fresh[4] : 'script',
+        text: known ? fresh[5] : fresh[4] + ' ' + fresh[5], legacy: false };
+    }
+    let tick = null;
+    let zone = '';
+    let source = '';
+    let text = rest;
+    const actMatch = /^act (\[t=\d+ [^\]]*\].*)$/.exec(rest);
+    if (actMatch) { source = 'act'; text = actMatch[1]; }
+    const stamp = OLD_STAMP.exec(text);
+    if (stamp) {
+      tick = Number(stamp[1]);
+      zone = stamp[2];
+      text = stamp[3];
+      if (!source) {
+        const word = /^(\S+)/.exec(text);
+        const first = word ? word[1] : '';
+        if (first === 'nav') { source = 'nav'; text = text.replace(/^nav ?/, ''); }
+        else if (first === 'msg') {
+          source = 'msg';
+          text = text.replace(/^msg ?/, '').replace(/^\[t=\d+ [^\]]*\] ?/, '');
+        }
+      }
+    }
+    if (!source) {
+      if (/^task_report\b/.test(text)) source = 'report';
+      else if (/^===/.test(text)) source = 'session';
+      else source = 'script';
+    }
+    // game/NPC text (msg) and raw actions (act) never carry a level
+    const level = source === 'msg' || source === 'act' ? 'INFO' : legacyLevel(text);
+    return { clock: clock, tick: tick, zone: zone, level: level, source: source, text: text, legacy: true };
+  }
+  // "Willow logs" from a flow name; the first letter is capitalised.
+  function flowName(name) {
+    const word = String(name || '').replace(/_/g, ' ');
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  }
+  // `task_report {json}` / `task_report alert ...` text -> { alert, summary, json }.
+  // null when the text is not a task report. json = the pretty-printed object ('' without one).
+  function reportInfo(text) {
+    const match = /^task_report(\s+alert)?\s*([\s\S]*)$/.exec(String(text || ''));
+    if (!match) return null;
+    const alert = !!match[1];
+    const body = match[2];
+    const brace = body.indexOf('{');
+    let data = null;
+    if (brace >= 0) { try { data = JSON.parse(body.slice(brace)); } catch (e) { data = null; } }
+    if (!data || typeof data !== 'object') {
+      return { alert: alert, summary: alert ? 'alert ' + body.trim() : 'task report ' + body.trim(), json: '' };
+    }
+    const parts = [];
+    if (alert) parts.push('alert');
+    parts.push(data.activity ? String(data.activity) : 'task report');
+    if (data.stop) parts.push(String(data.stop));
+    const ticks = Number.isFinite(data.ticks) ? data.ticks : (Number.isFinite(data.work_ticks) ? data.work_ticks : null);
+    if (ticks !== null) parts.push(ageText(ticks * 0.6));
+    const products = (Array.isArray(data.flows) ? data.flows : [])
+      .filter((flow) => flow && flow.cause === 'product' && flow.qty > 0)
+      .sort((a, b) => b.qty - a.qty).slice(0, 3)
+      .map((flow) => flow.qty + ' ' + flowName(flow.name));
+    if (products.length) parts.push(products.join(', '));
+    const xp = (Array.isArray(data.xp) ? data.xp : []).filter((entry) => entry && entry.xp > 0);
+    if (xp.length) parts.push('+' + xp.reduce((sum, entry) => sum + entry.xp, 0) + ' xp' + (xp.length === 1 && xp[0].skill ? ' ' + xp[0].skill : ''));
+    if (data.error && data.error.message) parts.push('error: ' + data.error.message);
+    return { alert: alert, summary: parts.join(' · '), json: JSON.stringify(data, null, 2) };
+  }
+
   // ---- Game tabs (2026-11-24): the backpack, worn and stats tabs drawn
   // like the rev 274 client (Client-TS `drawInterface`, `invNumber`,
   // `getIfVar`, PixFont), from the layout the icons generator reads in
@@ -232,7 +356,7 @@ var SpectatorPanels = (function () {
   // Tiles drawn each side of the followed bot to fill `size` CSS px
   // (plus a margin so the map edge never shows).
   function viewRadius(size, tile) { return Math.ceil(size / 2 / tile) + 2; }
-  return { ZOOMS: ZOOMS, DEFAULT_ZOOM: DEFAULT_ZOOM, zoomStep: zoomStep, viewRadius: viewRadius, errorAge: errorAge, errorLine: errorLine, LEVEL_XP: LEVEL_XP, invNumber: invNumber, inf: inf, slotXY: slotXY, slotAt: slotAt,
+  return { ZOOMS: ZOOMS, DEFAULT_ZOOM: DEFAULT_ZOOM, zoomStep: zoomStep, viewRadius: viewRadius, errorAge: errorAge, errorLine: errorLine, ageText: ageText, errorSentence: errorSentence, LOG_LEVELS: LOG_LEVELS, LOG_SOURCES: LOG_SOURCES, parseLogLine: parseLogLine, reportInfo: reportInfo, LEVEL_XP: LEVEL_XP, invNumber: invNumber, inf: inf, slotXY: slotXY, slotAt: slotAt,
     placeItems: placeItems, showsCount: showsCount, hoverLayer: hoverLayer, ifValue: ifValue, ifText: ifText, stringWidth: stringWidth,
     glyphs: glyphs, tabItems: tabItems, tabDraw: tabDraw, itemLabel: itemLabel };
 })();
@@ -355,9 +479,9 @@ function toggleList(force) {
   const hidden = force !== undefined ? force : !document.body.classList.contains("list-hidden");
   document.body.classList.toggle("list-hidden", hidden);
   document.getElementById("toggle").setAttribute("aria-expanded", String(!hidden));
-  localStorage.setItem("list-hidden", hidden ? "1" : "0");
+  try { localStorage.setItem("list-hidden", hidden ? "1" : "0"); } catch (e) { /* ignore */ }
 }
-if (localStorage.getItem("list-hidden") === "0") toggleList(false);
+try { if (localStorage.getItem("list-hidden") === "0") toggleList(false); } catch (e) { /* ignore */ }
 
 // HTML-escaped text for the bot table (esc above only stringifies: it
 // also feeds canvas labels, which must stay raw).
@@ -567,6 +691,7 @@ function connectSocket() {
 
 let logLines = [];
 let logShown = 0; // line nodes currently in #log
+
 // Scroll + selection discipline for the blocks around the canvas. The
 // server pushes a state diff at 1 Hz and log tails as they grow;
 // rewriting textContent on every frame would yank scrolled-up readers
@@ -774,11 +899,104 @@ const GameTabs = (() => {
   };
 })();
 
+// Log lines: one block per line, classed by level (lv-ERR ...) and source
+// (src-act ...). The level/source filters only toggle classes on #log
+// (CSS hides the matching lines), so a filter change never re-renders and
+// an append only builds its own new nodes.
+const LOG_FILTER_KEY = "lifescape.logfilters";
+const LOG_MAX = 500;
+let logOff = { level: [], source: [] }; // values switched off
+function loadLogFilters() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOG_FILTER_KEY) || "null");
+    if (saved && Array.isArray(saved.level) && Array.isArray(saved.source)) logOff = { level: saved.level.map(String), source: saved.source.map(String) };
+  } catch (e) { /* storage unavailable: all on */ }
+}
+function saveLogFilters() {
+  try { localStorage.setItem(LOG_FILTER_KEY, JSON.stringify(logOff)); } catch (e) { /* ignore */ }
+}
+function applyLogFilters() {
+  const pre = document.getElementById("log");
+  if (!pre) return;
+  for (const kind of ["level", "source"]) {
+    for (const value of SpectatorPanels[kind === "level" ? "LOG_LEVELS" : "LOG_SOURCES"]) {
+      pre.classList.toggle("off-" + kind + "-" + value, logOff[kind].indexOf(value) >= 0);
+    }
+  }
+  for (const button of document.querySelectorAll("#logfilters button[data-kind]")) {
+    button.setAttribute("aria-pressed", String(logOff[button.dataset.kind].indexOf(button.dataset.value) < 0));
+  }
+}
+function initLogFilters() {
+  loadLogFilters();
+  applyLogFilters();
+  const row = document.getElementById("logfilters");
+  if (row) row.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-kind]");
+    if (!button) return;
+    const list = logOff[button.dataset.kind];
+    const at = list.indexOf(button.dataset.value);
+    if (at >= 0) list.splice(at, 1); else list.push(button.dataset.value);
+    saveLogFilters();
+    stickyWrite(document.getElementById("log"), applyLogFilters);
+  });
+  // "json" toggle of a task_report line: expands the full JSON under it.
+  document.getElementById("log").addEventListener("click", (event) => {
+    const button = event.target.closest("button.jsontoggle");
+    if (!button) return;
+    const box = button.parentNode.querySelector(".ljson");
+    const open = box.hidden;
+    box.hidden = !open;
+    button.setAttribute("aria-pressed", String(open));
+  });
+}
+function makeSpan(className, text) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+function makeLogNode(line) {
+  const parsed = SpectatorPanels.parseLogLine(line);
+  const report = parsed.source === "report" ? SpectatorPanels.reportInfo(parsed.text) : null;
+  let level = parsed.level;
+  if (report && report.alert && level === "INFO") level = "WARN";
+  const node = document.createElement("div");
+  const muted = /répété ×\d+/.test(parsed.text);
+  node.className = "ll lv-" + level + " src-" + parsed.source + (muted ? " rep" : "");
+  const stamp = (parsed.clock ? parsed.clock + " " : "") + (parsed.tick !== null ? "[t=" + parsed.tick + (parsed.zone ? " " + parsed.zone : "") + "]" : "");
+  if (stamp) node.appendChild(makeSpan("stamp", stamp + " "));
+  node.appendChild(makeSpan("src", (level === "INFO" ? "" : level + " ") + parsed.source + " "));
+  if (report) {
+    node.appendChild(makeSpan("lsum", report.summary));
+    if (report.json) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "toggle jsontoggle";
+      button.setAttribute("aria-pressed", "false");
+      button.textContent = "json";
+      node.appendChild(document.createTextNode(" "));
+      node.appendChild(button);
+      const box = document.createElement("pre");
+      box.className = "ljson";
+      box.hidden = true;
+      box.textContent = report.json;
+      node.appendChild(box);
+    }
+  } else {
+    node.appendChild(makeSpan("ltext", parsed.text));
+  }
+  return node;
+}
 function renderLogFull() {
   const pre = document.getElementById("log");
   stickyWrite(pre, () => {
-    pre.textContent = logLines.join("\n") || "(no log)";
-    logShown = logLines.length;
+    pre.textContent = "";
+    logShown = 0;
+    if (!logLines.length) { pre.textContent = "(no log)"; return; }
+    const fragment = document.createDocumentFragment();
+    for (const line of logLines.slice(-LOG_MAX)) { fragment.appendChild(makeLogNode(line)); logShown++; }
+    pre.appendChild(fragment);
   });
 }
 // Append-only: the server already sends just the tail (log_append,
@@ -790,14 +1008,11 @@ function appendLog(lines) {
   const pre = document.getElementById("log");
   stickyWrite(pre, () => {
     if (logShown === 0) pre.textContent = "";
-    for (const line of lines) {
-      if (logShown > 0) pre.appendChild(document.createTextNode("\n"));
-      pre.appendChild(document.createTextNode(line));
-      logShown++;
-    }
-    let drop = logShown - 500;
+    const fragment = document.createDocumentFragment();
+    for (const line of lines) { fragment.appendChild(makeLogNode(line)); logShown++; }
+    pre.appendChild(fragment);
+    let drop = logShown - LOG_MAX;
     while (drop-- > 0) {
-      if (pre.firstChild) pre.removeChild(pre.firstChild);
       if (pre.firstChild) pre.removeChild(pre.firstChild);
       logShown--;
     }
@@ -1001,10 +1216,13 @@ function updatePanels() {
   lines.push(`script: ${last.script || '-'}`);
   lines.push(`ticks: ${last.ticks ?? '?'}`);
   const nowSeconds = Date.now() / 1000;
-  const lastErrorLine = SpectatorPanels.errorLine('last error', last.last_error, nowSeconds);
-  if (lastErrorLine) lines.push(lastErrorLine);
-  const previousErrorLine = SpectatorPanels.errorLine('previous error', last.previous_error, nowSeconds);
-  if (previousErrorLine) lines.push(previousErrorLine);
+  const errorTitles = [];
+  for (const [label, error] of [['last error', last.last_error], ['previous error', last.previous_error]]) {
+    const sentence = SpectatorPanels.errorSentence(error, nowSeconds);
+    if (!sentence) continue;
+    lines.push(`${label}: ${sentence.text}`);
+    errorTitles.push(`${label}: ${sentence.title}`);
+  }
   lines.push(modal ? `window open: ${modal}` : 'no window open');
   if (hint) lines.push(`hint arrow: ${hint}`);
   if (last.flash !== null && last.flash !== undefined && last.flash !== -1) lines.push(`flashing tab: ${last.flash}`);
@@ -1028,6 +1246,7 @@ function updatePanels() {
     lines.push(`action: ${action.name || 'object #' + action.id} at ${action.x},${action.z}`);
   }
   syncStatePre(document.getElementById('infotext'), lines, '(no state)');
+  document.getElementById('infotext').title = errorTitles.join('\n'); // full error JSON on hover
 
   syncStatePre(document.getElementById('chat'), last.chat || [], '(no messages)');
 
@@ -1116,5 +1335,6 @@ document.addEventListener("mouseup", () => {
   }, 0);
 });
 document.getElementById("drawer-close").onclick = () => toggleList(true);
+initLogFilters();
 window.spectator = { select: select, toggle: toggleList };
 })();

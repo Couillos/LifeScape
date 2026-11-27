@@ -52,7 +52,7 @@ pub fn nearest_bank(bot: &mut Bot) -> Result<knowledge::banks::Bank, ScriptError
     let gate_x = match bot.toll_fence(here_x, here_z, level as i32, BANK_FENCE_RADIUS) {
         Ok(gate) => gate.map(|(gate_x, _, _)| gate_x),
         Err(error) => {
-            bot.log(&format!("toll fence unavailable ({error}), picking unfenced"));
+            bot.warn(&format!("toll fence unavailable ({error}), picking unfenced"));
             None
         }
     };
@@ -88,7 +88,7 @@ pub fn nearest_bank(bot: &mut Bot) -> Result<knowledge::banks::Bank, ScriptError
         None => crate::kit::bank_route::cheapest_route_bank(bot, from, anchor, &far_side),
     };
     picked
-        .ok_or_else(|| ScriptError::Failed(format!("no reachable bank from {:?}", bot.position())))
+        .ok_or_else(|| crate::fail(bot, "no reachable bank"))
 }
 
 /// Surface point a bank is ranked from: a dungeon tile (z at or past
@@ -111,7 +111,7 @@ pub fn toll_gate_x(bot: &mut Bot) -> Option<i32> {
     match bot.toll_fence(here_x, here_z, bot.world.level, 150) {
         Ok(gate) => gate.map(|(gate_x, _, _)| gate_x),
         Err(error) => {
-            bot.log(&format!("toll fence unavailable ({error}), proceeding unfenced"));
+            bot.warn(&format!("toll fence unavailable ({error}), proceeding unfenced"));
             None
         }
     }
@@ -130,7 +130,7 @@ pub fn cross_toll_gate(bot: &mut Bot) -> Result<bool, ScriptError> {
         .toll_fence(bot.world.x, bot.world.z, bot.world.level, 150)?
         .map(|(gate_x, _, _)| gate_x)
     else {
-        bot.log(&format!("no toll gate found near {:?}", bot.position()));
+        bot.warn(&format!("no toll gate found near {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         return Ok(false);
     };
     let start_side = al_kharid_side(bot);
@@ -143,7 +143,7 @@ pub fn cross_toll_gate(bot: &mut Bot) -> Result<bool, ScriptError> {
         };
         bot.approach(gate.0, gate.1, gate.2, 1, 300)?;
         if al_kharid_side(bot) != start_side {
-            bot.log(&format!("walked through the toll gate at {:?}", bot.position()));
+            bot.log(&format!("walked through the toll gate at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(true);
         }
         let gate_id = gate_id(bot, gate)?;
@@ -176,11 +176,11 @@ pub fn cross_toll_gate(bot: &mut Bot) -> Result<bool, ScriptError> {
             bot.pump(2)?;
         }
         if al_kharid_side(bot) != start_side {
-            bot.log(&format!("through the toll gate at {:?}", bot.position()));
+            bot.log(&format!("through the toll gate at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(true);
         }
     }
-    bot.log(&format!("toll gate did not move us at {:?}", bot.position()));
+    bot.warn(&format!("toll gate did not move us at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     Ok(al_kharid_side(bot) != start_side)
 }
 
@@ -192,7 +192,7 @@ fn gate_id(bot: &mut Bot, gate: (i32, i32, i32)) -> Result<u16, ScriptError> {
         .into_iter()
         .find(|entry| (entry.x, entry.z, entry.level) == gate)
         .map(|entry| entry.loc)
-        .ok_or_else(|| ScriptError::Failed(format!("toll gate gone at {gate:?}")))
+        .ok_or_else(|| crate::fail(bot, format!("toll gate gone from tile {}", lifescape_sdk::logline::pos(gate.0, gate.1, gate.2))))
 }
 
 /// Live bankbooth loc nearest to the booth spawn (loc id comes from the
@@ -258,7 +258,7 @@ pub fn live_bank_booths(bot: &mut Bot, bank_x: i32, bank_z: i32) -> Vec<(i32, i3
             }
         }
         Err(error) => {
-            bot.log(&format!("bank search: static locs unavailable ({error}), live only"));
+            bot.warn(&format!("bank search: static locs unavailable ({error}), live only"));
         }
     }
     booths.sort();
@@ -279,9 +279,9 @@ pub use crate::kit::bank_full::require_deposit_cleared;
 /// into death.
 fn register_transit_hurt(bot: &mut Bot, hurts: &mut u32, hp_entry: u8) -> Result<(), ScriptError> {
     *hurts += 1;
-    bot.log(&format!("hurt en route at {:?} (hp {hp_entry}->{}, injury {hurts})", bot.position(), hitpoints(bot)));
+    bot.warn(&format!("hurt en route at {} (hp {hp_entry}->{}, injury {hurts})", lifescape_sdk::logline::pos_lxz(bot.position()), hitpoints(bot)));
     if *hurts > TRANSIT_MAX_HURTS {
-        return Err(ScriptError::Failed(format!("too hurt en route, aborting trip at {:?}", bot.position())));
+        return Err(crate::fail(bot, "too hurt en route, aborting trip"));
     }
     wait_healed(bot, TRANSIT_HEAL_TICKS)?;
     Ok(())
@@ -303,7 +303,7 @@ pub fn bank_trip_resilient(
     let mut bank_coins = match first_trip {
         Ok(coins) => coins,
         Err(ScriptError::Failed(text)) if text.contains("bank unreachable") => {
-            bot.log(&format!("bank unreachable from {:?}, re-discovering", bot.position()));
+            bot.warn(&format!("bank unreachable from {}, re-discovering", lifescape_sdk::logline::pos_lxz(bot.position())));
             *bank = nearest_bank(bot)?;
             bank_trip(bot, bank, keep, withdraw_coins)?
         }
@@ -311,14 +311,14 @@ pub fn bank_trip_resilient(
     };
     if product_ids.iter().any(|id| pack_total(bot, *id) > 0) && crate::kit::bank_full::bank_full_since(bot, seen) {
         // Every bank is the same full account: no other booth helps.
-        return Err(ScriptError::Failed(format!("bank full: the load's type is refused, load stuck at {:?}", bot.position())));
+        return Err(crate::fail(bot, "bank full: the load's type is refused, load stuck"));
     }
     if product_ids.iter().any(|id| pack_total(bot, *id) > 0) {
-        bot.log(&format!("bank unreachable from {:?}, re-discovering", bot.position()));
+        bot.warn(&format!("bank unreachable from {}, re-discovering", lifescape_sdk::logline::pos_lxz(bot.position())));
         *bank = nearest_bank(bot)?;
         bank_coins = bank_trip(bot, bank, keep, withdraw_coins)?;
         if product_ids.iter().any(|id| pack_total(bot, *id) > 0) {
-            return Err(ScriptError::Failed(format!("bank unreachable, load stuck at {:?}", bot.position())));
+            return Err(crate::fail(bot, "bank unreachable, load stuck"));
         }
     }
     Ok(bank_coins)
@@ -350,16 +350,15 @@ fn death_resume(
         && (bot.world.x - bank_x).abs() + (bot.world.z - bank_z).abs() <= 40;
     if bank_work_pending(bot, keep, withdraw_coins) {
         if near {
-            bot.log("died en route, resuming trip from respawn");
+            bot.warn("died en route, resuming trip from respawn");
             return Ok(());
         }
     } else if pack_slots(bot).is_empty() {
         return Ok(());
     }
     let kept: Vec<u16> = pack_slots(bot).iter().map(|(_, (held, _))| *held).collect();
-    Err(ScriptError::Failed(format!(
-        "died en route at {:?}, load lost (kept {kept:?}), aborting trip to ({bank_x},{bank_z})",
-        bot.position()
+    Err(crate::fail(bot, format!(
+        "died en route, load lost (kept {kept:?}), aborting trip to ({bank_x},{bank_z})"
     )))
 }
 
@@ -379,7 +378,7 @@ pub fn bank_trip(
 ) -> Result<u32, ScriptError> {
     let side_com = (bot.tables.com_id)("bank_side:inv")
         .ok_or_else(|| ScriptError::Usage("bank_side:inv missing from component table".to_string()))?;
-    bot.log(&format!("bank trip to ({},{}) from {:?}", bank.x, bank.z, bot.position()));
+    bot.log(&format!("bank trip to ({},{}) from {}", bank.x, bank.z, lifescape_sdk::logline::pos_lxz(bot.position())));
     bot.intend(&format!("walking to the bank at ({},{})", bank.x, bank.z));
     // The genie lamp is unbankable: depositing it always fails, so keep it.
     // A later randomevent check rubs it for XP instead.
@@ -416,8 +415,8 @@ pub fn bank_trip(
             match bot.approach(bank_x, bank_z, bank_level, 6, TRANSIT_SLICE_TICKS) {
                 Err(lifescape_sdk::Error::Interrupted(_)) => {
                     return Err(ScriptError::Sdk(lifescape_sdk::Error::Interrupted(format!(
-                        "bank trip stopped at {:?}",
-                        bot.position()
+                        "bank trip stopped at {}",
+                        lifescape_sdk::logline::pos_lxz(bot.position())
                     ))));
                 }
                 // Dead socket, not a detour: reconnect instead of billing
@@ -427,7 +426,7 @@ pub fn bank_trip(
                 }
                 Err(other) => {
                     if death_message_seen(bot, seen_death_msgs) {
-                        bot.log(&format!(
+                        bot.warn(&format!(
                             "died en route, lost {} slots: {:?}",
                             pack_slots(bot).len(),
                             pack_slots(bot).iter().map(|(_, (held, _))| held).collect::<Vec<_>>()
@@ -437,13 +436,13 @@ pub fn bank_trip(
                         continue;
                     }
                     seen_death_msgs = bot.world.messages.len();
-                    bot.log(&format!("bank trip: approach failed ({other}), waiting a tick"));
+                    bot.warn(&format!("bank trip: approach failed ({other}), waiting a tick"));
                     wait_hitpoints(bot, hitpoints(bot).saturating_add(1), 200)?;
                     break;
                 }
                 Ok(()) => {
                     if death_message_seen(bot, seen_death_msgs) {
-                        bot.log(&format!(
+                        bot.warn(&format!(
                             "died en route, lost {} slots: {:?}",
                             pack_slots(bot).len(),
                             pack_slots(bot).iter().map(|(_, (held, _))| held).collect::<Vec<_>>()
@@ -461,17 +460,17 @@ pub fn bank_trip(
         }
     }
     if !reached {
-        bot.log(&format!("bank trip: could not reach ({bank_x},{bank_z})"));
+        bot.warn(&format!("bank trip: could not reach ({bank_x},{bank_z})"));
         if bank_work_pending(bot, &keep, withdraw_coins) {
-            return Err(ScriptError::Failed(format!(
-                "bank unreachable: could not reach ({bank_x},{bank_z}) from {:?}, load stuck",
-                bot.position()
-            )));
+            return Err(crate::fail(
+                bot,
+                format!("bank unreachable: could not reach ({bank_x},{bank_z}), load stuck"),
+            ));
         }
         return Ok(0);
     }
     if death_message_seen(bot, seen_death_msgs) {
-        bot.log(&format!(
+        bot.warn(&format!(
             "died en route, lost {} slots: {:?}",
             pack_slots(bot).len(),
             pack_slots(bot).iter().map(|(_, (held, _))| held).collect::<Vec<_>>()
@@ -482,12 +481,12 @@ pub fn bank_trip(
     heal_at_bank(bot)?;
     let booths = live_bank_booths(bot, bank_x, bank_z);
     if booths.is_empty() {
-        bot.log(&format!("bank trip: no live bankbooth near ({bank_x},{bank_z})"));
+        bot.warn(&format!("bank trip: no live bankbooth near ({bank_x},{bank_z})"));
         if bank_work_pending(bot, &keep, withdraw_coins) {
-            return Err(ScriptError::Failed(format!(
-                "bank unreachable: no live bankbooth near ({bank_x},{bank_z}) at {:?}, load stuck",
-                bot.position()
-            )));
+            return Err(crate::fail(
+                bot,
+                format!("bank unreachable: no live bankbooth near ({bank_x},{bank_z}), load stuck"),
+            ));
         }
         return Ok(0);
     }
@@ -500,15 +499,12 @@ pub fn bank_trip(
             opened = true;
             break;
         }
-        bot.log(&format!("bank trip: booth ({booth_x},{booth_z}) refused from here, trying next"));
+        bot.warn(&format!("bank trip: booth ({booth_x},{booth_z}) refused from here, trying next"));
     }
     if !opened {
-        bot.log(&format!("bank trip: bank did not open at {:?}", bot.position()));
+        bot.warn(&format!("bank trip: bank did not open at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         if bank_work_pending(bot, &keep, withdraw_coins) {
-            return Err(ScriptError::Failed(format!(
-                "bank unreachable: bank did not open at {:?}, load stuck",
-                bot.position()
-            )));
+            return Err(crate::fail(bot, "bank unreachable: bank did not open, load stuck"));
         }
         return Ok(0);
     }
@@ -569,14 +565,14 @@ pub fn heal_at_bank(bot: &mut Bot) -> Result<(), ScriptError> {
         return Ok(());
     }
     let start = bot.world.ticks;
-    bot.log(&format!("heal at bank: hp {hp}->{target} at {:?}", bot.position()));
+    bot.log(&format!("heal at bank: hp {hp}->{target} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     match wait_hitpoints(bot, target, HEAL_MAX_TICKS) {
         Ok(_) => {}
         Err(lifescape_sdk::Error::Interrupted(reason)) => {
             return Err(ScriptError::Sdk(lifescape_sdk::Error::Interrupted(reason)))
         }
         Err(error) => {
-            bot.log(&format!("heal wait interrupted ({error}), continuing to booth"));
+            bot.warn(&format!("heal wait interrupted ({error}), continuing to booth"));
         }
     }
     bot.log(&format!(

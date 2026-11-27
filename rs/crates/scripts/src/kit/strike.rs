@@ -53,11 +53,11 @@ pub(crate) fn attack_npc(bot: &mut Bot, slot: u16, no_bank: bool) -> Result<bool
             let spell = match best_cast(bot, target.as_deref(), no_bank) {
                 BestCast::Cast(spell) => spell,
                 BestCast::BankTrip => {
-                    bot.log("out of runes in the pack for every spell, the bank funds one: bank trip");
+                    bot.warn("out of runes in the pack for every spell, the bank funds one: bank trip");
                     return Ok(false);
                 }
                 BestCast::Blocked(missing) => {
-                    bot.log(&format!("out of runes for any damage spell: {}", missing.join(", ")));
+                    bot.warn(&format!("out of runes for any damage spell: {}", missing.join(", ")));
                     return Err(ScriptError::Blocked { missing });
                 }
             };
@@ -76,11 +76,11 @@ pub(crate) fn attack_npc(bot: &mut Bot, slot: u16, no_bank: bool) -> Result<bool
                 if !missing.is_empty() {
                     let unbanked = crate::kit::magic::bank_shortfall(bot, &runes);
                     if !no_bank && unbanked.is_empty() {
-                        bot.log(&format!("out of runes for {ordered} in the pack ({}), banked: bank trip", missing.join(", ")));
+                        bot.warn(&format!("out of runes for {ordered} in the pack ({}), banked: bank trip", missing.join(", ")));
                         return Ok(false);
                     }
                     let missing = if no_bank { missing } else { unbanked };
-                    bot.log(&format!("out of runes for {ordered}: {}", missing.join(", ")));
+                    bot.warn(&format!("out of runes for {ordered}: {}", missing.join(", ")));
                     return Err(ScriptError::Blocked { missing });
                 }
                 ordered
@@ -88,11 +88,11 @@ pub(crate) fn attack_npc(bot: &mut Bot, slot: u16, no_bank: bool) -> Result<bool
             None => match castable_spell(bot) {
                 Some(best) => best.to_string(),
                 None if !no_bank && crate::kit::magic::bank_shortfall(bot, &crate::activities::magic_style::spell_runes("wind_strike")).is_empty() => {
-                    bot.log("out of runes in the pack, wind strike's banked: bank trip");
+                    bot.warn("out of runes in the pack, wind strike's banked: bank trip");
                     return Ok(false);
                 }
                 None => {
-                    bot.log("out of runes for any damage spell");
+                    bot.warn("out of runes for any damage spell");
                     return Err(ScriptError::Blocked { missing: vec!["mindrune".to_string(), "airrune".to_string()] });
                 }
             },

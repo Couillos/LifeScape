@@ -47,10 +47,10 @@ pub fn run_dialogue_buy(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let item = spec.resource.first().cloned().ok_or_else(usage)?;
     let want = spec.targets.want_count.or(spec.targets.count).unwrap_or(1).max(1);
     let Some((shop, spawn)) = seller(&item, spec.site, (bot.world.x, bot.world.z)) else {
-        return Err(ScriptError::Usage(format!("no F2P dialogue seller of {item} (merchant rule) for site {:?}", spec.site)));
+        return Err(ScriptError::Usage(format!("no F2P dialogue seller of {item} (merchant rule) for site {}", lifescape_sdk::logline::site(spec.site))));
     };
     if !spec.allow_shop {
-        return Err(ScriptError::Failed(format!("dialogue_buy {item}: purchases are off for this task")));
+        return Err(crate::fail(bot, format!("dialogue_buy {item}: purchases are off for this task")));
     }
     crate::kit::toll::arm_fares(bot, spec.allow_paid, false, spec.site)?;
     bot.assigned_site = spec.site;
@@ -83,13 +83,13 @@ pub fn run_dialogue_buy(bot: &mut Bot, args: &[String]) -> ScriptResult {
             restarts += 1;
             pauses_at_load = bot.pauses_done;
             let short = (shop.cost as u32 * (want - bought) + reserve).saturating_sub(pack_total(bot, coins));
-            bot.log(&format!("dialogue_buy: a market pause banked the coins, fetching {short} at {:?}", bot.position()));
+            bot.warn(&format!("dialogue_buy: a market pause banked the coins, fetching {short} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             let keep: Vec<u16> = pack_slots(bot).iter().map(|(_, (held, _))| *held).collect();
             let bank = crate::kit::bank::nearest_bank(bot)?;
             crate::kit::bank::bank_trip(bot, &bank, &keep, short)?;
         }
         if pack_total(bot, coins) < shop.cost as u32 + reserve {
-            bot.log(&format!("dialogue_buy: out of coins after {bought} {item}"));
+            bot.warn(&format!("dialogue_buy: out of coins after {bought} {item}"));
             return Err(ScriptError::Blocked { missing: vec![format!("coins:{}", shop.cost as u32 * (want - bought))] });
         }
         if free_slots(bot) == 0 && pack_total(bot, item_id) > 0 {
@@ -104,7 +104,7 @@ pub fn run_dialogue_buy(bot: &mut Bot, args: &[String]) -> ScriptResult {
         if gained == 0 {
             dry += 1;
             if dry >= DRY_TALKS {
-                return Err(ScriptError::Failed(format!("{} handed over no {item} in {DRY_TALKS} talks at {:?}", shop.npc, bot.position())));
+                return Err(crate::fail(bot, format!("{} handed over no {item} in {DRY_TALKS} talks", shop.npc)));
             }
             continue;
         }

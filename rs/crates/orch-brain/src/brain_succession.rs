@@ -124,12 +124,12 @@ fn close_goal_history(life: &mut Life, stuck: bool, unmade_gear: bool) -> bool {
         skills.clear();
     }
     if skills.is_empty() {
-        crate::logln!("brain {}: goal {} stuck: {}", life.account, goal_label(&life.goal), cause.describe());
+        lifescape_orch_core::incident::report(lifescape_orch_core::incident::BrainIncident::goal_stuck(&life.account, &goal_label(&life.goal), &cause.describe()));
         push_history(life, "goal", &ban_entry("", 0, &cause));
         return shortfall;
     }
     for skill in &skills {
-        crate::logln!("brain {}: skill {skill} banned {SKILL_BAN_TICKS} ticks: {} (node {}, {})", life.account, cause.class, cause.node, cause.last_error);
+        lifescape_orch_core::incident::report(lifescape_orch_core::incident::BrainIncident::skill_banned(&life.account, skill, SKILL_BAN_TICKS as i64, &cause.class, &cause.node, &cause.last_error));
         push_history(life, "goal", &ban_entry(skill, SKILL_BAN_TICKS, &cause));
     }
     false

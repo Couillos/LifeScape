@@ -65,7 +65,7 @@ impl Bot {
         // current; the deadline keeps counting them (real time spent).
         let stale = self.catch_up()?;
         if stale > STALL_TICKS {
-            self.log(&format!("walk leg: {stale} stale ticks drained before send"));
+            self.nav(crate::logline::Level::Info, &format!("walk leg: {stale} stale ticks drained before send"));
         }
         let (start_x, start_z, start_level) = (self.world.x, self.world.z, self.world.level);
         let outcome = match self.send_walk(leg, run, immediate) {
@@ -83,7 +83,7 @@ impl Bot {
             && (self.world.x, self.world.z, self.world.level) == (start_x, start_z, start_level)
         {
             if let Some(suspect) = self.suspect_tile(leg, (start_x, start_z, start_level)) {
-                self.log(&format!("walk blocked: {suspect}"));
+                self.nav(crate::logline::Level::Warn, &format!("walk blocked: {suspect}"));
             } else {
                 let (step_x, step_z) = leg[0];
                 let live = self.world.loc_at(step_x, step_z, self.world.level);
@@ -91,7 +91,7 @@ impl Bot {
                     .tile_flags_best_effort(&[(step_x, step_z, self.world.level)])
                     .and_then(|rows| rows.into_iter().next())
                     .map(|row| row.flags);
-                self.log(&Self::refused_line(leg, (start_x, start_z, start_level), live, flags));
+                self.nav(crate::logline::Level::Warn, &Self::refused_line(leg, (start_x, start_z, start_level), live, flags));
             }
         }
         outcome
@@ -176,7 +176,7 @@ impl Bot {
         for (x, z) in steps {
             // A random-event teleport invalidates the route mid-walk.
             if (x - start_x).abs() > 127 || (z - start_z).abs() > 127 {
-                return Err(Error::Unreachable(format!("stale route after teleport at {:?}", self.position())));
+                return Err(Error::Unreachable(format!("stale route after teleport at {}", crate::logline::pos_lxz(self.position()))));
             }
         }
         let mut body = Writer::new();
@@ -219,7 +219,7 @@ impl Bot {
             let position = (self.world.x, self.world.z);
             if position == target {
                 if resends > 0 {
-                    self.log(&format!("walk leg: server cancelled it {resends}x (UNSET_MAP_FLAG), resent, arrived"));
+                    self.nav(crate::logline::Level::Warn, &format!("walk leg: server cancelled it {resends}x (UNSET_MAP_FLAG), resent, arrived"));
                 }
                 return Ok(());
             }
@@ -242,7 +242,7 @@ impl Bot {
                 best = distance;
                 last_move = self.world.ticks;
             } else if self.world.ticks.saturating_sub(last_move) > STALL_TICKS {
-                return Err(Error::Timeout(format!("leg to {target:?} stalled at {:?}", self.position())));
+                return Err(Error::Timeout(format!("leg to {target:?} stalled at {}", crate::logline::pos_lxz(self.position()))));
             }
             // A step on a later tick than the flag: the walk goes on, the
             // flag closed something else (no cancel of this leg).
@@ -254,7 +254,7 @@ impl Bot {
                     if let Some(rest) = cancelled_rest(leg, along, furthest, position) {
                         resends += 1;
                         if resends == 1 {
-                            self.log(&format!("walk leg: server cancelled the walk at {position:?} (UNSET_MAP_FLAG), resending {} steps", rest.len()));
+                            self.nav(crate::logline::Level::Warn, &format!("walk leg: server cancelled the walk at {} (UNSET_MAP_FLAG), resending {} steps", crate::logline::pos(position.0, position.1, self.world.level), rest.len()));
                         }
                         self.send_walk(&rest, run, false)?;
                         cancel_noticed = None;
@@ -263,7 +263,7 @@ impl Bot {
                 }
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("leg to {target:?} timed out at {:?}", self.position())));
+                return Err(Error::Timeout(format!("leg to {target:?} timed out at {}", crate::logline::pos_lxz(self.position()))));
             }
             self.pump(1)?;
             if self.pause_ticks != pause_mark && (self.world.x, self.world.z) != target {
@@ -280,7 +280,7 @@ impl Bot {
     /// keeps its live half with the typed `nav-down`.
     pub fn debug_walk(&mut self, x: i32, z: i32, level: i32) -> DebugReport {
         let mut lines = vec![
-            format!("from {:?} to ({x},{z},{level})", self.position()),
+            format!("from {} to ({x},{z},{level})", crate::logline::pos_lxz(self.position())),
             format!(
                 "distance manhattan={} chebyshev={}",
                 (x - self.world.x).abs() + (z - self.world.z).abs(),

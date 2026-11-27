@@ -239,7 +239,7 @@ pub trait LoopOps {
     /// Hurt mid-load: ban the fled spot, count, wait the flee window, true
     /// past the cap. Only the wait flavor varies (fishing waits flat).
     fn on_hurt(&mut self, bot: &mut Bot, cfg: &LoadCfg, state: &mut LoopState) -> Result<bool, ScriptError> {
-        bot.log("hurt, fleeing");
+        bot.warn("hurt, fleeing");
         bot.intend("fleeing a hunter");
         let abort = register_hurt(cfg, state, bot.world.ticks);
         wait_hitpoints(bot, hitpoints(bot).saturating_add(1), cfg.flee_wait)?;
@@ -272,7 +272,7 @@ pub trait LoopOps {
 
 /// Respawn wait after death: bounded, never billed to the stall budget.
 fn respawn_wait(bot: &mut Bot, cfg: &LoadCfg, state: &mut LoopState) -> Result<(), ScriptError> {
-    bot.log("died, respawning");
+    bot.warn("died, respawning");
     bot.intend("died, respawning");
     let target = bot.world.ticks + cfg.death_wait;
     while bot.world.ticks < target && hitpoints(bot) == 0 {
@@ -312,7 +312,7 @@ pub fn run_load<Ops: LoopOps>(
         if died {
             if let Some(pos) = state.spot {
                 state.banned.ban_for(pos, bot.world.ticks, cfg.death_ban);
-                bot.log(&format!("died working ({},{}), spot banned {} ticks", pos.0, pos.1, cfg.death_ban));
+                bot.warn(&format!("died working ({},{}), spot banned {} ticks", pos.0, pos.1, cfg.death_ban));
             }
             let spent = bot.world.ticks;
             respawn_wait(bot, cfg, state)?;

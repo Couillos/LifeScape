@@ -169,8 +169,8 @@ pub fn rescue_then_retry(bot: &mut Bot, error: Error) -> Result<bool, ScriptErro
         return Err(error.into());
     };
     let key = crate::randomevent::rescue_key(kind);
-    bot.intend(&format!("blocked at {:?}, cooperative rescue {key}", bot.position()));
-    bot.log(&format!("walk blocked at {:?}, running {key} rescue then retrying", bot.position()));
+    bot.intend(&format!("blocked at {}, cooperative rescue {key}", lifescape_sdk::logline::pos_lxz(bot.position())));
+    bot.warn(&format!("walk blocked at {}, running {key} rescue then retrying", lifescape_sdk::logline::pos_lxz(bot.position())));
     crate::rescues::run_rescue(key, bot, &[])?;
     Ok(true)
 }
@@ -219,10 +219,7 @@ pub fn walk_checked_at(bot: &mut Bot, dest_x: i32, dest_z: i32, dest_level: i32,
     }
     // Already dead (respawn pending): no point walking a corpse.
     if hitpoints(bot) == 0 {
-        return Err(ScriptError::Failed(format!(
-            "died walking to {dest_x},{dest_z} at {:?}",
-            bot.position()
-        )));
+        return Err(crate::fail(bot, format!("died walking to {dest_x},{dest_z}")));
     }
     check_events(bot)?;
     let mut rescued = false;
@@ -231,8 +228,8 @@ pub fn walk_checked_at(bot: &mut Bot, dest_x: i32, dest_z: i32, dest_level: i32,
     loop {
         if bot.world.ticks > deadline {
             return Err(Error::Timeout(format!(
-                "walk to {dest_x},{dest_z} timed out at {:?} ({timeout} ticks)",
-                bot.position()
+                "walk to {dest_x},{dest_z} timed out at {} ({timeout} ticks)",
+                lifescape_sdk::logline::pos_lxz(bot.position())
             ))
             .into());
         }
@@ -240,10 +237,7 @@ pub fn walk_checked_at(bot: &mut Bot, dest_x: i32, dest_z: i32, dest_level: i32,
             return Ok(true);
         }
         if hitpoints(bot) == 0 {
-            return Err(ScriptError::Failed(format!(
-                "died walking to {dest_x},{dest_z} at {:?}",
-                bot.position()
-            )));
+            return Err(crate::fail(bot, format!("died walking to {dest_x},{dest_z}")));
         }
         let rest = deadline.saturating_sub(bot.world.ticks).max(500).min(6000);
         // The verdict enum is frozen (P0.2): hurt has no verdict of its
@@ -272,20 +266,17 @@ pub fn walk_checked_at(bot: &mut Bot, dest_x: i32, dest_z: i32, dest_level: i32,
             // reason to walk again until the budget burns out.
             Ok(()) => return Ok(true),
             Err(err) => {
-                bot.log(&format!("walk blocked: {err}"));
+                bot.warn(&format!("walk blocked: {err}"));
                 // Death is not a flesh wound: surface it typed so callers
                 // re-gear and continue the job instead of mistaking a
                 // corpse for a limp.
                 if hitpoints(bot) == 0 {
-                    return Err(ScriptError::Failed(format!(
-                        "died walking to {dest_x},{dest_z} at {:?}",
-                        bot.position()
-                    )));
+                    return Err(crate::fail(bot, format!("died walking to {dest_x},{dest_z}")));
                 }
                 // A limp with no event pending: the caller flees, never a
                 // rescue (the hook aborted the trip on the limp itself).
                 if hurt_aborts(hitpoints(bot), hitpoints_before, max_hitpoints(bot)) && crate::randomevent::event_at(bot).is_none() {
-                    bot.log("hurt walking, fleeing");
+                    bot.warn("hurt walking, fleeing");
                     return Ok(false);
                 }
                 // A fare the pack cannot pay (the Karamja boat: part of the

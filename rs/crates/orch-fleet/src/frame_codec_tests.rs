@@ -87,3 +87,20 @@ fn the_durable_channel_frames_round_trip() {
     assert!(!hello_is_durable(&encode_hello("t01", false)), "an old worker's hello announces nothing");
     assert_eq!(encode_hello("t01", false).get("account").as_str(), Some("t01"));
 }
+
+const TYPED_SCRIPT_ERROR: &str = r#"{"type":"event","account":"amy_gray","kind":"script_error","event":"unknown","resolved":false,"tick":9,"script":"fishing","args":[],"message":"travel failure NoRoute seg=None","err_type":"Sdk","err_kind":"NoRoute","detail":"NoRoute seg=None","dossier":"run/failures/amy_gray-9.json","at":[0,3200,3200]}"#;
+
+#[test]
+fn a_typed_script_error_survives_decode_then_encode() {
+    let Frame::Event(event) = Frame::decode(parse(TYPED_SCRIPT_ERROR)).expect("event") else { panic!("an event") };
+    assert_eq!((event.err_type.as_str(), event.err_kind.as_str(), event.detail.as_str()), ("Sdk", "NoRoute", "NoRoute seg=None"));
+    assert_eq!(event.dossier, "run/failures/amy_gray-9.json");
+    assert_eq!(event.encode(), parse(TYPED_SCRIPT_ERROR));
+}
+
+#[test]
+fn an_old_script_error_frame_decodes_with_empty_typed_fields_and_encodes_without_them() {
+    let Frame::Event(event) = Frame::decode(parse(SCRIPT_ERROR)).expect("event") else { panic!("an event") };
+    assert!(event.err_type.is_empty() && event.err_kind.is_empty() && event.detail.is_empty() && event.dossier.is_empty());
+    assert_eq!(event.encode(), parse(SCRIPT_ERROR));
+}

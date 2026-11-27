@@ -164,7 +164,7 @@ pub fn run_shear(bot: &mut Bot, args: &[String]) -> ScriptResult {
             if toolless >= TOOLLESS_LIMIT {
                 return Err(blocked_tool(TOOL));
             }
-            step_bot.log("still sheardless, retrying re-gear next load");
+            step_bot.warn("still sheardless, retrying re-gear next load");
             return Ok(StepControl::Continue);
         }
         toolless = 0;
@@ -190,7 +190,7 @@ pub fn run_shear(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 if let Some(contended) = crate::kit::site::contended_error(step_bot) {
                     return Err(contended);
                 }
-                return Err(ScriptError::Failed(format!("no sheep near {:?} ({pens_tried} other pens tried)", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("no sheep near here ({pens_tried} other pens tried)")));
             }
             step_bot.log("no sheep, waiting for respawns");
             for _ in 0..10 {
@@ -214,7 +214,7 @@ pub fn run_shear(bot: &mut Bot, args: &[String]) -> ScriptResult {
                 return Ok(StepControl::Continue);
             }
             WorkOutcome::Threat | WorkOutcome::Blocked | WorkOutcome::LevelLocked => {
-                return Err(ScriptError::Failed(format!("shear stopped ({outcome:?}) at {:?}", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("shear stopped ({outcome:?})")));
             }
             WorkOutcome::Full | WorkOutcome::NoBait => {}
         }
@@ -227,7 +227,7 @@ pub fn run_shear(bot: &mut Bot, args: &[String]) -> ScriptResult {
         match bank_trip_resilient(step_bot, &mut bank, &keep, 0, &[wool]) {
             Ok(_) => {}
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died on the bank trip, re-gearing to continue");
+                step_bot.warn("died on the bank trip, re-gearing to continue");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

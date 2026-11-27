@@ -36,32 +36,40 @@ check('a level is a profile', GuidesView.hasProfile({ skill: 'mining', level: '3
 check('a skill alone is no profile', GuidesView.hasProfile({ skill: 'mining', level: '', family: 'farm' }), false);
 check('coins are a profile', GuidesView.hasProfile({ coins: '2500' }), true);
 
-// Conditions (D22): the API's structured list, each with its text; the
-// impossible ones (no site within bank reach: danger::NEVER, never shown
-// as combat 255) highlighted.
+// Conditions (D22): the API's structured list put in words, the impossible
+// ones (no site within bank reach: danger::NEVER, never shown as combat 255)
+// highlighted by the detail panel.
 var conditions = [
-  { kind: 'level', text: 'mining 85', impossible: false },
+  { kind: 'level', skill: 'mining', level: 85, text: 'mining 85', impossible: false },
   { kind: 'site', text: 'no site within bank reach (impossible today)', impossible: true },
-  { kind: 'market', text: 'buy coal 19/lot: asks 0, recent 5, shops 0', impossible: false },
+  { kind: 'market', item: 'coal', per_lot: 19, asks: 0, recent: 5, shops: 0, text: 'buy coal 19/lot: asks 0, recent 5, shops 0', impossible: false },
+  { kind: 'source', reason: 'cooking_apple: nothing makes it', text: 'cooking_apple: nothing makes it (impossible today)' },
 ];
-check('conditions text', GuidesView.conditionsText(conditions), 'mining 85, no site within bank reach (impossible today), buy coal 19/lot: asks 0, recent 5, shops 0');
+check('conditions text', GuidesView.conditionsText(conditions), 'mining level 85, No site within bank reach, Buy coal: 19 per lot · 0 for sale, 5 sold recently, 0 in shops, cooking_apple: nothing makes it');
 check('no condition', GuidesView.conditionsText([]), '-');
-check('impossible condition highlighted', GuidesView.conditionsHtml([conditions[1], { kind: 'quest', text: 'quest <x>' }]), '<span class="impossible">no site within bank reach (impossible today)</span>, quest &lt;x&gt;');
+check('condition words', [
+  { kind: 'combat', level: 40 }, { kind: 'stock', units: 28, item: 'rune_platebody' }, { kind: 'tool', tool: 'hammer', shop: true }, { kind: 'tool', tool: 'x', shop: false },
+  { kind: 'capital', coins: 2500.4 }, { kind: 'ironman' }, { kind: 'quest', quest: 'doric' }, { kind: 'quest_points', points: 1 }, { kind: 'quest_points', points: 5 },
+].map(GuidesView.conditionText), ['Combat level 40', 'In stock: 28 × rune_platebody', 'Tool: hammer (sold in shops)', 'Tool: x (not sold in shops)', 'Capital: 2,500 coins', 'Not in ironman mode', 'Quest: doric', '1 quest point', '5 quest points']);
+check('level condition html is escaped', GuidesView.conditionHtml({ kind: 'quest', quest: '<x>' }), 'Quest: &lt;x&gt;');
+check('level condition carries a skill slot', GuidesView.conditionHtml(conditions[0]), '<span class="skill">mining level 85</span>');
+check('skills before a level get a slot, the rest is text', GuidesView.iconizeLevels('smithing 20 -> 30; buy hammer, <b>'), 'smithing 20 -&gt; 30; buy hammer, &lt;b&gt;');
+check('xp list of two skills', GuidesView.xpHtml({ mining: 5000, smithing: 200, magic: 0 }, 1), '<span class="xps"><span class="skill">mining 5000</span></span>');
+check('no xp', GuidesView.xpHtml({}), '-');
 check('conditions are not a table column (detail panel)', GuidesView.columns('money', true).some(function (col) { return col.key === 'conditions_text'; }), false)
 check('feasible', GuidesView.feasibilityText({ state: 'feasible', pending: [], reasons: [] }), 'feasible');
 check('after prerequisites', GuidesView.feasibilityText({ state: 'after_prereqs', pending: ['smithing 20 -> 30', 'buy hammer'], reasons: [] }), 'after_prereqs: smithing 20 -> 30; buy hammer');
 check('infeasible with its reasons', GuidesView.feasibilityText({ state: 'infeasible', pending: [], reasons: ['coal: holds 0, asks 1, shops 0 of 19 per lot'] }), 'infeasible: coal: holds 0, asks 1, shops 0 of 19 per lot');
-check('route farmed', GuidesView.routeText({ item: 'iron_ore', display: 'Iron ore', cause: 'input', route: 'farm', source: 'gather:mining/iron_ore', farm_coins_per_unit: 12.5, buy_coins_per_unit: 20 }), 'Iron ore (input): farm gather:mining/iron_ore [farm 12.5gp, buy 20gp]');
-check('route bought', GuidesView.routeText({ item: 'fishing_bait', cause: 'bait', route: 'buy', source: '', farm_coins_per_unit: null, farm_ticks_per_unit: null, buy_coins_per_unit: 4 }), 'fishing_bait (bait): buy [buy 4gp]');
+check('route produced', GuidesView.routeText({ item: 'iron_ore', display: 'Iron ore', cause: 'input', route: 'farm', source: 'gather:mining/iron_ore', farm_coins_per_unit: 12.5, buy_coins_per_unit: 20 }), 'Iron ore (Input): produced by gather:mining/iron_ore [produce 12.5 coins or buy 20 coins per unit]');
+check('route html', GuidesView.routeHtml({ item: 'a', cause: 'bait', route: 'buy', buy_coins_per_unit: 4 }), '<li><b>a</b> <span class="muted">(Bait)</span>: bought <span class="muted">· buy 4 coins per unit</span></li>');
+check('route bought', GuidesView.routeText({ item: 'fishing_bait', cause: 'bait', route: 'buy', source: '', farm_coins_per_unit: null, farm_ticks_per_unit: null, buy_coins_per_unit: 4 }), 'fishing_bait (Bait): bought [buy 4 coins per unit]');
 check('xp text best first', GuidesView.xpText({ mining: 5000, smithing: 200, magic: 0 }), 'mining 5000, smithing 200');
-check('freshness of the set', GuidesView.freshnessText({ age_ms: 42400, cycle_ms: 3720, refresh_s: 300, approximate: [] }), 'set built 42 s ago in 3.7 s, rebuilt every 300 s');
-check('approximate read said', GuidesView.freshnessText({ age_ms: 0, cycle_ms: 0, refresh_s: 300, approximate: ['rates of level 30'] }), 'set built 0 s ago in 0 s, rebuilt every 300 s · ≈ rates of level 30');
-// D22: no profile typed in, no line is greyed for its feasibility (the
-// API judges none: feasibility null); a profile given, the lines
-// infeasible for it are greyed (`locked`).
+check('freshness of the set', GuidesView.freshnessText({ age_ms: 42400, cycle_ms: 3720, refresh_s: 300, approximate: [] }), 'Guide built 42 s ago, rebuilt every 5 min');
+check('fresh guide and market wait', GuidesView.freshnessText({ age_ms: 0, refresh_s: 300, market_wait_ticks: 1134.9 }), 'Guide built just now, rebuilt every 5 min · average market wait: 1,135 ticks (≈ 11 min) per lot');
+// No line is greyed, with or without a profile (the chip says it).
 var judged = [{ feasibility: { state: 'feasible' } }, { feasibility: { state: 'infeasible' } }, { feasibility: { state: 'after_prereqs' } }, { feasibility: null }];
 check('no profile: no line locked', judged.map(function (row) { return GuidesView.rowClass(row, false); }), ['line', 'line', 'line', 'line']);
-check('profile: infeasible lines locked', judged.map(function (row) { return GuidesView.rowClass(row, true); }), ['line', 'line locked', 'line', 'line']);
+check('profile: still no line greyed', judged.map(function (row) { return GuidesView.rowClass(row, true); }), ['line', 'line', 'line', 'line']);
 check('unjudged feasibility said', GuidesView.feasibilityText(null), 'not judged (no profile)');
 check('pending set asks again', GuidesView.retryDelay({ ok: false, pending: true }), 5000);
 check('an error is not retried', GuidesView.retryDelay({ ok: false, error: 'x' }), null);
@@ -100,7 +108,8 @@ check('profit coloured and signed', GuidesView.coinsHtml(1234.4), '<span class="
 check('loss coloured', GuidesView.coinsHtml(-50), '<span class="down">-50</span>');
 check('revenue plain', GuidesView.amountHtml(49078651.7), '49,078,652');
 check('grouped decimals', GuidesView.grouped(1234.56, 1), '1,234.6');
-check('game time', [GuidesView.spanText(50), GuidesView.spanText(3000), GuidesView.spanText(12600)], ['30 s', '30 min', '2 h 06']);
+check('game time', [GuidesView.spanText(50), GuidesView.spanText(3000), GuidesView.spanText(12600), GuidesView.spanText(400000)], ['30 s', '30 min', '2 h 06', '2 d 19 h']);
+check('ticks with their time', GuidesView.ticksLabel(1135), '1,135 ticks (≈ 11 min)');
 check('decorated search text finds a flow item', GuidesView.visibleRows([GuidesView.decorate({ method: 'x', flows: [{ item: 'iron_ore', display: 'Iron ore' }] })], { search: 'iron ore' }).length, 1);
 check('detail has no raw markup of the method', GuidesView.detailHtml(GuidesView.decorate({ method: '<b>', conditions: [], flows: [] }), 'money').indexOf('<b>') < 0, true);
 check('detail marks impossible conditions', GuidesView.detailHtml(GuidesView.decorate({ method: 'x', conditions: [{ kind: 'site', text: 'no site', impossible: true }] }), 'training').indexOf('<li class="impossible">') >= 0, true);

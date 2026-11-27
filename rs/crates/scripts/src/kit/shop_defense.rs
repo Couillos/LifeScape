@@ -51,18 +51,18 @@ pub fn defend(bot: &mut Bot, names: &[&str]) -> Result<(), ScriptError> {
         let foes: Vec<(u16, i32, i32)> = attackers(bot).into_iter().filter(|(slot, _, _)| !unreachable.contains(slot)).collect();
         if foes.is_empty() {
             if !unreachable.is_empty() {
-                bot.log(&format!("shopsell: {} attacker(s) out of reach (wall, no route), back to the sale", unreachable.len()));
+                bot.warn(&format!("shopsell: {} attacker(s) out of reach (wall, no route), back to the sale", unreachable.len()));
             }
             return Ok(());
         }
         if bot.world.ticks.saturating_sub(started) >= DEFENCE_TICKS {
-            return Err(ScriptError::Failed(format!("shopsell: {} attackers still alive after {DEFENCE_TICKS} ticks at {:?}", foes.len(), bot.position())));
+            return Err(crate::fail(bot, format!("shopsell: {} attackers still alive after {DEFENCE_TICKS} ticks", foes.len())));
         }
         if hitpoints(bot) == 0 {
-            return Err(ScriptError::Failed(format!("shopsell: died under attack at {:?}", bot.position())));
+            return Err(crate::fail(bot, "shopsell: died under attack"));
         }
         if defence_over(fight_meal(bot, max_hit)?) {
-            return Err(ScriptError::Failed(format!("shopsell: out of food at hp {}/{} under attack at {:?}", hitpoints(bot), max_hitpoints(bot), bot.position())));
+            return Err(crate::fail(bot, format!("shopsell: out of food at hp {}/{} under attack", hitpoints(bot), max_hitpoints(bot))));
         }
         if bot.world.ticks.saturating_sub(last_click) >= RECLICK_TICKS || last_click == 0 {
             last_click = bot.world.ticks;
@@ -74,7 +74,7 @@ pub fn defend(bot: &mut Bot, names: &[&str]) -> Result<(), ScriptError> {
                 if matches!(error, lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_)) {
                     return Err(error.into());
                 }
-                bot.log(&format!("shopsell: attacker npc {slot} at ({x},{z}) unreachable: {error}"));
+                bot.warn(&format!("shopsell: attacker npc {slot} at ({x},{z}) unreachable: {error}"));
                 unreachable.push(slot);
                 // The next foe is clicked at once (the approach pumped).
                 last_click = 0;

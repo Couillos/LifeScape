@@ -182,7 +182,7 @@ pub fn fight(
             // walking straight back here is the death loop (t02 live:
             // warriors -> Lumbridge -> warriors on foot, forever).
             rewear(bot, "death")?;
-            bot.log(&format!("died at {} respawned at {:?}", spot.key, bot.position()));
+            bot.warn(&format!("died at {} respawned at {}", spot.key, lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok((kills, false, true));
         }
         // Meal turn (`kit::meals`): eat at max minus the best held heal
@@ -192,7 +192,7 @@ pub fn fight(
         // bank is dry). Base max hitpoints, never the highest seen.
         if crate::kit::meals::fight_meal(bot, foe_max_hit)? == crate::kit::meals::Meal::Starving && food_required {
             let max_hp = max_hitpoints(bot);
-            bot.log(&format!("out of food at hp {hp}/{max_hp} on {}, back to the bank", spot.key));
+            bot.warn(&format!("out of food at hp {hp}/{max_hp} on {}, back to the bank", spot.key));
             return Ok((kills, true, false));
         }
         if let Some(slot) = target_npc {
@@ -204,7 +204,7 @@ pub fn fight(
                 if bot.world.ticks.saturating_sub(engaged_at) >= KILL_CAP_TICKS {
                     let (foe_x, foe_z) =
                         bot.world.npcs.get(&slot).map(|npc| (npc.x, npc.z)).unwrap_or((bot.world.x, bot.world.z));
-                    bot.log(&format!("target {slot} alive {}t, moving on", bot.world.ticks.saturating_sub(engaged_at)));
+                    bot.warn(&format!("target {slot} alive {}t, moving on", bot.world.ticks.saturating_sub(engaged_at)));
                     unreachable.ban_for((foe_x, foe_z), bot.world.ticks, BLOCKED_BAN_TICKS);
                     let _ = bot.approach_npc(slot, 60);
                     target_npc = None;
@@ -241,7 +241,7 @@ pub fn fight(
                 // another player, or took a hit that was not ours: our
                 // own first hit moves our xp, so xp flowing never counts).
                 if !fighting && combat_xp(bot) == acquire_xp && bot.npc_engaged_by_other(slot) {
-                    bot.log(&format!("npc {slot} at ({foe_x},{foe_z}) engaged by another player, skipping"));
+                    bot.warn(&format!("npc {slot} at ({foe_x},{foe_z}) engaged by another player, skipping"));
                     unreachable.ban_for((foe_x, foe_z), bot.world.ticks, BLOCKED_BAN_TICKS);
                     target_npc = None;
                     attempts = 0;
@@ -258,12 +258,12 @@ pub fn fight(
                     let step = if refusals.contains(&FoeRefusal::Unreachable) {
                         bot.approach_npc(slot, 60)
                     } else {
-                        bot.log(&format!("npc {slot} at ({foe_x},{foe_z}) taken, skipping"));
+                        bot.warn(&format!("npc {slot} at ({foe_x},{foe_z}) taken, skipping"));
                         Ok(())
                     };
                     if let Err(step_error) = step {
                         if matches!(step_error, lifescape_sdk::Error::DoorDidNotOpen(_)) {
-                            bot.log(&format!("npc {slot} at ({foe_x},{foe_z}) behind uncrossable door, excluding"));
+                            bot.warn(&format!("npc {slot} at ({foe_x},{foe_z}) behind uncrossable door, excluding"));
                             unreachable.ban_until((foe_x, foe_z), DOOR_BAN_TICKS);
                         }
                     }
@@ -294,7 +294,7 @@ pub fn fight(
                         // is a click + watch the server refuses). Exclude the
                         // tile for the fight and repick at once.
                         if matches!(error, lifescape_sdk::Error::DoorDidNotOpen(_)) {
-                            bot.log(&format!("npc {slot} at ({foe_x},{foe_z}) behind uncrossable door, excluding: {error}"));
+                            bot.warn(&format!("npc {slot} at ({foe_x},{foe_z}) behind uncrossable door, excluding: {error}"));
                             unreachable.ban_until((foe_x, foe_z), DOOR_BAN_TICKS);
                             target_npc = None;
                             attempts = 0;
@@ -302,11 +302,11 @@ pub fn fight(
                             continue;
                         }
                         attempts += 1;
-                        bot.log(&format!("npc {slot} approach {attempts}/3 failed: {error}"));
+                        bot.warn(&format!("npc {slot} approach {attempts}/3 failed: {error}"));
                         if attempts >= 3 {
-                            bot.log(&format!(
-                                "blacklist npc {slot} at ({foe_x},{foe_z}): 3 failed approaches from {:?}",
-                                bot.position()
+                            bot.warn(&format!(
+                                "blacklist npc {slot} at ({foe_x},{foe_z}): 3 failed approaches from {}",
+                                lifescape_sdk::logline::pos_lxz(bot.position())
                             ));
                             unreachable.ban_for((foe_x, foe_z), bot.world.ticks, BLOCKED_BAN_TICKS);
                             target_npc = None;
@@ -331,7 +331,7 @@ pub fn fight(
                     progress_pos = (bot.world.x, bot.world.z);
                     progress_at = bot.world.ticks;
                 } else if bot.world.ticks.saturating_sub(progress_at) >= FIGHT_STALL_TICKS {
-                    bot.log(&format!("stall on npc {slot}, repicking"));
+                    bot.warn(&format!("stall on npc {slot}, repicking"));
                     unreachable.ban_for((foe_x, foe_z), bot.world.ticks, BLOCKED_BAN_TICKS);
                     let _ = bot.approach_npc(slot, 60);
                     target_npc = None;
@@ -372,7 +372,7 @@ pub fn fight(
                             let cast = crate::kit::foe_curse::curse_foe(bot, slot)?;
                             if cast == crate::kit::foe_curse::CastResult::Skipped && !rune_gap_logged && crate::kit::foe_curse::lacks_runes(bot) {
                                 rune_gap_logged = true;
-                                bot.log("no debuff runes in the pack, fighting without curses");
+                                bot.warn("no debuff runes in the pack, fighting without curses");
                             }
                         }
                         if !attack_npc(bot, slot, no_bank)? {
@@ -382,7 +382,7 @@ pub fn fight(
                         cold_clicks += 1;
                         if cold_clicks_spent(cold_clicks) {
                             let (foe_x, foe_z) = bot.world.npcs.get(&slot).map(|npc| (npc.x, npc.z)).unwrap_or((bot.world.x, bot.world.z));
-                            bot.log(&format!("{cold_clicks} silent clicks on npc {slot}, repicking"));
+                            bot.warn(&format!("{cold_clicks} silent clicks on npc {slot}, repicking"));
                             unreachable.ban_for((foe_x, foe_z), bot.world.ticks, BLOCKED_BAN_TICKS);
                             let _ = bot.approach_npc(slot, 60);
                             target_npc = None;
@@ -420,8 +420,8 @@ pub fn fight(
             let buried = crate::kit::loot::bury_kill_bones(bot, foe_tile)?;
             taken += crate::kit::loot::loot_ground(bot)?;
             bot.log(&format!(
-                "kill {kills} at {:?} (+{}t loot, bones {})",
-                bot.position(),
+                "kill {kills} at {} (+{}t loot, bones {})",
+                lifescape_sdk::logline::pos_lxz(bot.position()),
                 bot.world.ticks.saturating_sub(loot_from),
                 if buried { "buried" } else { "none" }
             ));

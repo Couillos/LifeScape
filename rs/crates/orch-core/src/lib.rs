@@ -25,6 +25,7 @@ pub mod paths;
 pub mod clock;
 pub mod downtime;
 pub mod log_sink;
+pub mod incident;
 pub mod client;
 pub mod log_markers;
 pub mod cpu_profile;

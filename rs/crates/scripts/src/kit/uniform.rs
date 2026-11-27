@@ -35,7 +35,7 @@ pub fn wear_uniform(bot: &mut Bot, items: &[String]) -> Result<(), ScriptError> 
             return Err(ScriptError::Blocked { missing: vec![name.clone()] });
         }
         if !wield_held(bot, obj)? || !is_worn(bot, obj) {
-            return Err(ScriptError::Failed(format!("could not wear the uniform {name} at {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("could not wear the uniform {name}")));
         }
         bot.log(&format!("wearing {name} for the guild door"));
     }

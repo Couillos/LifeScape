@@ -129,35 +129,106 @@ impl Error {
     }
 }
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Error {
+    /// Stable kind word: the variant name; a `TravelFailure` reports its
+    /// travel kind (`NoRoute`, `StepRefused`...). The errors page groups by it.
+    pub fn kind(&self) -> &'static str {
         match self {
-            Error::Io(detail) => write!(formatter, "io: {detail}"),
-            Error::Login(detail) => write!(formatter, "login: {detail}"),
-            Error::Protocol(detail) => write!(formatter, "protocol: {detail}"),
-            Error::Unreachable(detail) => write!(formatter, "unreachable: {detail}"),
-            Error::State(detail) => write!(formatter, "state: {detail}"),
-            Error::Timeout(detail) => write!(formatter, "timeout: {detail}"),
-            Error::NeverStill(detail) => write!(formatter, "never still: {detail}"),
-            Error::Interrupted(detail) => write!(formatter, "interrupted: {detail}"),
-            Error::Travel(detail) => write!(formatter, "travel: {detail}"),
-            Error::StepRefused(detail) => write!(formatter, "step refused: {detail}"),
-            Error::DoorDidNotOpen(detail) => write!(formatter, "door did not open: {detail}"),
-            Error::RideDidNotMove(detail) => write!(formatter, "ride did not move: {detail}"),
-            Error::RideWrongDestination(detail) => write!(formatter, "ride wrong destination: {detail}"),
-            Error::NeedsDialogueChoice(detail) => write!(formatter, "needs dialogue choice: {detail}"),
-            Error::Blocked { missing } => write!(formatter, "blocked, missing: {}", missing.join(", ")),
-            Error::TravelFailure(failure) => write!(
-                formatter,
-                "travel failure {} seg={:?} at {:?} t={} expected={} observed={} dossier={:?}",
+            Error::Io(_) => "Io",
+            Error::Login(_) => "Login",
+            Error::Protocol(_) => "Protocol",
+            Error::Unreachable(_) => "Unreachable",
+            Error::State(_) => "State",
+            Error::Timeout(_) => "Timeout",
+            Error::NeverStill(_) => "NeverStill",
+            Error::Interrupted(_) => "Interrupted",
+            Error::Travel(_) => "Travel",
+            Error::StepRefused(_) => "StepRefused",
+            Error::DoorDidNotOpen(_) => "DoorDidNotOpen",
+            Error::RideDidNotMove(_) => "RideDidNotMove",
+            Error::RideWrongDestination(_) => "RideWrongDestination",
+            Error::NeedsDialogueChoice(_) => "NeedsDialogueChoice",
+            Error::Blocked { .. } => "Blocked",
+            Error::TravelFailure(failure) => failure.kind.as_str(),
+        }
+    }
+
+    /// The word `Display` writes before the detail.
+    fn prefix(&self) -> &'static str {
+        match self {
+            Error::Io(_) => "io",
+            Error::Login(_) => "login",
+            Error::Protocol(_) => "protocol",
+            Error::Unreachable(_) => "unreachable",
+            Error::State(_) => "state",
+            Error::Timeout(_) => "timeout",
+            Error::NeverStill(_) => "never still",
+            Error::Interrupted(_) => "interrupted",
+            Error::Travel(_) => "travel",
+            Error::StepRefused(_) => "step refused",
+            Error::DoorDidNotOpen(_) => "door did not open",
+            Error::RideDidNotMove(_) => "ride did not move",
+            Error::RideWrongDestination(_) => "ride wrong destination",
+            Error::NeedsDialogueChoice(_) => "needs dialogue choice",
+            Error::Blocked { .. } => "blocked, missing",
+            Error::TravelFailure(_) => "travel failure",
+        }
+    }
+
+    /// The text without the type prefix (`Display` is `<prefix>: <detail>`,
+    /// except a travel failure, which reads `travel failure <detail>` with
+    /// its travel kind first in the detail).
+    pub fn detail(&self) -> String {
+        match self {
+            Error::Io(text)
+            | Error::Login(text)
+            | Error::Protocol(text)
+            | Error::Unreachable(text)
+            | Error::State(text)
+            | Error::Timeout(text)
+            | Error::NeverStill(text)
+            | Error::Interrupted(text)
+            | Error::Travel(text)
+            | Error::StepRefused(text)
+            | Error::DoorDidNotOpen(text)
+            | Error::RideDidNotMove(text)
+            | Error::RideWrongDestination(text)
+            | Error::NeedsDialogueChoice(text) => text.clone(),
+            Error::Blocked { missing } => missing.join(", "),
+            Error::TravelFailure(failure) => format!(
+                "{} seg={:?} at {} t={} expected={} observed={} dossier={:?}",
                 failure.kind.as_str(),
                 failure.segment_index,
-                failure.position,
+                crate::logline::pos(failure.position.0, failure.position.1, failure.position.2),
                 failure.tick,
                 failure.expected,
                 failure.observed,
                 failure.dossier,
             ),
+        }
+    }
+
+    /// The text to embed as the cause inside another error of kind
+    /// `outer`: the bare detail when it is the same kind (so no
+    /// `step refused: ...; step refused: ...`), else the full display.
+    pub fn cause_text(&self, outer: &str) -> String {
+        if self.kind() == outer { self.detail() } else { self.to_string() }
+    }
+
+    /// Replay dossier path of a travel failure, when one was written.
+    pub fn dossier_path(&self) -> Option<&std::path::Path> {
+        match self {
+            Error::TravelFailure(failure) => failure.dossier.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::TravelFailure(_) => write!(formatter, "{} {}", self.prefix(), self.detail()),
+            _ => write!(formatter, "{}: {}", self.prefix(), self.detail()),
         }
     }
 }
@@ -188,4 +259,68 @@ pub fn is_interrupted(error: &Error) -> bool {
 /// instead of retrying the same action.
 pub fn is_blocked(error: &Error) -> bool {
     matches!(error, Error::Blocked { .. })
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    fn failure(kind: TravelErrorKind) -> Error {
+        Error::TravelFailure(TravelError {
+            kind,
+            segment_index: Some(2),
+            position: (3200, 3210, 0),
+            tick: 9,
+            expected: "e".to_string(),
+            observed: "o".to_string(),
+            dossier: Some(std::path::PathBuf::from("run/failures/a-9.json")),
+            missing: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn each_variant_reports_its_own_kind_and_a_single_prefix() {
+        let cases: Vec<(Error, &str, &str)> = vec![
+            (Error::Io("x".into()), "Io", "io: x"),
+            (Error::Login("x".into()), "Login", "login: x"),
+            (Error::Protocol("x".into()), "Protocol", "protocol: x"),
+            (Error::Unreachable("x".into()), "Unreachable", "unreachable: x"),
+            (Error::State("x".into()), "State", "state: x"),
+            (Error::Timeout("x".into()), "Timeout", "timeout: x"),
+            (Error::NeverStill("x".into()), "NeverStill", "never still: x"),
+            (Error::Interrupted("x".into()), "Interrupted", "interrupted: x"),
+            (Error::Travel("x".into()), "Travel", "travel: x"),
+            (Error::StepRefused("x".into()), "StepRefused", "step refused: x"),
+            (Error::DoorDidNotOpen("x".into()), "DoorDidNotOpen", "door did not open: x"),
+            (Error::RideDidNotMove("x".into()), "RideDidNotMove", "ride did not move: x"),
+            (Error::RideWrongDestination("x".into()), "RideWrongDestination", "ride wrong destination: x"),
+            (Error::NeedsDialogueChoice("x".into()), "NeedsDialogueChoice", "needs dialogue choice: x"),
+        ];
+        for (error, kind, display) in cases {
+            assert_eq!(error.kind(), kind);
+            assert_eq!(error.detail(), "x");
+            assert_eq!(error.to_string(), display);
+        }
+        let blocked = Error::Blocked { missing: vec!["axe".into(), "coins:5".into()] };
+        assert_eq!((blocked.kind(), blocked.detail().as_str()), ("Blocked", "axe, coins:5"));
+        assert_eq!(blocked.to_string(), "blocked, missing: axe, coins:5");
+    }
+
+    #[test]
+    fn a_travel_failure_reports_its_travel_kind() {
+        let error = failure(TravelErrorKind::NoRoute);
+        assert_eq!(error.kind(), "NoRoute");
+        assert!(error.detail().starts_with("NoRoute seg=Some(2) at (3200,3210,0) t=9"));
+        assert!(error.to_string().starts_with("travel failure NoRoute seg="));
+        assert_eq!(error.dossier_path().and_then(|path| path.to_str()), Some("run/failures/a-9.json"));
+        assert_eq!(failure(TravelErrorKind::StepRefused).kind(), "StepRefused");
+        assert!(Error::Io("x".into()).dossier_path().is_none());
+    }
+
+    #[test]
+    fn a_nested_cause_of_the_same_kind_drops_its_prefix() {
+        let inner = Error::StepRefused("wanted (1,2,0)".into());
+        assert_eq!(inner.cause_text("StepRefused"), "wanted (1,2,0)");
+        assert_eq!(inner.cause_text("Timeout"), "step refused: wanted (1,2,0)");
+    }
 }

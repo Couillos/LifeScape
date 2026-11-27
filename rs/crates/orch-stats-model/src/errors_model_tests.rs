@@ -1,5 +1,6 @@
 use super::*;
 use lifescape_json::{self as json, object, str_value, Value};
+use lifescape_orch_core::incident::BrainIncident;
 
 fn no_zone(_pos_x: i64, _pos_z: i64) -> String {
     String::new()
@@ -177,41 +178,158 @@ fn deal_row_groups_by_reason_and_item() {
     assert_eq!(row.source_ref.as_deref(), Some("deal:42"));
 }
 
+/// The line parser the collector used before typed incidents (kept here
+/// only to prove `from_incident` rows keep today's signatures):
+/// node abandons, stuck graphs and goals, skill bans, revive caps.
+/// Position and zone are filled by the caller (the job's live state).
+pub fn from_brain_line(line: &str, clock: i64) -> Option<ErrorRecord> {
+    let rest = line.strip_prefix("brain ")?;
+    let (account, rest) = rest.split_once(": ")?;
+    if account.is_empty() || account.contains(' ') {
+        return None;
+    }
+    let mut row = ErrorRecord {
+        clock,
+        source: "brain".to_string(),
+        account: account.to_string(),
+        message: clip(rest, MESSAGE_CAP),
+        ..ErrorRecord::default()
+    };
+    if rest.starts_with("graph stuck") {
+        row.kind = "graph_stuck".to_string();
+        row.signature = "graph stuck, nothing left to run".to_string();
+        return Some(row);
+    }
+    if rest.starts_with("goal stuck") {
+        row.kind = "goal_stuck".to_string();
+        row.signature = signature(rest, account);
+        return Some(row);
+    }
+    // `nX no progress: …` (brain_fold: windows of a node without
+    // progress toward it, the report itself was not empty).
+    if let Some((node, cause)) = rest.split_once(" no progress: ").filter(|(node, _)| node.starts_with('n') && !node.contains(' ')) {
+        row.kind = crate::report_progress::KIND.to_string();
+        row.node_id = node.to_string();
+        row.signature = format!("no progress: {}", signature(cause, account));
+        return Some(row);
+    }
+    // `idle <N>s without a script: <reasons>` (`brain_idle`): a brain-run
+    // bot idle past the alert threshold, with its last decisions.
+    if let Some((_, reasons)) = rest.strip_prefix("idle ").and_then(|tail| tail.split_once(crate::log_markers::ALERT_MARKER)) {
+        row.kind = "idle_bot".to_string();
+        let last = reasons.rsplit(" | ").next().unwrap_or(reasons);
+        row.signature = format!("idle without a script: {}", signature(last, account));
+        return Some(row);
+    }
+    // `stranded at (x,z,level): …` (`brain_stranded`): no route leaves
+    // the bot's tile, launches held, an operator decision.
+    if rest.starts_with(crate::log_markers::STRANDED_MARKER) {
+        row.kind = "stranded".to_string();
+        row.signature = signature(rest, account);
+        return Some(row);
+    }
+    if rest.starts_with("revive cap reached") {
+        row.kind = "revive_cap".to_string();
+        row.signature = signature(rest, account);
+        return Some(row);
+    }
+    if let Some(skill_part) = rest.strip_prefix("skill ") {
+        let (skill, after) = skill_part.split_once(' ')?;
+        if !after.starts_with("banned") {
+            return None;
+        }
+        row.kind = "skill_banned".to_string();
+        row.script = skill.to_string();
+        let cause = after.split_once(": ").map(|(_, cause)| cause).unwrap_or(after);
+        row.signature = format!("skill {skill} banned: {}", signature(cause, account));
+        return Some(row);
+    }
+    let marker = " -> abandoned (";
+    let cut = rest.find(marker)?;
+    let head = &rest[..cut];
+    let (node, outcome) = head.split_once(' ')?;
+    if !node.starts_with('n') {
+        return None;
+    }
+    let tail = &rest[cut + marker.len()..];
+    let cause = tail.split_once(") ").map(|(_, cause)| cause).unwrap_or("");
+    let cause = if cause.is_empty() { outcome } else { cause };
+    row.kind = "abandoned".to_string();
+    row.node_id = node.to_string();
+    row.signature = signature(cause, account);
+    row.message = clip(cause, MESSAGE_CAP);
+    Some(row)
+}
+
+
+fn incident_row(incident: &BrainIncident, clock: i64) -> ErrorRecord {
+    from_incident(incident, clock)
+}
+
+/// Every kind of incident gives the row the daemon line gave, kind,
+/// signature, node, skill and message included (existing groups keep
+/// their signatures).
 #[test]
-fn brain_lines_parse_abandon_stuck_and_ban() {
-    let abandon = from_brain_line(
-        r#"brain bct5rxpg: n33 Failure("exit: run returned 1") -> abandoned (failures 3/3 blocks 0) exit: run returned 1"#,
-        10,
-    )
-    .expect("abandon");
-    assert_eq!(abandon.kind, "abandoned");
-    assert_eq!(abandon.node_id, "n33");
-    assert_eq!(abandon.account, "bct5rxpg");
+fn incidents_give_the_rows_of_their_daemon_lines() {
+    let incidents = vec![
+        BrainIncident::abandoned("bct5rxpg", "n33", r#"Failure("exit: run returned 1")"#, "failures 3/3 blocks 0", "exit: run returned 1"),
+        BrainIncident::abandoned("bct5rxpg", "n34", r#"Contract("x")"#, "failures 1/3 blocks 0", ""),
+        BrainIncident::graph_stuck("will_field", "n1=Blocked: missing bronze_arrow"),
+        BrainIncident::goal_stuck_next("harry_page", "defence 45"),
+        BrainIncident::no_progress("harry_page", "n133", "3 budget windows in a row without progress toward the node"),
+        BrainIncident::idle_bot(
+            "ryan_mason",
+            312,
+            "n19 blocked at resolve (missing:airrune) -> pending | n20 blocked at resolve (missing:combat:43) -> pending",
+        ),
+        BrainIncident::stranded("t05", (3032, 3214, 1), "no route leaves this tile, launches held"),
+        BrainIncident::revive_cap("t05", 3),
+        BrainIncident::skill_banned("t05", "fishing", 6000, "failed", "n4", "no fishing water in range of (0, 3200, 3300) (level 1)"),
+    ];
+    for incident in incidents {
+        let line = incident.line();
+        let old = from_brain_line(&line, 10).unwrap_or_else(|| panic!("the old parser read {line}"));
+        let new = incident_row(&incident, 10);
+        assert_eq!(new, old, "{line}");
+    }
+}
+
+/// The cause-bearing `goal <label> stuck: <cause>` line was never
+/// collected (the old reader only knew `goal stuck -> next goal`); it is a
+/// new, more informative group.
+#[test]
+fn a_goal_stuck_with_its_cause_is_a_goal_stuck_row() {
+    let incident = BrainIncident::goal_stuck("harry_page", "defence 45", "mining failed at (3, 4, 5)");
+    assert!(from_brain_line(&incident.line(), 1).is_none(), "the text reader skipped it");
+    let row = incident_row(&incident, 1);
+    assert_eq!(row.kind, "goal_stuck");
+    assert_eq!(row.signature, "goal defence # stuck: mining failed at (#,#,#)");
+}
+
+#[test]
+fn incident_rows_read_as_the_errors_page_expects() {
+    let abandon = incident_row(&BrainIncident::abandoned("bct5rxpg", "n33", r#"Failure("exit: run returned 1")"#, "failures 3/3 blocks 0", "exit: run returned 1"), 10);
+    assert_eq!((abandon.kind.as_str(), abandon.node_id.as_str(), abandon.source.as_str()), ("abandoned", "n33", "brain"));
     assert_eq!(abandon.message, "exit: run returned 1");
     assert_eq!(abandon.signature, "exit: run returned #");
-    let stuck = from_brain_line("brain will_field: graph stuck, nothing left to run; abandoned: n1=Blocked: missing bronze_arrow", 10).expect("stuck");
-    assert_eq!(stuck.kind, "graph_stuck");
-    assert_eq!(stuck.signature, "graph stuck, nothing left to run");
-    let ban = from_brain_line("brain t05: skill fishing banned 6000 ticks: failed: no fishing water in range of (0, 3200, 3300) (level 1)", 10).expect("ban");
-    assert_eq!(ban.kind, "skill_banned");
-    assert_eq!(ban.script, "fishing");
-    assert_eq!(ban.signature, "skill fishing banned: failed: no fishing water in range of (#,#,#) (level #)");
-    let goal = from_brain_line("brain harry_page: goal stuck -> next goal defence 45", 10).expect("goal");
-    assert_eq!(goal.kind, "goal_stuck");
-    assert!(from_brain_line("brain t05: n12 Failure(\"x\") -> ready (failures 1/3 blocks 0) x", 10).is_none(), "retries are not abandons");
-    assert!(from_brain_line("brain t05: normalize n31 abandoned: dependency n33 abandoned", 10).is_none(), "cascades skipped");
-    assert!(from_brain_line("brain t05: folded report stop=failed", 10).is_none());
-    assert!(from_brain_line("job t05: event x", 10).is_none());
-    // The idle detector (`brain_idle`): one row per alert, grouped by the
-    // last brain decision.
-    let idle = from_brain_line(
-        "brain ryan_mason: idle 312s without a script: n19 blocked at resolve (missing:airrune) -> pending | n20 blocked at resolve (missing:combat:43) -> pending",
-        10,
-    )
-    .expect("idle");
-    assert_eq!(idle.kind, "idle_bot");
-    assert_eq!(idle.account, "ryan_mason");
+    let ban = incident_row(&BrainIncident::skill_banned("t05", "fishing", 6000, "failed", "n4", "no water at (0, 3200, 3300) (level 1)"), 10);
+    assert_eq!((ban.kind.as_str(), ban.script.as_str()), ("skill_banned", "fishing"));
+    assert_eq!(ban.signature, "skill fishing banned: failed (node n#, no water at (#,#,#) (level #))");
+    let stuck = incident_row(&BrainIncident::graph_stuck("will_field", "n1=x"), 10);
+    assert_eq!((stuck.kind.as_str(), stuck.signature.as_str()), ("graph_stuck", "graph stuck, nothing left to run"));
+    let idle = incident_row(&BrainIncident::idle_bot("ryan_mason", 312, "a | n20 blocked at resolve (missing:combat:43) -> pending"), 10);
     assert_eq!(idle.signature, "idle without a script: n# blocked at resolve (missing:combat:#) -> pending");
+    let progress = incident_row(&BrainIncident::no_progress("harry_page", "n133", "3 windows"), 5);
+    assert_eq!((progress.kind.as_str(), progress.node_id.as_str()), (crate::report_progress::KIND, "n133"));
+}
+
+#[test]
+fn an_event_frame_dossier_is_kept_on_the_row() {
+    let frame = json::parse(r#"{"kind":"script_error","script":"mining","message":"x","at":[0,1,2],"dossier":"run/failures/t01-9.json"}"#).unwrap();
+    let row = from_event("t01", &frame, 1, &no_zone).expect("row");
+    assert_eq!(row.dossier, "run/failures/t01-9.json");
+    let bare = json::parse(r#"{"kind":"script_error","script":"mining","message":"x","at":[0,1,2]}"#).unwrap();
+    assert_eq!(from_event("t01", &bare, 1, &no_zone).expect("row").dossier, "");
 }
 
 #[test]
@@ -237,8 +355,6 @@ fn silent_loops_are_no_progress_rows() {
     assert!(from_idle_report("harry_page", &working, None, 1_000, &no_zone).is_none());
     assert_eq!(script_kind("failed: no progress: pottery 3 loads in a row produced nothing"), "no_progress");
     assert_eq!(script_kind("failed: mine failed"), "Failed");
-    let line = from_brain_line("brain harry_page: n133 no progress: 3 budget windows in a row without progress toward the node", 5).expect("row");
-    assert_eq!((line.kind.as_str(), line.node_id.as_str()), ("no_progress", "n133"));
 }
 
 #[test]
@@ -271,4 +387,53 @@ fn classify_stop_splits_a_stock_out_from_a_block() {
     assert_eq!(stop_of(r#"{"activity":"smelt","flows":[{"cause":"product","name":"Steel bar","qty":5}],"missing":["level:smithing:40"],"stop":"blocked"}"#), "blocked");
     assert_eq!(stop_of(r#"{"activity":"mining","flows":[{"cause":"product","name":"Ore","qty":5}],"missing":["contended:3047,9735,0"],"stop":"blocked"}"#), "blocked");
     assert_eq!(stop_of(r#"{"activity":"smelt","flows":[{"cause":"product","name":"Steel bar","qty":5}],"stop":"goal_reached"}"#), "goal_reached");
+}
+
+fn script_error_frame(message: &str, err_kind: Option<&str>) -> Value {
+    let mut fields = vec![
+        ("kind", str_value("script_error")),
+        ("script", str_value("melee")),
+        ("message", str_value(message)),
+        ("at", Value::Arr(vec![Value::Int(0), Value::Int(3250), Value::Int(3270)])),
+    ];
+    if let Some(kind) = err_kind {
+        fields.push(("err_kind", str_value(kind)));
+    }
+    object(fields)
+}
+
+#[test]
+fn a_typed_event_files_under_its_own_kind_per_sdk_variant() {
+    for kind in [
+        "Io", "Login", "Protocol", "Unreachable", "State", "Timeout", "NeverStill", "Interrupted", "Travel", "StepRefused",
+        "DoorDidNotOpen", "RideDidNotMove", "RideWrongDestination", "NeedsDialogueChoice", "NoRoute", "Failed", "Usage", "Blocked", "no_progress",
+    ] {
+        let row = from_event("t01", &script_error_frame("whatever text", Some(kind)), 1_000, &town).expect("row");
+        assert_eq!(row.kind, kind);
+    }
+}
+
+#[test]
+fn an_old_event_without_the_typed_fields_classifies_as_before() {
+    let kind = |message: &str| from_event("t01", &script_error_frame(message, None), 1_000, &town).expect("row").kind;
+    assert_eq!(kind("sdk: timeout: walk timed out"), "Sdk");
+    assert_eq!(kind("failed: no cow"), "Failed");
+    assert_eq!(kind("failed: no progress: 4800 logs"), crate::report_progress::KIND);
+    assert_eq!(kind("usage: bad arg"), "Usage");
+    assert_eq!(kind("blocked, missing: axe"), "Blocked");
+    let row = from_event("t01", &script_error_frame("failed: no cow near (0, 3250, 3270)", None), 1_000, &town).expect("row");
+    assert_eq!(row.signature, signature("failed: no cow near (0, 3250, 3270)", "t01"));
+}
+
+#[test]
+fn a_report_uses_the_error_kind_when_present() {
+    let report = |error: Vec<(&str, Value)>| {
+        object(vec![("stop", str_value("failed")), ("script", str_value("walk")), ("error", object(error))])
+    };
+    let typed = report(vec![("type", str_value("Sdk")), ("kind", str_value("StepRefused")), ("message", str_value("step refused: x"))]);
+    let (outcome, row) = from_report("t01", &typed, None, 5_000, &no_zone).expect("failed report");
+    assert_eq!((row.kind.as_str(), outcome.kind.as_str()), ("StepRefused", "StepRefused"));
+    let old = report(vec![("type", str_value("Sdk")), ("message", str_value("sdk: step refused: x"))]);
+    let (_, row) = from_report("t01", &old, None, 5_000, &no_zone).expect("old report");
+    assert_eq!(row.kind, "Sdk");
 }

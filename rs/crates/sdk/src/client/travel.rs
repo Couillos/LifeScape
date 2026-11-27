@@ -220,8 +220,8 @@ impl Bot {
             // past that the leg's own stall watch decides.
             let here = Tile { x: self.world.x, z: self.world.z, level: self.world.level };
             if !replanned && super::travel_here::drifted(from, here) {
-                self.log(&format!(
-                    "nav plan: bot moved ({},{},{}) -> ({},{},{}) during the round trip, replanning once from here",
+                self.nav(crate::logline::Level::Warn, &format!(
+                    "plan: bot moved ({},{},{}) -> ({},{},{}) during the round trip, replanning once from here",
                     from.x, from.z, from.level, here.x, here.z, here.level,
                 ));
                 replanned = true;
@@ -314,8 +314,8 @@ impl Bot {
         // contract, the run maps this to `Interrupted` like before.
         if !self.plan_yield() {
             return RemoteOutcome::Interrupted(format!(
-                "plan aborted at {:?}",
-                self.position()
+                "plan aborted at {}",
+                crate::logline::pos_lxz(self.position())
             ));
         }
         let mut resubmits = 0u32;
@@ -380,8 +380,8 @@ impl Bot {
                         // connections than the old 2 ms poll loop).
                         if !self.plan_yield() {
                             return RemoteOutcome::Interrupted(format!(
-                                "plan aborted at {:?}",
-                                self.position()
+                                "plan aborted at {}",
+                                crate::logline::pos_lxz(self.position())
                             ));
                         }
                         continue;
@@ -403,9 +403,9 @@ impl Bot {
                     // 1071): a stall, retried inside the service guard.
                     if super::service_wait::service_stalled(&error) {
                         stalls += 1;
-                        self.log(&format!("plan: service stalled ({error}), retry {stalls}"));
+                        self.nav(crate::logline::Level::Warn, &format!("plan: service stalled ({error}), retry {stalls}"));
                         if !self.plan_yield() {
-                            return RemoteOutcome::Interrupted(format!("plan aborted at {:?}", self.position()));
+                            return RemoteOutcome::Interrupted(format!("plan aborted at {}", crate::logline::pos_lxz(self.position())));
                         }
                         continue;
                     }
@@ -419,7 +419,7 @@ impl Bot {
     /// dossier-carrying error (wrapper, not fork).
     pub(crate) fn fail_no_route(&mut self, from: Tile, dest: Tile, options: &NavOptions, no: NoRoute) -> Error {
         if no.reason == NoRouteReason::Aborted {
-            return Error::Interrupted(format!("plan aborted at {:?}", self.position()));
+            return Error::Interrupted(format!("plan aborted at {}", crate::logline::pos_lxz(self.position())));
         }
         let mut blocked: Vec<String> =
             no.blocked_by_requirements.iter().map(|(edge, tags)| format!("{edge:?} missing {tags:?}")).collect();
@@ -462,20 +462,20 @@ impl Bot {
     match hook(self, &info) {
         LegVerdict::Continue => Ok(()),
         LegVerdict::Fled => Err(Error::StepRefused(format!(
-            "{FLED_MARK} at {:?} after leg {}/{}",
-            self.position(),
+            "{FLED_MARK} at {} after leg {}/{}",
+            crate::logline::pos_lxz(self.position()),
             info.seg_index + 1,
             info.seg_total,
         ))),
         LegVerdict::RandomEvent => Err(Error::Unreachable(format!(
-            "random event between legs at {:?} after leg {}/{}",
-            self.position(),
+            "random event between legs at {} after leg {}/{}",
+            crate::logline::pos_lxz(self.position()),
             info.seg_index + 1,
             info.seg_total,
         ))),
         LegVerdict::Dead => Err(Error::Unreachable(format!(
-            "dead between legs at {:?} after leg {}/{}",
-            self.position(),
+            "dead between legs at {} after leg {}/{}",
+            crate::logline::pos_lxz(self.position()),
             info.seg_index + 1,
             info.seg_total,
         ))),
@@ -491,12 +491,12 @@ impl Bot {
     /// say whether the socket or the operator stopped it.
     pub(crate) fn plan_yield(&mut self) -> bool {
         if let Err(err) = self.keepalive_if_due() {
-            self.log(&format!("plan yield: no keepalive ({err}), aborting"));
+            self.nav(crate::logline::Level::Warn, &format!("plan yield: no keepalive ({err}), aborting"));
             return false;
         }
         if let Some(hook) = self.on_pump.clone() {
             if !hook(self) {
-                self.log("plan yield: stopped by operator hook, aborting");
+                self.nav(crate::logline::Level::Warn, "plan yield: stopped by operator hook, aborting");
                 return false;
             }
         }
@@ -783,8 +783,8 @@ impl Bot {
         }
         self.route = trace;
         self.route_target = Some((dest.x, dest.z));
-        self.log(&format!(
-            "nav plan {} segments cost {} from ({},{},{}) to ({},{},{}){}",
+        self.nav(crate::logline::Level::Info, &format!(
+            "plan {} segments cost {} from ({},{},{}) to ({},{},{}){}",
             plan.segments.len(),
             plan.cost,
             self.world.x,
@@ -813,8 +813,8 @@ impl Bot {
     ) -> Result<()> {
         // Counted from the server's tick: the plan just blocked us.
         let mut deadline = self.walk_deadline(timeout)?;
-        self.log(&format!(
-            "nav timing options={}ms plan={}ms{}",
+        self.nav(crate::logline::Level::Info, &format!(
+            "timing options={}ms plan={}ms{}",
             timings.options_ms,
             timings.plan_ms,
             timings.service_ms.map(|ms| format!(" service={ms}ms")).unwrap_or_default(),
@@ -853,11 +853,11 @@ impl Bot {
                     // The pause billed its own ticks: the trip gets a fresh
                     // budget from here.
                     deadline = self.walk_deadline(timeout)?;
-                    self.log(&format!("nav seg {}/{segments} cut by a market pause at {:?} ({err}), replanning from here", failed + 1, self.position()));
+                    self.nav(crate::logline::Level::Warn, &format!("seg {}/{segments} cut by a market pause at {} ({err}), replanning from here", failed + 1, crate::logline::pos_lxz(self.position())));
                     err
                 } else {
                     let first = self.fail(start, dest, &options, Some(&plan), Some(failed), &expected, &err);
-                    self.log(&format!("nav fail seg {}/{segments} at {:?}: {err} (dossier: {})", failed + 1, self.position(), dossier_text(&first)));
+                    self.nav(crate::logline::Level::Warn, &format!("fail seg {}/{segments} at {}: {err} (dossier: {})", failed + 1, crate::logline::pos_lxz(self.position()), dossier_text(&first)));
                     first
                 };
                 if let Some(edge) = edge {
@@ -874,10 +874,10 @@ impl Bot {
                 let retry = match replanned {
                     RemoteOutcome::Ready(retry, _) => retry,
                     RemoteOutcome::NoRoute(no) if no.reason == NoRouteReason::Aborted => {
-                        return Err(Error::Interrupted(format!("replan aborted at {:?}", self.position())));
+                        return Err(Error::Interrupted(format!("replan aborted at {}", crate::logline::pos_lxz(self.position()))));
                     }
                     RemoteOutcome::NoRoute(no) => {
-                        self.log(&format!("nav replan: {} (original failure stands)", no.reason.as_str()));
+                        self.nav(crate::logline::Level::Warn, &format!("replan: {} (original failure stands)", no.reason.as_str()));
                         return Err(first);
                     }
                     RemoteOutcome::Interrupted(message) => return Err(Error::Interrupted(message)),
@@ -886,8 +886,8 @@ impl Bot {
                     }
                     RemoteOutcome::Session(error) => return Err(error),
                 };
-                self.log(&format!(
-                    "nav replan {} segments cost {} in {}ms",
+                self.nav(crate::logline::Level::Warn, &format!(
+                    "replan {} segments cost {} in {}ms",
                     retry.segments.len(),
                     retry.cost,
                     replan_start.elapsed().as_millis(),
@@ -937,16 +937,16 @@ impl Bot {
                 Segment::Custom { edge, stand, expect } => self.exec_custom(edge, *stand, *expect, deadline),
             };
             match outcome {
-                Ok(()) => self.log(&format!(
-                    "nav seg {}/{} {} -> ok en {} ticks",
+                Ok(()) => self.nav(crate::logline::Level::Info, &format!(
+                    "seg {}/{} {} -> ok en {} ticks",
                     index + 1,
                     total,
                     summary,
                     self.world.ticks.saturating_sub(started),
                 )),
                 Err(err) => {
-                    self.log(&format!(
-                        "nav seg {}/{} {} -> FAIL {err} en {} ticks",
+                    self.nav(crate::logline::Level::Warn, &format!(
+                        "seg {}/{} {} -> FAIL {err} en {} ticks",
                         index + 1,
                         total,
                         summary,
@@ -967,7 +967,7 @@ impl Bot {
                     Segment::Custom { .. } => "custom",
                 };
                 if let Err(err) = self.check_legs(LegInfo { seg_index: index, seg_total: plan.segments.len(), kind }) {
-                    self.log(&format!("nav legs {kind} {}/{} -> {err}", index + 1, plan.segments.len()));
+                    self.nav(crate::logline::Level::Warn, &format!("legs {kind} {}/{} -> {err}", index + 1, plan.segments.len()));
                     self.clear_plan_doors();
                     return Err((index + 1, err));
                 }
@@ -989,7 +989,7 @@ impl Bot {
         let mut leg_no = 0usize;
         while !pending.is_empty() {
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("walk timed out at {:?}", self.position())));
+                return Err(Error::Timeout(format!("walk timed out at {}", crate::logline::pos_lxz(self.position()))));
             }
             let mut end = pending.len().min(STEP_CAP);
             // An open door leaf across a marked edge (`door_leaf`): close
@@ -1012,7 +1012,7 @@ impl Bot {
                     return Err(err);
                 }
                 if self.world.ticks > deadline {
-                    return Err(Error::Timeout(format!("walk timed out at {:?}", self.position())));
+                    return Err(Error::Timeout(format!("walk timed out at {}", crate::logline::pos_lxz(self.position()))));
                 }
                 return Err(self.refused(&pending, &err));
             }
@@ -1025,8 +1025,8 @@ impl Bot {
                 // nothing); a second miss returns this to the caller.
                 None => {
                     return Err(Error::StepRefused(format!(
-                        "walk left the leg at {:?}, want {pending:?}; last game: {}",
-                        self.position(),
+                        "walk left the leg at {}, want {pending:?}; last game: {}",
+                        crate::logline::pos_lxz(self.position()),
                         last_message(self),
                     )));
                 }
@@ -1040,8 +1040,8 @@ impl Bot {
         let last = tiles[tiles.len() - 1];
         if (self.world.x, self.world.z, self.world.level) != (last.x, last.z, last.level) {
             return Err(Error::StepRefused(format!(
-                "walk ended at {:?}, want ({},{},{}); last game: {}",
-                self.position(),
+                "walk ended at {}, want ({},{},{}); last game: {}",
+                crate::logline::pos_lxz(self.position()),
                 last.x,
                 last.z,
                 last.level,
@@ -1058,7 +1058,7 @@ impl Bot {
     fn refused(&mut self, pending: &[(i32, i32)], cause: &Error) -> Error {
         let start = (self.world.x, self.world.z, self.world.level);
         if let Some(suspect) = self.suspect_tile(pending, start) {
-            return Error::StepRefused(format!("{}; walk: {cause}; last game: {}", suspect, last_message(self)));
+            return Error::StepRefused(format!("{}; walk: {}; last game: {}", suspect, cause.cause_text("StepRefused"), last_message(self)));
         }
         let live = pending.first().map(|(x, z)| self.world.loc_at(*x, *z, start.2));
         let tile = pending.first().map(|(x, z)| (*x, *z, start.2));
@@ -1066,12 +1066,13 @@ impl Bot {
             None => None,
             Some(tile) => match self.tiles_flags(std::slice::from_ref(&tile)) {
                 Ok(rows) => rows.into_iter().next().map(|row| row.flags),
-                Err(error) => return Error::Travel(format!("nav-down: {error}")),
+                Err(error) => return Error::Travel(error.cause_text("Travel")),
             },
         };
         Error::StepRefused(format!(
-            "{}; walk: {cause}; last game: {}",
+            "{}; walk: {}; last game: {}",
             Self::refused_line(pending, start, live.flatten(), flags),
+            cause.cause_text("StepRefused"),
             last_message(self),
         ))
     }
@@ -1099,12 +1100,12 @@ impl Bot {
         }
         if (self.world.x, self.world.z, self.world.level) != (stand.x, stand.z, stand.level) {
             return Err(Error::StepRefused(format!(
-                "door loc {}: off stand ({},{},{}) at {:?}",
-                door.loc, stand.x, stand.z, stand.level, self.position(),
+                "door loc {}: off stand ({},{},{}) at {}",
+                door.loc, stand.x, stand.z, stand.level, crate::logline::pos_lxz(self.position()),
             )));
         }
         if self.world.ticks > deadline {
-            return Err(Error::Timeout(format!("door loc {} timed out at {:?}", door.loc, self.position())));
+            return Err(Error::Timeout(format!("door loc {} timed out at {}", door.loc, crate::logline::pos_lxz(self.position()))));
         }
         // Already open: the live loc left the closed id (swapped away or
         // cleared). Step through at once, no click. A refused step means
@@ -1126,8 +1127,8 @@ impl Bot {
         }
         let open_op = door.open_op.ok_or_else(|| {
             Error::DoorDidNotOpen(format!(
-                "door loc {} at ({},{},{}) has no open op at {:?}; last game: {}",
-                door.loc, door.x, door.z, door.level, self.position(), last_message(self),
+                "door loc {} at ({},{},{}) has no open op at {}; last game: {}",
+                door.loc, door.x, door.z, door.level, crate::logline::pos_lxz(self.position()), last_message(self),
             ))
         })?;
         // One click only: the swing shows in the live loc within a few
@@ -1184,7 +1185,7 @@ impl Bot {
                 }
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("door loc {} timed out at {:?}", door.loc, self.position())));
+                return Err(Error::Timeout(format!("door loc {} timed out at {}", door.loc, crate::logline::pos_lxz(self.position()))));
             }
         }
         // Blind swing: live locs do not always stream, so the watch can
@@ -1195,8 +1196,8 @@ impl Bot {
             return Ok(());
         }
         Err(Error::DoorDidNotOpen(format!(
-            "door loc {} at ({},{},{}) never swung from {:?}; last game: {}",
-            door.loc, door.x, door.z, door.level, self.position(), last_message(self),
+            "door loc {} at ({},{},{}) never swung from {}; last game: {}",
+            door.loc, door.x, door.z, door.level, crate::logline::pos_lxz(self.position()), last_message(self),
         )))
     }
 
@@ -1235,8 +1236,8 @@ impl Bot {
             || (self.world.x, self.world.z, self.world.level) != (cross_to.x, cross_to.z, cross_to.level)
         {
             return Err(Error::DoorDidNotOpen(format!(
-                "door loc {} open but crossing to ({},{},{}) failed from {:?}; last game: {}",
-                door.loc, cross_to.x, cross_to.z, cross_to.level, self.position(), last_message(self),
+                "door loc {} open but crossing to ({},{},{}) failed from {}; last game: {}",
+                door.loc, cross_to.x, cross_to.z, cross_to.level, crate::logline::pos_lxz(self.position()), last_message(self),
             )));
         }
         Ok(())
@@ -1267,7 +1268,7 @@ impl Bot {
                 return self.settle_after_script();
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("door loc {} timed out at {:?}", door.loc, self.position())));
+                return Err(Error::Timeout(format!("door loc {} timed out at {}", door.loc, crate::logline::pos_lxz(self.position()))));
             }
         }
         self.op_loc(open_op, door.x, door.z, door.loc)?;
@@ -1278,12 +1279,12 @@ impl Bot {
                 return Ok(());
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("door loc {} timed out at {:?}", door.loc, self.position())));
+                return Err(Error::Timeout(format!("door loc {} timed out at {}", door.loc, crate::logline::pos_lxz(self.position()))));
             }
         }
         Err(Error::DoorDidNotOpen(format!(
-            "door loc {} at ({},{},{}) left us at {:?}, want ({},{},{}); last game: {}",
-            door.loc, door.x, door.z, door.level, self.position(), cross_to.x, cross_to.z, cross_to.level,
+            "door loc {} at ({},{},{}) left us at {}, want ({},{},{}); last game: {}",
+            door.loc, door.x, door.z, door.level, crate::logline::pos_lxz(self.position()), cross_to.x, cross_to.z, cross_to.level,
             last_message(self),
         )))
     }
@@ -1306,12 +1307,12 @@ impl Bot {
                 return self.step_door_through(door, cross_to, deadline);
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("door loc {} timed out at {:?}", door.loc, self.position())));
+                return Err(Error::Timeout(format!("door loc {} timed out at {}", door.loc, crate::logline::pos_lxz(self.position()))));
             }
         }
         Err(Error::DoorDidNotOpen(format!(
-            "toll door loc {} at ({},{},{}) left us at {:?}; last game: {}",
-            door.loc, door.x, door.z, door.level, self.position(), last_message(self),
+            "toll door loc {} at ({},{},{}) left us at {}; last game: {}",
+            door.loc, door.x, door.z, door.level, crate::logline::pos_lxz(self.position()), last_message(self),
         )))
     }
 
@@ -1353,8 +1354,8 @@ impl Bot {
                 None => {
                     if self.world.modal.is_some() && !self.allow_paid {
                         return Err(Error::DoorDidNotOpen(format!(
-                            "toll dialog at {:?} with paid paths off; last game: {}",
-                            self.position(),
+                            "toll dialog at {} with paid paths off; last game: {}",
+                            crate::logline::pos_lxz(self.position()),
                             last_message(self),
                         )));
                     }
@@ -1423,8 +1424,8 @@ impl Bot {
         }
         if !self.allow_paid {
             return Err(Error::DoorDidNotOpen(format!(
-                "toll dialog at {:?} with paid paths off: {}; last game: {}",
-                self.position(),
+                "toll dialog at {} with paid paths off: {}; last game: {}",
+                crate::logline::pos_lxz(self.position()),
                 options.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>().join(" / "),
                 last_message(self),
             )));
@@ -1435,8 +1436,8 @@ impl Bot {
         }) {
             Some((_, text)) => Ok(Some(text.clone())),
             None => Err(Error::DoorDidNotOpen(format!(
-                "toll dialog at {:?} has no yes/pay option: {}; last game: {}",
-                self.position(),
+                "toll dialog at {} has no yes/pay option: {}; last game: {}",
+                crate::logline::pos_lxz(self.position()),
                 options.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>().join(" / "),
                 last_message(self),
             ))),
@@ -1458,8 +1459,8 @@ impl Bot {
         if (self.world.x, self.world.z, self.world.level) != (stand.x, stand.z, stand.level) {
             self.exec_walk(&[stand], deadline).map_err(|_| {
                 Error::StepRefused(format!(
-                    "ride {}: off stand ({},{},{}) at {:?}",
-                    ride.name, stand.x, stand.z, stand.level, self.position(),
+                    "ride {}: off stand ({},{},{}) at {}",
+                    ride.name, stand.x, stand.z, stand.level, crate::logline::pos_lxz(self.position()),
                 ))
             })?;
         }
@@ -1469,7 +1470,7 @@ impl Bot {
                     if crate::error::is_interrupted(&err) || matches!(err, Error::Io(_) | Error::Login(_)) {
                         err
                     } else {
-                        Error::RideDidNotMove(format!("ride {}: pre-open click failed: {err}", ride.name))
+                        Error::RideDidNotMove(format!("ride {}: pre-open click failed: {}", ride.name, err.cause_text("RideDidNotMove")))
                     }
                 })?;
                 let watched = self.world.ticks + PRE_OPEN_WAIT;
@@ -1485,14 +1486,14 @@ impl Bot {
                 }
                 if !opened {
                     return Err(Error::RideDidNotMove(format!(
-                        "ride {}: lid loc {} never showed open state from {:?}; last game: {}",
-                        ride.name, open.loc, self.position(), last_message(self),
+                        "ride {}: lid loc {} never showed open state from {}; last game: {}",
+                        ride.name, open.loc, crate::logline::pos_lxz(self.position()), last_message(self),
                     )));
                 }
             }
         }
         if self.world.ticks > deadline {
-            return Err(Error::Timeout(format!("ride {} timed out at {:?}", ride.name, self.position())));
+            return Err(Error::Timeout(format!("ride {} timed out at {}", ride.name, crate::logline::pos_lxz(self.position()))));
         }
         // Click the loc origin (`ride_click`). The engine may walk a
         // step or two into reach first, so only a real jump (level
@@ -1510,9 +1511,9 @@ impl Bot {
                 let known = ride.needs_choice;
                 let prompt = options.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>().join(" / ");
                 return Err(Error::NeedsDialogueChoice(format!(
-                    "ride {} opened a choice at {:?}: {prompt}{}; last game: {}",
+                    "ride {} opened a choice at {}: {prompt}{}; last game: {}",
                     ride.name,
-                    self.position(),
+                    crate::logline::pos_lxz(self.position()),
                     if known { " (prober saw needs_choice, no recorded pick)" } else { "" },
                     last_message(self),
                 )));
@@ -1524,25 +1525,25 @@ impl Bot {
                 || (self.world.x - start.0).abs().max((self.world.z - start.1).abs()) > 2;
             if jumped {
                 return Err(Error::RideWrongDestination(format!(
-                    "ride {} landed at {:?}, want ({},{},{}); last game: {}",
-                    ride.name, self.position(), expect.x, expect.z, expect.level, last_message(self),
+                    "ride {} landed at {}, want ({},{},{}); last game: {}",
+                    ride.name, crate::logline::pos_lxz(self.position()), expect.x, expect.z, expect.level, last_message(self),
                 )));
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("ride {} timed out at {:?}", ride.name, self.position())));
+                return Err(Error::Timeout(format!("ride {} timed out at {}", ride.name, crate::logline::pos_lxz(self.position()))));
             }
         }
         if (self.world.x, self.world.z, self.world.level) == start {
             return Err(Error::RideDidNotMove(format!(
-                "ride {} never left {:?} in {RIDE_WAIT} ticks; last game: {}",
+                "ride {} never left {} in {RIDE_WAIT} ticks; last game: {}",
                 ride.name,
-                self.position(),
+                crate::logline::pos_lxz(self.position()),
                 last_message(self),
             )));
         }
         Err(Error::RideWrongDestination(format!(
-            "ride {} drifted to {:?}, want ({},{},{}); last game: {}",
-            ride.name, self.position(), expect.x, expect.z, expect.level, last_message(self),
+            "ride {} drifted to {}, want ({},{},{}); last game: {}",
+            ride.name, crate::logline::pos_lxz(self.position()), expect.x, expect.z, expect.level, last_message(self),
         )))
     }
 }
@@ -1692,8 +1693,8 @@ impl Bot {
         );
         let dossier = write_dossier_file(&self.username, tick, &value);
         match &dossier {
-            Some(path) => self.log(&format!("nav dossier {}", path.display())),
-            None => self.log("nav dossier unwritten (io error), error stands"),
+            Some(path) => self.nav(crate::logline::Level::Warn, &format!("dossier {}", path.display())),
+            None => self.nav(crate::logline::Level::Warn, "dossier unwritten (io error), error stands"),
         }
         if matches!(kind, TravelErrorKind::Io | TravelErrorKind::Interrupted) {
             return inner.clone();

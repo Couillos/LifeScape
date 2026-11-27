@@ -70,9 +70,14 @@ const CATCH_UP_CAP: usize = 4096;
 /// Trail marks kept for the failure dossier (one per moved/ticked pump).
 const TRAIL_CAP: usize = 256;
 
+pub use crate::logline::LineSink;
+
 /// High-level bot: login, pump ticks, act, read live state.
 pub struct Bot {
     conn: Connection,
+    /// Where formatted log lines go (the session's buffered sink); `None`
+    /// prints them on stdout (CLI, devtools, tests).
+    line_sink: Option<LineSink>,
     /// Live state, fed by every pumped frame. Scripts read it directly.
     pub world: World,
     /// Last intention shown by the orchestrator (`intend`).
@@ -255,6 +260,7 @@ pub struct Bot {
 impl Bot {
     pub fn new(host: &str, port: u16, pack_dir: &str, key_path: &str) -> Bot {
         Bot {
+            line_sink: None,
             conn: Connection::new(Duration::from_secs(10)),
             world: World::new(),
             intent: String::new(),
@@ -486,39 +492,43 @@ impl Bot {
         self.intent = intention.to_string();
     }
 
-    /// One-line action trace (session log): every game action the bot
-    /// sends, with wall clock and game tick. Carries its own stamp:
-    /// script `println!` bypasses the worker stamp, so the worker
-    /// cannot prefix it (the old comment promised it could).
-    /// Read-only for planning: never call this from a planning view.
-    pub fn act(&self, text: String) {
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|span| span.as_secs())
-            .unwrap_or(0);
-        println!(
-            "[{:02}:{:02}:{:02}] act {} {text}",
-            (secs / 3600) % 24,
-            (secs / 60) % 60,
-            secs % 60,
-            self.tag()
-        );
+    /// Route every log line of this bot to `sink` (the session's ordered,
+    /// buffered log) instead of stdout.
+    pub fn set_line_sink(&mut self, sink: Option<LineSink>) {
+        self.line_sink = sink;
     }
 
-    /// Script log line with wall clock and the exact game tick. The
-    /// script holds the bot, so the tick needs no lookup.
+    /// One log line in the common format, stamped with the bot's own tick
+    /// and zone (`logline`). Goes to the sink, else to stdout.
+    pub fn emit(&self, level: crate::logline::Level, source: crate::logline::Source, text: &str) {
+        crate::logline::emit_line(&self.line_sink, Some(self.world.ticks), &self.zone_label, level, source, text);
+    }
+
+    /// Owned stamp snapshot (tick, zone, position, sink) for lines emitted
+    /// while the bot is borrowed mutably in the same expression.
+    pub fn log_ctx(&self) -> crate::logline::LogCtx {
+        crate::logline::LogCtx::new(self.world.ticks, &self.zone_label, self.position(), self.line_sink.clone())
+    }
+
+    /// One-line action trace (session log): every game action the bot
+    /// sends. Read-only for planning: never call this from a planning view.
+    pub fn act(&self, text: String) {
+        self.emit(crate::logline::Level::Info, crate::logline::Source::Act, &text);
+    }
+
+    /// Script log line (INFO script).
     pub fn log(&self, text: &str) {
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|span| span.as_secs())
-            .unwrap_or(0);
-        println!(
-            "[{:02}:{:02}:{:02}] {} {text}",
-            (secs / 3600) % 24,
-            (secs / 60) % 60,
-            secs % 60,
-            self.tag()
-        );
+        self.emit(crate::logline::Level::Info, crate::logline::Source::Script, text);
+    }
+
+    /// Script log line at WARN level.
+    pub fn warn(&self, text: &str) {
+        self.emit(crate::logline::Level::Warn, crate::logline::Source::Script, text);
+    }
+
+    /// SDK navigation line (`nav` source) at `level`.
+    pub(crate) fn nav(&self, level: crate::logline::Level, text: &str) {
+        self.emit(level, crate::logline::Source::Nav, text);
     }
 
     /// Tick + zone stamp shared by every ticked log line: `[t=<tick> <zone>]`,
@@ -648,13 +658,13 @@ impl Bot {
         }
         if let Some(hook) = self.on_pump.clone() {
             if !hook(self) {
-                return Err(Error::Interrupted(format!("run stopped at {:?}", self.position())));
+                return Err(Error::Interrupted(format!("run stopped at {}", crate::logline::pos_lxz(self.position()))));
             }
         }
         self.note_trail();
         if let Some(gate) = self.pause_gate.clone().filter(|_| !self.pause_held) {
             if !gate(self) {
-                return Err(Error::Interrupted(format!("run stopped at {:?}", self.position())));
+                return Err(Error::Interrupted(format!("run stopped at {}", crate::logline::pos_lxz(self.position()))));
             }
         }
         Ok(frames)
@@ -931,6 +941,28 @@ mod tests {
         assert_eq!(bot.bank_opens, 5);
         assert_eq!(bot.script_bank_opens(), 3, "2 before + 1 after, the 2 of the pause excluded");
         assert_eq!(bot.work_ticks(), 100);
+    }
+
+    #[test]
+    fn lines_go_to_the_sink_in_the_common_format() {
+        use std::sync::{Arc, Mutex};
+        let mut bot = Bot::new("127.0.0.1", 43594, ".", ".");
+        bot.world.ticks = 447;
+        bot.zone_label = "Lumbridge".to_string();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink_seen = Arc::clone(&seen);
+        bot.set_line_sink(Some(Arc::new(move |line: &str| sink_seen.lock().unwrap().push(line.to_string()))));
+        bot.log("hello");
+        bot.warn("careful");
+        bot.act("close_modal".to_string());
+        bot.nav(crate::logline::Level::Warn, "seg 1/2 -> FAIL x");
+        let lines = seen.lock().unwrap().clone();
+        let rest: Vec<&str> = lines.iter().map(|line| line.split_once("] ").unwrap().1).collect();
+        assert_eq!(
+            rest,
+            ["[t=447 Lumbridge] INFO script hello", "[t=447 Lumbridge] WARN script careful", "[t=447 Lumbridge] INFO act close_modal", "[t=447 Lumbridge] WARN nav seg 1/2 -> FAIL x"]
+        );
+        assert!(lines[0].starts_with('[') && lines[0].as_bytes()[9] == b']');
     }
 
     #[test]

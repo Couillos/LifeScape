@@ -165,10 +165,10 @@ impl ProgressGuard {
         };
         match pattern {
             Some(pattern) => Err(ScriptError::Failed(format!(
-                "no progress: {} {pattern} (0 product, 0 XP, {opens} bank opens, {ticks} ticks, {}) at {:?}",
+                "no progress: {} {pattern} (0 product, 0 XP, {opens} bank opens, {ticks} ticks, {}) at {}",
                 self.activity,
                 self.travel(),
-                now.position
+                lifescape_sdk::logline::pos_lxz(now.position)
             ))),
             None => Ok(()),
         }

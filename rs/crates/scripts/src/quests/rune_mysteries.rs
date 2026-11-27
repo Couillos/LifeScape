@@ -108,7 +108,7 @@ fn fetch_banked(bot: &mut Bot, ids: &[u16]) -> Result<BankedObjects, ScriptError
         seen.push((*id, in_bank, bot.locked(*id)));
         let before = bot.pack_count(*id);
         if let Err(error) = bot.bank_withdraw(*id, 1, 50) {
-            bot.log(&format!("rune mysteries: withdrawal of obj {id} failed: {error}"));
+            bot.warn(&format!("rune mysteries: withdrawal of obj {id} failed: {error}"));
         }
         if bot.pack_count(*id) > before {
             pulled += 1;
@@ -176,19 +176,21 @@ pub(crate) fn solve(bot: &mut Bot) -> Result<(), ScriptError> {
                 // Sedridor: later rounds would repeat the same refusal.
                 if round == 0 && stage_of(solver::count(bot, notes), solver::count(bot, package)) == Stage::Start {
                     if let Some(cause) = talisman_gap(carried, talisman_banked, talisman_locked) {
-                        return Err(ScriptError::Failed(cause));
+                        return Err(crate::fail(bot, cause));
                     }
                 }
             }
         }
     }
-    Err(ScriptError::Failed(format!(
-        "rune mysteries: no notes after {ROUNDS} rounds at {:?} (notes {}, package {}, talisman {} carried, {talisman_banked} banked, {talisman_locked} locked by market sales)",
-        bot.position(),
-        solver::count(bot, notes),
-        solver::count(bot, package),
-        solver::count(bot, talisman)
-    )))
+    Err(crate::fail(
+        bot,
+        format!(
+            "rune mysteries: no notes after {ROUNDS} rounds (notes {}, package {}, talisman {} carried, {talisman_banked} banked, {talisman_locked} locked by market sales)",
+            solver::count(bot, notes),
+            solver::count(bot, package),
+            solver::count(bot, talisman)
+        ),
+    ))
 }
 
 #[cfg(test)]

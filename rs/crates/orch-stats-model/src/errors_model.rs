@@ -3,12 +3,13 @@
 //! (pure: no IO, zone lookup injected). Sources: `task` (script error
 //! events and failed/blocked task reports), `nav` (failure dossiers),
 //! `deal` (failed market deals), `brain` (abandons, stuck graphs, bans,
-//! read from the daemon's own log lines).
+//! typed `BrainIncident`s the brain reports).
 //!
 //! `signature` groups similar errors: numbers, coordinates, bracketed
 //! lists, the account name and the trailing game chat are stripped.
 
 use lifescape_json::Value;
+use lifescape_orch_core::incident::{BrainIncident, IncidentKind};
 use lifescape_store::{ErrorRecord, FailedDeal, TaskOutcome};
 
 /// Rows kept (and backfilled) this long: nav dossiers alone run at
@@ -104,7 +105,9 @@ pub fn signature(message: &str, account: &str) -> String {
     clip(out.trim_end(), SIGNATURE_CAP)
 }
 
-/// Script error type from its display text (`ScriptError` prefixes).
+/// Script error type from its display text (`ScriptError` prefixes): the
+/// guess for frames and reports of workers that sent no typed `err_kind` /
+/// `error.kind`.
 pub fn script_kind(message: &str) -> &'static str {
     // The kit's progress guard (`kit::progress`) fails silent loops with
     // `no progress: …`: grouped with the daemon's own detector rows.
@@ -158,7 +161,11 @@ pub fn from_event(account: &str, frame: &Value, clock: i64, zone_of: ZoneOf<'_>)
     let mut row = ErrorRecord {
         clock,
         source: "task".to_string(),
-        kind: script_kind(&message).to_string(),
+        // The typed kind of a new worker; the text guess only for an old frame.
+        kind: match frame.get("err_kind").as_str() {
+            Some(kind) if !kind.is_empty() => kind.to_string(),
+            _ => script_kind(&message).to_string(),
+        },
         account: account.to_string(),
         script: frame.get("script").as_str().unwrap_or("").to_string(),
         node_id: node_of_args(&args),
@@ -167,6 +174,7 @@ pub fn from_event(account: &str, frame: &Value, clock: i64, zone_of: ZoneOf<'_>)
         message: clip(&message, MESSAGE_CAP),
         ..ErrorRecord::default()
     };
+    row.dossier = frame.get("dossier").as_str().unwrap_or("").to_string();
     place(&mut row, position_of(frame.get("at")), zone_of);
     Some(row)
 }
@@ -271,6 +279,7 @@ pub fn from_report(
         _ => format!("task {stop}"),
     };
     let kind = match error.get("type").as_str() {
+        _ if error.get("kind").as_str().is_some_and(|kind| !kind.is_empty()) => error.get("kind").as_str().unwrap_or("").to_string(),
         Some(_) if message.starts_with("no progress") => crate::report_progress::KIND.to_string(),
         Some(found) if !found.is_empty() => found.to_string(),
         _ if stop == "blocked" => "Blocked".to_string(),
@@ -399,86 +408,43 @@ pub fn from_deal(deal: &FailedDeal, zone_of: ZoneOf<'_>) -> ErrorRecord {
     row
 }
 
-/// Row for a daemon log line from the brain (without the clock prefix):
-/// node abandons, stuck graphs and goals, skill bans, revive caps.
-/// Position and zone are filled by the caller (the job's live state).
-pub fn from_brain_line(line: &str, clock: i64) -> Option<ErrorRecord> {
-    let rest = line.strip_prefix("brain ")?;
-    let (account, rest) = rest.split_once(": ")?;
-    if account.is_empty() || account.contains(' ') {
-        return None;
-    }
+/// Row for a typed brain incident (`lifescape_orch_core::incident`): node
+/// abandons, stuck graphs and goals, skill bans, revive caps, windows
+/// without progress, idle and stranded bots. Position and zone are filled
+/// by the caller (the job's live state).
+pub fn from_incident(incident: &BrainIncident, clock: i64) -> ErrorRecord {
+    let account = incident.account.as_str();
     let mut row = ErrorRecord {
         clock,
         source: "brain".to_string(),
+        kind: incident.kind.row_kind().to_string(),
         account: account.to_string(),
-        message: clip(rest, MESSAGE_CAP),
+        message: clip(&incident.text, MESSAGE_CAP),
         ..ErrorRecord::default()
     };
-    if rest.starts_with("graph stuck") {
-        row.kind = "graph_stuck".to_string();
-        row.signature = "graph stuck, nothing left to run".to_string();
-        return Some(row);
-    }
-    if rest.starts_with("goal stuck") {
-        row.kind = "goal_stuck".to_string();
-        row.signature = signature(rest, account);
-        return Some(row);
-    }
-    // `nX no progress: …` (brain_fold: windows of a node without
-    // progress toward it, the report itself was not empty).
-    if let Some((node, cause)) = rest.split_once(" no progress: ").filter(|(node, _)| node.starts_with('n') && !node.contains(' ')) {
-        row.kind = crate::report_progress::KIND.to_string();
-        row.node_id = node.to_string();
-        row.signature = format!("no progress: {}", signature(cause, account));
-        return Some(row);
-    }
-    // `idle <N>s without a script: <reasons>` (`brain_idle`): a brain-run
-    // bot idle past the alert threshold, with its last decisions.
-    if let Some((_, reasons)) = rest.strip_prefix("idle ").and_then(|tail| tail.split_once(crate::log_markers::ALERT_MARKER)) {
-        row.kind = "idle_bot".to_string();
-        let last = reasons.rsplit(" | ").next().unwrap_or(reasons);
-        row.signature = format!("idle without a script: {}", signature(last, account));
-        return Some(row);
-    }
-    // `stranded at (x,z,level): …` (`brain_stranded`): no route leaves
-    // the bot's tile, launches held, an operator decision.
-    if rest.starts_with(crate::log_markers::STRANDED_MARKER) {
-        row.kind = "stranded".to_string();
-        row.signature = signature(rest, account);
-        return Some(row);
-    }
-    if rest.starts_with("revive cap reached") {
-        row.kind = "revive_cap".to_string();
-        row.signature = signature(rest, account);
-        return Some(row);
-    }
-    if let Some(skill_part) = rest.strip_prefix("skill ") {
-        let (skill, after) = skill_part.split_once(' ')?;
-        if !after.starts_with("banned") {
-            return None;
+    match incident.kind {
+        IncidentKind::GraphStuck => row.signature = "graph stuck, nothing left to run".to_string(),
+        IncidentKind::GoalStuck | IncidentKind::Stranded | IncidentKind::ReviveCap => row.signature = signature(&incident.text, account),
+        IncidentKind::NoProgress => {
+            row.node_id = incident.node.clone().unwrap_or_default();
+            row.signature = format!("no progress: {}", signature(&incident.cause, account));
         }
-        row.kind = "skill_banned".to_string();
-        row.script = skill.to_string();
-        let cause = after.split_once(": ").map(|(_, cause)| cause).unwrap_or(after);
-        row.signature = format!("skill {skill} banned: {}", signature(cause, account));
-        return Some(row);
+        IncidentKind::IdleBot => {
+            let last = incident.cause.rsplit(" | ").next().unwrap_or(&incident.cause);
+            row.signature = format!("idle without a script: {}", signature(last, account));
+        }
+        IncidentKind::SkillBanned => {
+            let skill = incident.script.clone().unwrap_or_default();
+            row.signature = format!("skill {skill} banned: {}", signature(&incident.cause, account));
+            row.script = skill;
+        }
+        IncidentKind::Abandoned => {
+            row.node_id = incident.node.clone().unwrap_or_default();
+            row.signature = signature(&incident.cause, account);
+            row.message = clip(&incident.cause, MESSAGE_CAP);
+        }
     }
-    let marker = " -> abandoned (";
-    let cut = rest.find(marker)?;
-    let head = &rest[..cut];
-    let (node, outcome) = head.split_once(' ')?;
-    if !node.starts_with('n') {
-        return None;
-    }
-    let tail = &rest[cut + marker.len()..];
-    let cause = tail.split_once(") ").map(|(_, cause)| cause).unwrap_or("");
-    let cause = if cause.is_empty() { outcome } else { cause };
-    row.kind = "abandoned".to_string();
-    row.node_id = node.to_string();
-    row.signature = signature(cause, account);
-    row.message = clip(cause, MESSAGE_CAP);
-    Some(row)
+    row
 }
 
 /// UTC `YYYY-MM-DD HH:MM:SS` for a unix clock (civil-from-days).

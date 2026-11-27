@@ -42,7 +42,7 @@ impl Bot {
             if crate::error::is_interrupted(&err) || matches!(err, Error::Io(_) | Error::Login(_)) || fare_shortfall(&err) {
                 return Err(err);
             }
-            cause = format!(" exact: {err}");
+            cause = format!(" exact: {}", err.cause_text("Unreachable"));
         }
         if self.world.level == level && (self.world.x - x).abs() + (self.world.z - z).abs() <= radius {
             return Ok(());
@@ -83,7 +83,7 @@ impl Bot {
                 // 2026-11-25, 28 `NeedsRequirement coins:60`).
                 Err(err) if fare_shortfall(&err) => return Err(err),
                 Err(err) if cause.is_empty() => {
-                    cause = format!(" via ({cx},{cz}): {err}");
+                    cause = format!(" via ({cx},{cz}): {}", err.cause_text("Unreachable"));
                 }
                 Ok(())
                     if self.world.level == level
@@ -101,13 +101,13 @@ impl Bot {
                 stagnant += 1;
                 if stagnant >= 10 {
                     return Err(Error::Unreachable(format!(
-                        "no progress toward {x},{z} from {:?} after {stagnant} candidates without improvement.{cause}",
-                        self.position()
+                        "no progress toward {x},{z} from {} after {stagnant} candidates without improvement.{cause}",
+                        crate::logline::pos_lxz(self.position())
                     )));
                 }
             }
         }
-        Err(Error::Unreachable(format!("nothing reachable within {radius} of {x},{z} from {:?}.{cause}", self.position())))
+        Err(Error::Unreachable(format!("nothing reachable within {radius} of {x},{z} from {}.{cause}", crate::logline::pos_lxz(self.position()))))
     }
 
     /// True when the bot stands where the server accepts a click on this
@@ -148,10 +148,10 @@ impl Bot {
         let deadline = self.world.ticks + timeout;
         while self.world.ticks < deadline {
             let Some(npc) = self.world.npcs.get(&slot) else {
-                return Err(Error::Unreachable(format!("NPC {slot} left view at {:?}", self.position())));
+                return Err(Error::Unreachable(format!("NPC {slot} left view at {}", crate::logline::pos_lxz(self.position()))));
             };
             if npc.level != self.world.level {
-                return Err(Error::Unreachable(format!("NPC {slot} is on level {} at {:?}", npc.level, self.position())));
+                return Err(Error::Unreachable(format!("NPC {slot} is on level {} at {}", npc.level, crate::logline::pos_lxz(self.position()))));
             }
             let size = (self.tables.npc_size)(npc.npc_type).max(1) as i32;
             let (anchor, npc_type) = ((npc.x, npc.z), npc.npc_type);
@@ -162,11 +162,11 @@ impl Bot {
             if ring.is_empty() {
                 let name = (self.tables.npc_name)(npc_type).unwrap_or_else(|| format!("type {npc_type}"));
                 return Err(Error::Unreachable(format!(
-                    "NPC {name} (slot {slot}) at ({},{},{}): no side tile reachable from {:?}",
+                    "NPC {name} (slot {slot}) at ({},{},{}): no side tile reachable from {}",
                     anchor.0,
                     anchor.1,
                     self.world.level,
-                    self.position(),
+                    crate::logline::pos_lxz(self.position()),
                 )));
             }
             let mut moved = false;
@@ -199,7 +199,7 @@ impl Bot {
                 return Ok(());
             }
         }
-        Err(Error::Unreachable(format!("no clickable tile for NPC {slot} from {:?}", self.position())))
+        Err(Error::Unreachable(format!("no clickable tile for NPC {slot} from {}", crate::logline::pos_lxz(self.position()))))
     }
 
     /// Side tiles of an NPC footprint (SW `anchor`, `size`) the bot can
@@ -238,7 +238,7 @@ impl Bot {
             return Ok(true);
         }
         if (x - self.world.x).abs() + (z - self.world.z).abs() != 1 {
-            return Err(Error::Unreachable(format!("step_to is one tile, not {:?} -> {x},{z}", self.position())));
+            return Err(Error::Unreachable(format!("step_to is one tile, not {} -> {x},{z}", crate::logline::pos_lxz(self.position()))));
         }
         let run = self.want_run();
         self.send_walk(&[(x, z)], run, false)?;

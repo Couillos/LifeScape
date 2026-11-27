@@ -84,7 +84,7 @@ pub fn deposit_what_fits(bot: &mut Bot, side_com: u16, keep: &[u16]) -> Result<V
             }
             Ok(kept)
         }
-        Err(cause) => Err(ScriptError::Failed(format!("{cause} at {:?}", bot.position()))),
+        Err(cause) => Err(crate::fail(bot, cause)),
     }
 }
 
@@ -94,7 +94,7 @@ pub fn require_deposit_cleared(bot: &Bot, deposited: bool) -> Result<(), ScriptE
     if deposited {
         return Ok(());
     }
-    Err(ScriptError::Failed(format!("deposit did not clear at {:?}", bot.position())))
+    Err(crate::fail(bot, "deposit did not clear"))
 }
 
 #[cfg(test)]

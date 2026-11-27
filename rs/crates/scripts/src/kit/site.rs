@@ -162,11 +162,11 @@ pub fn reach_site(bot: &mut Bot) -> Result<bool, ScriptError> {
             if crate::kit::bans::across_toll((bot.world.x, bot.world.z), (x, z), fence) {
                 return Err(crate::kit::cycle::blocked_access(TOLL_AREA));
             }
-            let reason = match outcome {
-                Err(error) => error.to_string(),
-                _ => "walk fell short".to_string(),
-            };
-            Err(ScriptError::Failed(format!("assigned site ({x},{z}) not reached from {:?}: {reason}", bot.position())))
+            let what = format!("assigned site ({x},{z}) not reached");
+            match outcome {
+                Err(error) => Err(crate::fail_cause(bot, what, &error)),
+                _ => Err(crate::fail_cause(bot, what, &"walk fell short")),
+            }
         }
     }
 }

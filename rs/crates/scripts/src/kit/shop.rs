@@ -121,7 +121,7 @@ pub fn trade_to_keeper(bot: &mut Bot, keeper: &str, spawn: (i32, i32, i32)) -> R
         if alt.eq_ignore_ascii_case(keeper) {
             continue;
         }
-        bot.log(&format!("keeper {keeper} missing, trying {alt} at ({},{})", alt_spawn.1, alt_spawn.2));
+        bot.warn(&format!("keeper {keeper} missing, trying {alt} at ({},{})", alt_spawn.1, alt_spawn.2));
         if trade_with(bot, &alt, alt_spawn, main_com)? {
             return Ok(true);
         }
@@ -169,7 +169,7 @@ fn trade_with(bot: &mut Bot, keeper: &str, spawn: (i32, i32, i32), main_com: u16
         let deadline = bot.world.ticks + 400;
         return trade_live_rounds(bot, keeper, main_com, deadline);
     }
-    bot.log(&keeper_fallback_log(keeper, spawn));
+    bot.warn(&keeper_fallback_log(keeper, spawn));
     // Spawn walk with live retargeting: the keeper wanders off its static
     // spawn (and only streams nearby), so head for its live tile the
     // moment it appears instead of pacing to a stale point. Bounded
@@ -193,7 +193,7 @@ fn trade_with(bot: &mut Bot, keeper: &str, spawn: (i32, i32, i32), main_com: u16
         match walk_checked(bot, spawn.1, spawn.2, rest.min(4000)) {
             Ok(true) => break,
             Ok(false) => {
-                bot.log(&format!("trade with {keeper} failed: hurt walking to spawn at {:?}", bot.position()));
+                bot.warn(&format!("trade with {keeper} failed: hurt walking to spawn at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
                 return Ok(false);
             }
             // No service means no walk at all: typed `nav-down` stays
@@ -210,7 +210,7 @@ fn trade_with(bot: &mut Bot, keeper: &str, spawn: (i32, i32, i32), main_com: u16
             Err(err) if crate::kit::survival::is_conn_abort(&err) => return Err(err),
             Err(err) => {
                 if (bot.world.x, bot.world.z) == before {
-                    bot.log(&format!("trade with {keeper} failed: walk to spawn ({},{}) failed: {err}", spawn.1, spawn.2));
+                    bot.warn(&format!("trade with {keeper} failed: walk to spawn ({},{}) failed: {err}", spawn.1, spawn.2));
                     return Ok(false);
                 }
             }
@@ -241,14 +241,14 @@ pub fn npc_at_spawn(bot: &mut Bot, name: &str, spawn: (i32, i32), walk_ticks: u6
         bot.log(&format!("walking to {name} at ({x},{z})"));
         bot.intend(&format!("walking to {name}"));
         if !walk_checked(bot, x, z, walk_ticks)? {
-            return Err(ScriptError::Failed(format!("{name} spawn ({x},{z}) unreachable from {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("{name} spawn ({x},{z}) unreachable")));
         }
         let deadline = bot.world.ticks + NPC_STREAM_TICKS;
         while bot.find_npc(name).is_none() && bot.world.ticks < deadline {
             bot.pump(2)?;
         }
     }
-    bot.find_npc(name).ok_or_else(|| ScriptError::Failed(format!("no {name} near {:?}", bot.position())))
+    bot.find_npc(name).ok_or_else(|| crate::fail(bot, format!("no {name} in view")))
 }
 
 /// Click rounds against the streamed keeper: approach from every around
@@ -271,20 +271,20 @@ fn trade_live_rounds(bot: &mut Bot, keeper: &str, main_com: u16, deadline: u64) 
             break;
         }
         let Some(slot) = bot.find_npc(keeper) else {
-            bot.log(&format!("keeper {keeper} not streamed at {:?}", bot.position()));
+            bot.warn(&format!("keeper {keeper} not streamed at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             bot.pump(5)?;
             continue;
         };
         let npc = match bot.world.npcs.get(&slot) {
             Some(npc) => (npc.x, npc.z, npc.npc_type),
             None => {
-                bot.log(&format!("keeper {keeper} slot {slot} gone at {:?}", bot.position()));
+                bot.warn(&format!("keeper {keeper} slot {slot} gone at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
                 bot.pump(5)?;
                 continue;
             }
         };
         let Some(op) = npc_op(npc.2, "trade") else {
-            bot.log(&format!("keeper {keeper} has no Trade op at {:?}", bot.position()));
+            bot.warn(&format!("keeper {keeper} has no Trade op at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(false);
         };
         let mut tiles: Vec<(i32, i32)> = (-1..=1)
@@ -306,7 +306,7 @@ fn trade_live_rounds(bot: &mut Bot, keeper: &str, main_com: u16, deadline: u64) 
                 if matches!(err, lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_)) {
                     return Err(err.into());
                 }
-                bot.log(&format!("trade with {keeper} failed: walk_to ({tile_x},{tile_z}) failed: {err}"));
+                bot.warn(&format!("trade with {keeper} failed: walk_to ({tile_x},{tile_z}) failed: {err}"));
                 continue;
             }
             // Only this keeper's stock counts: a shop opened earlier in the
@@ -317,7 +317,7 @@ fn trade_live_rounds(bot: &mut Bot, keeper: &str, main_com: u16, deadline: u64) 
                 if matches!(err, lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_)) {
                     return Err(err.into());
                 }
-                bot.log(&format!("trade with {keeper} failed: op_npc slot {slot} failed: {err}"));
+                bot.warn(&format!("trade with {keeper} failed: op_npc slot {slot} failed: {err}"));
                 continue;
             }
             // Short wait per angle: one blocked counter side must not eat
@@ -331,15 +331,15 @@ fn trade_live_rounds(bot: &mut Bot, keeper: &str, main_com: u16, deadline: u64) 
                 return Ok(true);
             }
             if blocking_modal(bot) {
-                bot.log(&format!("trade with {keeper}: modal open without shop stock at {:?}, closing", bot.position()));
+                bot.warn(&format!("trade with {keeper}: modal open without shop stock at {}, closing", lifescape_sdk::logline::pos_lxz(bot.position())));
                 bot.close_modal()?;
                 bot.pump(5)?;
             } else {
-                bot.log(&format!("trade with {keeper}: shop modal never opened at {:?} (timeout)", bot.position()));
+                bot.warn(&format!("trade with {keeper}: shop modal never opened at {} (timeout)", lifescape_sdk::logline::pos_lxz(bot.position())));
             }
         }
     }
-    bot.log(&format!("trade with {keeper} failed at {:?}", bot.position()));
+    bot.warn(&format!("trade with {keeper} failed at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     Ok(false)
 }
 
@@ -347,7 +347,7 @@ fn trade_live_rounds(bot: &mut Bot, keeper: &str, main_com: u16, deadline: u64) 
 /// sale rejected), never a silent `Ok(0)`. Both sell and buy share it.
 fn require_trade_gain(gained: u32, what: &str, bot: &Bot) -> Result<u32, ScriptError> {
     if gained == 0 {
-        return Err(ScriptError::Failed(format!("trade gave no {what} at {:?}", bot.position())));
+        return Err(crate::fail(bot, format!("trade gave no {what}")));
     }
     Ok(gained)
 }
@@ -371,14 +371,14 @@ pub fn buy_stock_at(bot: &mut Bot, obj_name: &str, count: u32, shop: Option<&str
         return Ok(0);
     }
     if !bot.allow_shop {
-        bot.log(&format!("shop buys refused for this task, {obj_name} stays unbought"));
+        bot.warn(&format!("shop buys refused for this task, {obj_name} stays unbought"));
         return Ok(0);
     }
     // Merchant purchases (user 2026-11-15): every F2P object a keeper
     // stocks may be bought; a members object never (typed block, the
     // brain files another way).
     if !knowledge::obtain::shop_buy_allowed(obj_name) {
-        bot.log(&format!("merchant purchase of {obj_name} refused: no F2P merchant purchase"));
+        bot.warn(&format!("merchant purchase of {obj_name} refused: no F2P merchant purchase"));
         return Err(ScriptError::Blocked { missing: vec![obj_name.to_string()] });
     }
     let main_com = (bot.tables.com_id)("shop_template:inv")
@@ -387,11 +387,11 @@ pub fn buy_stock_at(bot: &mut Bot, obj_name: &str, count: u32, shop: Option<&str
     // initiative: the brain passes `toll` when it funds it.
     let fence = if bot.allow_paid { None } else { crate::kit::bank::toll_gate_x(bot) };
     let Some((keeper, spawn)) = keeper_where(bot, obj_name, fence, shop) else {
-        bot.log(&format!("no reachable keeper of {} stocks {obj_name} (no underground or toll)", shop.unwrap_or("any shop")));
+        bot.warn(&format!("no reachable keeper of {} stocks {obj_name} (no underground or toll)", shop.unwrap_or("any shop")));
         return Ok(0);
     };
     if !trade_to_keeper(bot, &keeper, spawn)? {
-        bot.log(&format!("trade with {keeper} failed"));
+        bot.warn(&format!("trade with {keeper} failed"));
         return Ok(0);
     }
     let wanted = obj_id(bot, obj_name)?;
@@ -418,7 +418,7 @@ pub fn buy_stock_at(bot: &mut Bot, obj_name: &str, count: u32, shop: Option<&str
             // coins", live 2026-11-17 jane_95, three counted failures).
             bot.close_modal()?;
             bot.pump(5)?;
-            bot.log(&format!("{obj_name}: shop stock empty at {:?}, contended", bot.position()));
+            bot.warn(&format!("{obj_name}: shop stock empty at {}, contended", lifescape_sdk::logline::pos_lxz(bot.position())));
             let (x, z, level) = bot.assigned_site.unwrap_or((bot.world.x, bot.world.z, bot.world.level));
             return Err(ScriptError::Blocked { missing: vec![format!("{}{x},{z},{level}", crate::kit::site::CONTENDED_TAG)] });
         }
@@ -443,13 +443,13 @@ pub fn buy_stock_at(bot: &mut Bot, obj_name: &str, count: u32, shop: Option<&str
     let refusal = shop_refusal(&bot.world.messages, seen);
     if gained == 0 && refusal == Some(ShopRefusal::Stock) {
         // Bought out between the stock read and the click: contention.
-        bot.log(&format!("{obj_name}: the shop ran out of stock at {:?}, contended", bot.position()));
+        bot.warn(&format!("{obj_name}: the shop ran out of stock at {}, contended", lifescape_sdk::logline::pos_lxz(bot.position())));
         let (x, z, level) = bot.assigned_site.unwrap_or((bot.world.x, bot.world.z, bot.world.level));
         return Err(ScriptError::Blocked { missing: vec![format!("{}{x},{z},{level}", crate::kit::site::CONTENDED_TAG)] });
     }
     if gained == 0 {
         if let Some(refusal) = refusal {
-            return Err(ScriptError::Failed(format!("trade gave no {obj_name} at {:?}: {}", bot.position(), refusal.line())));
+            return Err(crate::fail_cause(bot, format!("trade gave no {obj_name}"), &refusal.line()));
         }
     }
     require_trade_gain(gained, obj_name, bot)
@@ -504,13 +504,13 @@ pub fn buy_best_affordable(bot: &mut Bot, cands: &[String]) -> Result<Option<Str
                 return Ok(Some(cand.clone()));
             }
             Ok(_) => {
-                bot.log(&format!("{cand} trade failed at {:?}, trying cheaper", bot.position()));
+                bot.warn(&format!("{cand} trade failed at {}, trying cheaper", lifescape_sdk::logline::pos_lxz(bot.position())));
             }
             Err(error) if is_death_abort(&error) => return Err(error),
             Err(error) if is_conn_abort(&error) => return Err(error),
             Err(error) if matches!(error, ScriptError::Sdk(lifescape_sdk::Error::Interrupted(_))) => return Err(error),
             Err(error) => {
-                bot.log(&format!("{cand} buy failed ({error}), trying cheaper"));
+                bot.warn(&format!("{cand} buy failed ({error}), trying cheaper"));
             }
         }
     }

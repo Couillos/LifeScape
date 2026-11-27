@@ -63,7 +63,7 @@ pub enum ScriptError {
 impl std::fmt::Display for ScriptError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ScriptError::Sdk(err) => write!(formatter, "sdk: {err}"),
+            ScriptError::Sdk(err) => write!(formatter, "{err}"),
             ScriptError::Usage(text) => write!(formatter, "usage: {text}"),
             ScriptError::Failed(text) => write!(formatter, "failed: {text}"),
             ScriptError::Blocked { missing } => write!(formatter, "blocked, missing: {}", missing.join(", ")),
@@ -73,7 +73,49 @@ impl std::fmt::Display for ScriptError {
 
 impl std::error::Error for ScriptError {}
 
+/// Kind of a silent loop the kit's progress guard failed (`no progress: …`):
+/// the errors page files it with the daemon's own idle detector rows.
+pub const NO_PROGRESS_KIND: &str = "no_progress";
+
 impl ScriptError {
+    /// Coarse type: `Sdk`, `Usage`, `Failed`, `Blocked`.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            ScriptError::Sdk(_) => "Sdk",
+            ScriptError::Usage(_) => "Usage",
+            ScriptError::Failed(_) => "Failed",
+            ScriptError::Blocked { .. } => "Blocked",
+        }
+    }
+
+    /// Fine kind the errors page groups by: the SDK kind for an SDK error,
+    /// `no_progress` for the kit's progress guard, else the type name.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ScriptError::Sdk(err) => err.kind(),
+            ScriptError::Failed(text) if text.starts_with("no progress") => NO_PROGRESS_KIND,
+            other => other.type_name(),
+        }
+    }
+
+    /// The text without the type prefix (`Display` is `<prefix>: <detail>`
+    /// once; an SDK error keeps its own prefix there).
+    pub fn detail(&self) -> String {
+        match self {
+            ScriptError::Sdk(err) => err.detail(),
+            ScriptError::Usage(text) | ScriptError::Failed(text) => text.clone(),
+            ScriptError::Blocked { missing } => missing.join(", "),
+        }
+    }
+
+    /// Replay dossier path of a travel failure, when one was written.
+    pub fn dossier(&self) -> Option<String> {
+        match self {
+            ScriptError::Sdk(err) => err.dossier_path().map(|path| path.display().to_string()),
+            _ => None,
+        }
+    }
+
     /// Operator stop or dead transport: the run is over, no retry loop
     /// may swallow it (a stopped run freezes the tick, so a deadline in
     /// ticks never ends the loop).
@@ -93,6 +135,21 @@ impl From<Error> for ScriptError {
 
 /// True for a missing requirement: the session maps it to `stop: blocked`
 /// instead of failing the run.
+/// Runtime failure stamped with where the bot stands, once and in the
+/// common spelling (lot 2b): `"<what> at (x,z,level)"`. Every
+/// `ScriptError::Failed` a script raises goes through it (or `fail_cause`)
+/// instead of formatting the position itself.
+pub fn fail(bot: &Bot, what: impl std::fmt::Display) -> ScriptError {
+    ScriptError::Failed(format!("{what} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))
+}
+
+/// `fail` with the error that caused it, printed once after the position:
+/// `"<what> at (x,z,level): <cause>"`. The cause keeps its own kind word
+/// (`timeout: …`), never doubled by the caller.
+pub fn fail_cause(bot: &Bot, what: impl std::fmt::Display, cause: &dyn std::fmt::Display) -> ScriptError {
+    ScriptError::Failed(format!("{what} at {}: {cause}", lifescape_sdk::logline::pos_lxz(bot.position())))
+}
+
 pub fn is_blocked(error: &ScriptError) -> bool {
     matches!(error, ScriptError::Blocked { .. })
 }
@@ -201,9 +258,9 @@ impl Script for Goto {
     }
     fn run(&self, bot: &mut Bot, args: &[String]) -> ScriptResult {
         let (x, z, level) = parse_target(args)?;
-        bot.log(&format!("goto ({x},{z},{level}) from {:?}", bot.position()));
+        bot.log(&format!("goto ({x},{z},{level}) from {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         bot.travel_to(lifescape_sdk::plan::Tile { x, z, level })?;
-        bot.log(&format!("arrived {:?}", bot.position()));
+        bot.log(&format!("arrived {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         Ok(0)
     }
 }
@@ -215,9 +272,9 @@ impl Script for Walkto {
     }
     fn run(&self, bot: &mut Bot, args: &[String]) -> ScriptResult {
         let (x, z, level) = parse_target(args)?;
-        bot.log(&format!("from {:?} to {x},{z},{level}", bot.position()));
+        bot.log(&format!("from {} to {x},{z},{level}", lifescape_sdk::logline::pos_lxz(bot.position())));
         bot.walk_to(x, z, level, 9000)?;
-        bot.log(&format!("arrived {:?} (target {x},{z})", bot.position()));
+        bot.log(&format!("arrived {} (target {x},{z})", lifescape_sdk::logline::pos_lxz(bot.position())));
         Ok(0)
     }
 }
@@ -490,5 +547,33 @@ mod tests {
             }
         }
         assert!(over.is_empty(), "plafond dépassé:\n{}", over.join("\n"));
+    }
+}
+
+#[cfg(test)]
+mod error_kind_tests {
+    use super::*;
+
+    #[test]
+    fn type_kind_and_detail_per_variant() {
+        let sdk = ScriptError::Sdk(Error::Timeout("walk timed out".into()));
+        assert_eq!((sdk.type_name(), sdk.kind(), sdk.detail().as_str()), ("Sdk", "Timeout", "walk timed out"));
+        assert_eq!(sdk.to_string(), "timeout: walk timed out");
+        let usage = ScriptError::Usage("bad arg".into());
+        assert_eq!((usage.type_name(), usage.kind(), usage.to_string().as_str()), ("Usage", "Usage", "usage: bad arg"));
+        let failed = ScriptError::Failed("no axe".into());
+        assert_eq!((failed.kind(), failed.detail().as_str(), failed.to_string().as_str()), ("Failed", "no axe", "failed: no axe"));
+        let stuck = ScriptError::Failed("no progress: 4800 logs".into());
+        assert_eq!((stuck.type_name(), stuck.kind()), ("Failed", "no_progress"));
+        let blocked = ScriptError::Blocked { missing: vec!["axe".into()] };
+        assert_eq!((blocked.kind(), blocked.detail().as_str()), ("Blocked", "axe"));
+        assert_eq!(blocked.to_string(), "blocked, missing: axe");
+    }
+
+    #[test]
+    fn an_sdk_error_is_never_printed_with_a_second_type() {
+        let error = ScriptError::Sdk(Error::StepRefused("wanted (1,2,0)".into()));
+        assert_eq!(error.to_string(), "step refused: wanted (1,2,0)");
+        assert!(!error.to_string().contains("sdk"));
     }
 }

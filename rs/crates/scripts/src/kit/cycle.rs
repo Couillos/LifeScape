@@ -639,7 +639,7 @@ pub fn run(bot: &mut Bot, spec: &TaskSpec, mut step: impl FnMut(&mut Bot, &mut C
             // tools (`kit::site::paused_since`): take the load again.
             Err(error) if crate::kit::site::pause_can_explain(&error) && crate::kit::site::reload_after_pause(pauses_at_step, bot.pauses_done, pause_reloads) => {
                 pause_reloads += 1;
-                bot.log(&format!("load cut by a market pause ({error}): taking it again"));
+                bot.warn(&format!("load cut by a market pause ({error}): taking it again"));
                 StepControl::Continue
             }
             // The lot's stock is spent (`kit::stock_use`): the order is done.
@@ -653,7 +653,7 @@ pub fn run(bot: &mut Bot, spec: &TaskSpec, mut step: impl FnMut(&mut Bot, &mut C
             // that stands with no new pause is the real one.
             Err(ScriptError::Blocked { missing }) if crate::kit::site::reload_after_pause(pauses_at_step, bot.pauses_done, pause_reloads) => {
                 pause_reloads += 1;
-                bot.log(&format!("blocked on {} across a market pause: preparing again", missing.join(", ")));
+                bot.warn(&format!("blocked on {} across a market pause: preparing again", missing.join(", ")));
                 StepControl::Continue
             }
             Err(error) => return Err(error),

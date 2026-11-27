@@ -142,7 +142,7 @@ pub fn other_site(bot: &mut Bot, wait_there: impl FnOnce(&mut Bot, (i32, i32, i3
     let (x, z, level) = site;
     let cost = bot.walk_costs(&[lifescape_nav::plan::Tile { x, z, level }]).into_iter().next().flatten();
     let Some(cost) = cost else {
-        bot.log(&format!("other site ({x},{z},{level}): no route measured from {:?}, not an alternative", bot.position()));
+        bot.warn(&format!("other site ({x},{z},{level}): no route measured from {}, not an alternative", lifescape_sdk::logline::pos_lxz(bot.position())));
         return None;
     };
     let walk_ticks = crate::kit::woodcut::travel_ticks(u64::from(cost));

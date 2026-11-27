@@ -173,13 +173,13 @@ pub(crate) fn open_bank_here(bot: &mut Bot) -> Result<bool, ScriptError> {
             match bot.approach(bank_x, bank_z, bank_level, 6, BANK_APPROACH_TICKS) {
                 Ok(()) => {}
                 Err(error @ (lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_))) => return Err(ScriptError::Sdk(error)),
-                Err(error) => bot.log(&format!("handover: walk to the bank at ({bank_x},{bank_z}) failed ({error}), attempt {attempt}")),
+                Err(error) => bot.warn(&format!("handover: walk to the bank at ({bank_x},{bank_z}) failed ({error}), attempt {attempt}")),
             }
         }
         if bot.open_bank(bank_x, bank_z, bank.loc_id as u16, 300)? {
             return Ok(stream_bank(bot)?);
         }
-        bot.log(&format!("handover: bank at ({bank_x},{bank_z}) did not open from {:?}, attempt {attempt}", bot.position()));
+        bot.warn(&format!("handover: bank at ({bank_x},{bank_z}) did not open from {}, attempt {attempt}", lifescape_sdk::logline::pos_lxz(bot.position())));
     }
     Ok(false)
 }
@@ -300,7 +300,7 @@ pub fn secure_lots(bot: &mut Bot, groups: &[DealGroup], coins: u16) -> Result<Op
         match bot.route_fare(here, stand) {
             Ok(fare) => fare,
             Err(error) => {
-                bot.log(&format!("handover: Varrock west unreachable: {error}"));
+                bot.warn(&format!("handover: Varrock west unreachable: {error}"));
                 return Ok(None);
             }
         }
@@ -309,7 +309,7 @@ pub fn secure_lots(bot: &mut Bot, groups: &[DealGroup], coins: u16) -> Result<Op
     };
     // 1. Nearest bank: nothing of the trade rides along.
     if !open_bank_here(bot)? {
-        bot.log("handover: nearest bank did not open");
+        bot.warn("handover: nearest bank did not open");
         return Ok(None);
     }
     if let Some(side_com) = (bot.tables.com_id)("bank_side:inv") {
@@ -330,11 +330,11 @@ pub fn secure_lots(bot: &mut Bot, groups: &[DealGroup], coins: u16) -> Result<Op
     }
     // 2. Varrock west: the exact lots, a short safe walk from the square.
     if let Err(error) = bot.travel_to(lifescape_sdk::plan::Tile { x: stand_x, z: stand_z, level: 0 }) {
-        bot.log(&format!("handover: Varrock west unreachable: {error}"));
+        bot.warn(&format!("handover: Varrock west unreachable: {error}"));
         return Ok(None);
     }
     if !open_bank_here(bot)? {
-        bot.log("handover: Varrock west bank did not open");
+        bot.warn("handover: Varrock west bank did not open");
         return Ok(None);
     }
     // The trade procedure is the only one that takes the locked lots out.
@@ -348,7 +348,7 @@ pub fn secure_lots(bot: &mut Bot, groups: &[DealGroup], coins: u16) -> Result<Op
     let flags = covered(groups, coins, pack_total(bot, coins), stock);
     for (group, ok) in groups.iter().zip(&flags) {
         if !ok {
-            bot.log(&format!(
+            bot.warn(&format!(
                 "handover: lots never landed ({} obj {} x{}, {} coins) for deals {:?}: the bank is short",
                 if group.buying { "buying" } else { "selling" },
                 group.item,

@@ -237,18 +237,18 @@ pub fn burn_load(bot: &mut Bot, log: u16, tinderbox: u16) -> Result<u32, ScriptE
     while crate::kit::pack::pack_total(bot, log) > 0 {
         plans += 1;
         if plans > MAX_PLANS {
-            return Err(ScriptError::Failed(format!("no fire row held after {MAX_PLANS} plans near {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("no fire row held after {MAX_PLANS} plans")));
         }
         let want = crate::kit::pack::pack_total(bot, log);
         let here = (bot.world.x, bot.world.z);
         let grid = scan(bot, here, want)?;
         let Some((start_x, start_z, length)) = grid.best_line(here, want, MIN_ROW, &banned) else {
-            return Err(ScriptError::Failed(format!("no legal fire row of {MIN_ROW}+ tiles within {START_RADIUS} of {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("no legal fire row of {MIN_ROW}+ tiles within {START_RADIUS}")));
         };
         bot.log(&format!("fire row: {length} tiles west from ({start_x},{start_z}) for {want} logs"));
         bot.intend(&format!("lighting fires from ({start_x},{start_z})"));
         if !crate::skill_walk::walk_checked(bot, start_x, start_z, 1500)? || (bot.world.x, bot.world.z) != (start_x, start_z) {
-            bot.log(&format!("fire row start ({start_x},{start_z}) not reached, replanning from {:?}", bot.position()));
+            bot.warn(&format!("fire row start ({start_x},{start_z}) not reached, replanning from {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             banned.insert((start_x, start_z));
             continue;
         }
@@ -268,7 +268,7 @@ pub fn burn_load(bot: &mut Bot, log: u16, tinderbox: u16) -> Result<u32, ScriptE
                     }
                 }
                 LightOutcome::Refused => {
-                    bot.log(&format!("fire refused at ({at_x},{at_z}), banning the row ({start_x},{start_z}) x{length}"));
+                    bot.warn(&format!("fire refused at ({at_x},{at_z}), banning the row ({start_x},{start_z}) x{length}"));
                     ban_refused_row(&mut banned, (start_x, start_z), length);
                     banned.insert((at_x, at_z));
                     break;
@@ -307,7 +307,7 @@ pub fn light_here(bot: &mut Bot, log: u16, tinderbox: u16) -> Result<LightOutcom
         }
     }
     if caught_at.is_none() {
-        return Err(ScriptError::Failed(format!("log did not catch fire at {here:?} in {CATCH_TICKS} ticks")));
+        return Err(crate::fail(bot, format!("log did not catch fire in {CATCH_TICKS} ticks")));
     }
     Ok(LightOutcome::Lit { west: (bot.world.x, bot.world.z) == (here.0 - 1, here.1) })
 }

@@ -9,7 +9,7 @@ use lifescape_sdk::world::{LocValue, Tile};
 use lifescape_sdk::Bot;
 
 use crate::quests::common as kit;
-use crate::tutorial::{check, find_target_loc, op_loc_near, ordered_stands, talk_step, wait_inv};
+use crate::tutorial::{check_now, find_target_loc, op_loc_near, ordered_stands, talk_step, wait_inv};
 use crate::tutorial_detect::{has, obj};
 use crate::ScriptError;
 
@@ -129,7 +129,7 @@ pub(crate) fn chop(bot: &mut Bot) -> Result<(), ScriptError> {
         let _ = talk_step(bot, "survival", (3103, 3095), &[], "survival re-grant");
         let _ = wait_inv(bot, "bronze_axe", 1, 60);
     }
-    check(bot.position(), bot.inventory().contains_key(&axe), "axe held")?;
+    check_now!(bot, bot.inventory().contains_key(&axe), "axe held")?;
     let logs = obj("newbielogs")?;
     while bot.inventory().get(&logs).copied().unwrap_or(0) < 2 {
         if bot.world.modal.is_some() {
@@ -137,7 +137,7 @@ pub(crate) fn chop(bot: &mut Bot) -> Result<(), ScriptError> {
             bot.pump(5)?;
         }
         let had = bot.inventory().get(&logs).copied().unwrap_or(0);
-        check(bot.position(), op_loc_near(bot, &["newbietree", "newbietree2", "newbiedeadtree2"], 1, |candidate| candidate.inventory().get(&logs).copied().unwrap_or(0) > had, 120)?, "logs chopped")?;
+        check_now!(bot, op_loc_near(bot, &["newbietree", "newbietree2", "newbiedeadtree2"], 1, |candidate| candidate.inventory().get(&logs).copied().unwrap_or(0) > had, 120)?, "logs chopped")?;
     }
     Ok(())
 }
@@ -166,7 +166,7 @@ pub(crate) fn light_fire(bot: &mut Bot) -> Result<(), ScriptError> {
         }
         let _ = bot.walk_to(here.0 + 2, here.1, bot.world.level, 1500);
     }
-    check(bot.position(), false, "fire lighting")
+    check_now!(bot, false, "fire lighting")
 }
 
 pub(crate) fn catch_shrimp(bot: &mut Bot, timeout: u64) -> Result<bool, ScriptError> {
@@ -214,9 +214,9 @@ pub(crate) fn cook_on_fire(bot: &mut Bot, raw_name: &str, want: &str) -> Result<
             return Ok(());
         }
         if !has(bot, raw_name, 1) {
-            check(bot.position(), catch_shrimp(bot, 300)?, "shrimp caught for cooking")?;
+            check_now!(bot, catch_shrimp(bot, 300)?, "shrimp caught for cooking")?;
         }
-        check(bot.position(), wait_inv(bot, raw_name, 1, 90)?, &format!("has {raw_name}"))?;
+        check_now!(bot, wait_inv(bot, raw_name, 1, 90)?, &format!("has {raw_name}"))?;
         // Live fires only (`nearest_live_fire`): a burnt-out fire means a
         // relight here, never a station fireplace or a mainland fire.
         let fire = match live_fire_near_bot(bot, 15) {
@@ -227,7 +227,7 @@ pub(crate) fn cook_on_fire(bot: &mut Bot, raw_name: &str, want: &str) -> Result<
                 match live_fire_near_bot(bot, 15) {
                     Some(lit) => lit,
                     None => {
-                        check(bot.position(), false, "lit fire seen")?;
+                        check_now!(bot, false, "lit fire seen")?;
                         continue;
                     }
                 }
@@ -237,9 +237,9 @@ pub(crate) fn cook_on_fire(bot: &mut Bot, raw_name: &str, want: &str) -> Result<
         if use_held_on_loc_at(bot, fire, raw, |candidate| kit::count(candidate, want_id) > had, 100)? {
             return Ok(());
         }
-        bot.log(&format!("{want} missed this fire, relighting"));
+        bot.warn(&format!("{want} missed this fire, relighting"));
     }
-    check(bot.position(), kit::count(bot, want_id) > had, &format!("{want} cooked"))
+    check_now!(bot, kit::count(bot, want_id) > had, &format!("{want} cooked"))
 }
 
 #[cfg(test)]

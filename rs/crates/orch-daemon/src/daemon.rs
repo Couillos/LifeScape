@@ -633,14 +633,22 @@ impl Orchestrator {
                         return object(vec![("ok", Value::Bool(false)), ("error", str_value("contended"))]);
                     };
                     if kind == "script_error" {
-                        inner.last_error = Some(object(vec![
+                        let mut fields = vec![
                             ("where", str_value(&event.script)),
                             ("type", str_value("script_error")),
                             ("message", str_value(&event.message)),
                             ("at", event.at.clone()),
                             ("at_unix", Value::Float(now_secs())),
                             ("tick", Value::Int(tick)),
-                        ]));
+                        ];
+                        // The typed error of a new worker (older frames carry none).
+                        if !event.err_kind.is_empty() {
+                            fields.push(("kind", str_value(&event.err_kind)));
+                        }
+                        if !event.detail.is_empty() {
+                            fields.push(("detail", str_value(&event.detail)));
+                        }
+                        inner.last_error = Some(object(fields));
                     }
                     let mut entry = std::collections::BTreeMap::new();
                     entry.insert("event".to_string(), str_value(name));

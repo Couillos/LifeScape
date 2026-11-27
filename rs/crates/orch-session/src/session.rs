@@ -33,11 +33,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lifescape_sdk::client::Snapshot;
+use lifescape_sdk::logline::{clock_now, format_line, pos_lxz, Level, Source};
 use lifescape_sdk::Bot;
 
 use lifescape_json::{self as json, Value, object, str_value};
 use crate::paths;
 use crate::session_heartbeat::heartbeat_value;
+use crate::session_error::ErrorReport;
 use crate::session_report::TaskStart;
 use crate::session_rescue::PendingRescue;
 use crate::zones;
@@ -57,27 +59,9 @@ pub(crate) fn now_secs() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|span| span.as_secs_f64()).unwrap_or(0.0)
 }
 
-fn clock_hhmmss() -> String {
-    let secs = now_secs() as u64;
-    format!("{:02}:{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60, secs % 60)
-}
-
-/// Worker framework line on stdout (which the daemon redirects to the
-/// session log): stamped with wall clock and game tick.
-/// Script `println!` output bypasses this and stays verbatim.
-pub(crate) fn worker_out(shared: &Shared, line: &str) {
-    for chunk in line.split('\n') {
-        if chunk.is_empty() {
-            println!();
-        } else {
-            println!("{}", shared.stamp_now(chunk));
-        }
-    }
-}
-
 fn append_log(log_path: &std::path::Path, line: &str) {
     // E11 buffered sink (dédup + rotation 100 Mo): no open/write/close
-    // per line anymore; heartbeats and close flush.
+    // per line anymore; heartbeats, the 1 s periodic points and close flush.
     crate::session_log::append_log(log_path, line);
 }
 
@@ -168,26 +152,34 @@ impl Shared {
         std::process::id()
     }
 
-    /// Framework stamp `[HH:MM:SS] [t=<tick> <zone>]`: the exact tick and
-    /// zone when the bot lock is free (zone from the pump hook refresh),
-    /// else the heartbeat tick + zone (refreshed every ten ticks by the
-    /// pump hook), `[t=? ?]` before the first connect.
-    fn stamp_now(&self, line: &str) -> String {
+    /// Best-known tick and zone for a framework line: the exact ones when
+    /// the bot lock is free (zone from the pump hook refresh), else the
+    /// heartbeat tick + zone (refreshed every ten ticks by the pump hook),
+    /// `(None, "?")` before the first connect.
+    fn stamp_parts(&self) -> (Option<u64>, String) {
         let inner = self.inner.lock().unwrap();
-        let (tick_text, zone_text) = if !inner.connected {
-            ("?".to_string(), "?".to_string())
-        } else {
-            match self.bot.try_lock() {
-                Ok(bot) => (bot.world.ticks.to_string(), bot.zone_label.clone()),
-                Err(_) if inner.last_heartbeat_tick > 0 => (inner.last_heartbeat_tick.to_string(), inner.last_zone.clone()),
-                Err(_) => ("?".to_string(), "?".to_string()),
-            }
-        };
-        format!("[{}] [t={tick_text} {zone_text}] {line}", clock_hhmmss())
+        if !inner.connected {
+            return (None, "?".to_string());
+        }
+        match self.bot.try_lock() {
+            Ok(bot) => (Some(bot.world.ticks), bot.zone_label.clone()),
+            Err(_) if inner.last_heartbeat_tick > 0 => (Some(inner.last_heartbeat_tick), inner.last_zone.clone()),
+            Err(_) => (None, "?".to_string()),
+        }
     }
 
-    pub(crate) fn log(&self, line: &str) {
-        append_log(&self.log_path, &self.stamp_now(line));
+    /// One leveled framework line in the common format, through the
+    /// buffered sink (same ordered path as the bot's own lines).
+    pub(crate) fn emit(&self, level: Level, source: Source, text: &str) {
+        let (tick, zone) = self.stamp_parts();
+        self.emit_at(level, source, tick, &zone, text);
+    }
+
+    /// Same with an explicit stamp (game chat lines carry the message's tick).
+    pub(crate) fn emit_at(&self, level: Level, source: Source, tick: Option<u64>, zone: &str, text: &str) {
+        for chunk in text.split('\n').filter(|chunk| !chunk.is_empty()) {
+            append_log(&self.log_path, &format_line(&clock_now(), tick, zone, level, source, chunk));
+        }
     }
 
     pub(crate) fn describe(&self) -> Value {
@@ -235,7 +227,9 @@ pub(crate) fn heartbeat_due(last_tick: u64, tick: u64, last_wall: f64, now: f64)
 /// bot's pump hook so spectate/route/calls stay live during runs.
 /// Returns false once the operator stops the run (unload/close): the pump
 /// aborts and the script unwinds instead of finishing its action.
-fn publish_tick(shared: &Shared, bot: &lifescape_sdk::Bot) -> bool {    let tick = bot.world.ticks;
+fn publish_tick(shared: &Shared, bot: &lifescape_sdk::Bot) -> bool {
+    crate::session_log::flush_if_stale(&shared.log_path);
+    let tick = bot.world.ticks;
     let zone = if bot.zone_label.is_empty() { "?".to_string() } else { bot.zone_label.clone() };
     // Game lines print after the lock drops: stamping takes the same lock.
     let pending: Vec<(String, u64)> = {
@@ -261,7 +255,7 @@ fn publish_tick(shared: &Shared, bot: &lifescape_sdk::Bot) -> bool {    let tick
         pending
     };
     for (text, at) in &pending {
-        worker_out(shared, &format!("msg [t={at} {zone}] {text}"));
+        shared.emit_at(Level::Info, Source::Msg, Some(*at), &zone, text);
     }
     let (last, last_wall) = {
         let inner = shared.inner.lock().unwrap();
@@ -329,7 +323,8 @@ pub(crate) fn write_heartbeat(shared: &Arc<Shared>) {
 /// Last breath: the only disk write left. The daemon already serves the
 /// pushed snapshots from memory; this file is for daemon-restart adoption.
 fn write_last_breath(shared: &Arc<Shared>) {
-    crate::session_log::flush_log(&shared.log_path);
+    // A script thread that survived the unload may still log: write through.
+    crate::session_log::set_write_through(&shared.log_path);
     let Ok(bot) = shared.bot.try_lock() else { return };
     let script = shared.inner.lock().unwrap().script.clone().unwrap_or_default();
     let trail = shared.inner.lock().unwrap().trail.clone();
@@ -345,7 +340,7 @@ pub(crate) fn spawn_script_thread(shared: &Arc<Shared>, script: &str, args: &[St
     shared.stop_requested.store(false, Ordering::SeqCst);
     shared.budget_stop.store(false, Ordering::SeqCst);
     std::env::set_var("LIFESCAPE_SCRIPT", script);
-    shared.log(&format!("=== session run {} {script} ===", shared.account));
+    shared.emit(Level::Info, Source::Session, &format!("=== session run {} {script} ===", shared.account));
     let worker = Arc::clone(&shared);
     let script_name = script.to_string();
     let (script_args, _) = crate::report_meta::strip_meta(args);
@@ -367,13 +362,10 @@ pub(crate) fn mark_resumed(inner: &mut SessionInner, name: &str, args: &[String]
     inner.status = "running".to_string();
     inner.script_alive = true;
 }
-pub(crate) fn script_error_type(error: &lifescape_scripts::ScriptError) -> &'static str {
-    match error {
-        lifescape_scripts::ScriptError::Sdk(_) => "Sdk",
-        lifescape_scripts::ScriptError::Usage(_) => "Usage",
-        lifescape_scripts::ScriptError::Failed(_) => "Failed",
-        lifescape_scripts::ScriptError::Blocked { .. } => "Blocked",
-    }
+/// `event script_error <script> resolved=false: <message>`; the message is
+/// the error's display, which already names its type once.
+pub(crate) fn script_error_line(script: &str, message: &str) -> String {
+    format!("event script_error {script} resolved=false: {message}")
 }
 
 /// Engagement budget due at a safe point: work ticks (wall minus market
@@ -419,13 +411,7 @@ pub(crate) fn run_script_thread(shared: &Arc<Shared>, script: &str, args: &[Stri
                 } else if code == lifescape_scripts::kit::cycle::BUDGET_EXIT {
                     ("finished".to_string(), Some(Value::Int(i64::from(code))), None, "budget_exhausted".to_string(), Vec::new())
                 } else {
-                    let (level, pos_x, pos_z) = bot.position();
-                    let error = object(vec![
-                        ("where", str_value(script)),
-                        ("type", str_value("exit")),
-                        ("message", str_value(&format!("run returned {code}"))),
-                        ("at", Value::Arr(vec![Value::Int(i64::from(level)), Value::Int(i64::from(pos_x)), Value::Int(i64::from(pos_z))])),
-                    ]);
+                    let error = ErrorReport::exit(script, code, bot.position(), bot.world.ticks).to_value();
                     ("failed".to_string(), Some(Value::Int(i64::from(code))), Some(error), "failed".to_string(), Vec::new())
                 }
             }
@@ -435,53 +421,29 @@ pub(crate) fn run_script_thread(shared: &Arc<Shared>, script: &str, args: &[Stri
                 if reconnect {
                     // The trigger would otherwise vanish: relogin only
                     // logs its own outcome, so a flap loop is undiagnosable.
-                    worker_out(shared, &format!("{script} reconnect on {script_error}"));
+                    shared.emit(Level::Warn, Source::Session, &format!("{script} reconnect on {script_error}"));
                     return ("reconnect".to_string(), None, None, String::new(), Vec::new());
                 }
                 if matches!(&script_error, lifescape_scripts::ScriptError::Sdk(SdkError::Interrupted(_))) {
                     // Operator unload/close: back to idle, no rescue event.
                     // Flagged by the budget hook instead: engagement ended.
-                    worker_out(shared, &format!("{script} interrupted at {:?}", bot.position()));
+                    shared.emit(Level::Info, Source::Session, &format!("{script} interrupted at {}", pos_lxz(bot.position())));
                     let stop = if shared.budget_stop.swap(false, Ordering::SeqCst) { "budget_exhausted" } else { "stopped" };
                     return ("idle".to_string(), None, None, stop.to_string(), Vec::new());
                 }
                 if let lifescape_scripts::ScriptError::Blocked { missing } = &script_error {
-                    let (level, pos_x, pos_z) = bot.position();
-                    let message = script_error.to_string();
-                    let error = object(vec![
-                        ("where", str_value(script)),
-                        ("type", str_value("Blocked")),
-                        ("message", str_value(&message)),
-                        ("at", Value::Arr(vec![Value::Int(i64::from(level)), Value::Int(i64::from(pos_x)), Value::Int(i64::from(pos_z))])),
-                    ]);
-                    shared.log(&format!("blocked {script} missing {missing:?}, brain files a sub-task"));
+                    let error = ErrorReport::from_script(script, &script_error, bot.position(), bot.world.ticks).to_value();
+                    shared.emit(Level::Block, Source::Session, &format!("blocked {script} missing {missing:?}, brain files a sub-task"));
                     let phase = if is_rescue { "failed".to_string() } else { "idle".to_string() };
                     return (phase, None, Some(error), "blocked".to_string(), missing.clone());
                 }
-                let (level, pos_x, pos_z) = bot.position();
-                let tick = bot.world.ticks;
-                let message = script_error.to_string();
-                let error_type = script_error_type(&script_error);
+                let report = ErrorReport::from_script(script, &script_error, bot.position(), bot.world.ticks);
+                let tick = report.tick;
                 // Structured push to the daemon; the log keeps one human line.
-                crate::session_push::push_event(
-                    &shared.account,
-                    "script_error",
-                    script,
-                    false,
-                    tick,
-                    script,
-                    &shared.inner.lock().unwrap().script_args.clone(),
-                    &message,
-                    (level, pos_x, pos_z),
-                );
+                crate::session_push::push_script_error(&shared.account, script, &shared.inner.lock().unwrap().script_args.clone(), &report);
                 shared.inner.lock().unwrap().last_heartbeat_tick = tick;
-                shared.log(&format!("event script_error {script} resolved=false {error_type}: {message}"));
-                let error = object(vec![
-                    ("where", str_value(script)),
-                    ("type", str_value(error_type)),
-                    ("message", str_value(&message)),
-                    ("at", Value::Arr(vec![Value::Int(i64::from(level)), Value::Int(i64::from(pos_x)), Value::Int(i64::from(pos_z))])),
-                ]);
+                shared.emit(Level::Err, Source::Session, &script_error_line(script, &report.message));
+                let error = report.to_value();
                 if is_rescue {
                     ("failed".to_string(), None, Some(error), "failed".to_string(), Vec::new())
                 } else {
@@ -516,7 +478,7 @@ pub(crate) fn run_script_thread(shared: &Arc<Shared>, script: &str, args: &[Stri
             };
             if launch {
                 mark_resumed(&mut shared.inner.lock().unwrap(), &name, &args);
-                shared.log(&format!("resuming {name} after reconnect"));
+                shared.emit(Level::Info, Source::Session, &format!("resuming {name} after reconnect"));
                 crate::session::spawn_script_thread(shared, &name, &args);
                 write_heartbeat(shared);
                 return;
@@ -575,7 +537,7 @@ pub(crate) fn run_script_thread(shared: &Arc<Shared>, script: &str, args: &[Stri
         }
     };
     if let Some(line) = failed_line {
-        shared.log(&line);
+        shared.emit(Level::Err, Source::Session, &line);
     }
     if is_rescue {
         crate::session_rescue::finish_rescue(shared, script);
@@ -618,7 +580,7 @@ pub(crate) fn reconnect_flow(shared: &Arc<Shared>) {
                     ("at", Value::Arr(vec![Value::Int(i64::from(level)), Value::Int(i64::from(pos_x)), Value::Int(i64::from(pos_z))])),
                 ]));
             }
-            shared.log(&format!("=== session disconnected {} {error} ===", shared.account));
+            shared.emit(Level::Warn, Source::Session, &format!("=== session disconnected {} {error} ===", shared.account));
         }
     }
 }
@@ -640,7 +602,7 @@ fn idle_pump(shared: &Arc<Shared>) {
     if let Err(error) = &pump_outcome {
         // Same invisibility as the script path: log the trigger, the
         // relogin outcome alone cannot explain a flap loop.
-        shared.log(&format!("idle pump failed: {error}"));
+        shared.emit(Level::Warn, Source::Session, &format!("idle pump failed: {error}"));
     }
     if pump_outcome.is_err() {
         reconnect_flow(shared);
@@ -720,8 +682,9 @@ fn serve(shared: &Arc<Shared>, listener: UnixListener) {
                     .expect("session connection thread spawns");
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(error) => worker_out(shared, &format!("accept failed: {error}")),
+            Err(error) => shared.emit(Level::Warn, Source::Session, &format!("accept failed: {error}")),
         }
+        crate::session_log::flush_if_stale(&shared.log_path);
         idle_pump(shared);
         // E5 event-driven rest: at rest (no script, no queued call, no
         // posed rescue/market) the serve loop wakes 1/s, not 10/s. With
@@ -734,11 +697,36 @@ fn serve(shared: &Arc<Shared>, listener: UnixListener) {
                 && shared.pending_market.lock().unwrap().is_none()
         };
         // A durable command cuts the rest short (the per-call path waited it out).
+        if resting {
+            // Nothing runs: write what waits now, so no line outlives one rest.
+            crate::session_log::flush_older_than(&shared.log_path, Duration::ZERO);
+        }
         crate::push_conn::rest(Duration::from_millis(if resting { IDLE_REST_MS } else { IDLE_POLL_MS }));
     }
 }
 
 // -- entry ------------------------------------------------------------------
+
+/// Every line the bot writes goes through the session's buffered sink.
+fn install_line_sink(bot: &mut Bot, log_path: &std::path::Path) {
+    let path = log_path.to_path_buf();
+    bot.set_line_sink(Some(Arc::new(move |line: &str| append_log(&path, line))));
+}
+
+/// Panics land in the log (ERR session) before the default report.
+fn install_panic_hook(log_path: PathBuf) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let at = info.location().map(|loc| format!("{}:{}", loc.file(), loc.line())).unwrap_or_else(|| "?".to_string());
+        let payload = info.payload();
+        let message = payload.downcast_ref::<&str>().map(|text| text.to_string()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_else(|| "non-string panic".to_string());
+        for chunk in format!("panic at {at}: {message}").split('\n').filter(|chunk| !chunk.is_empty()) {
+            let line = format_line(&clock_now(), None, "?", Level::Err, Source::Session, chunk);
+            crate::session_log::append_flush_nowait(&log_path, &line);
+        }
+        previous(info);
+    }));
+}
 
 fn describe_open_error(error: &str) -> String {
     if error.contains("login") {
@@ -767,6 +755,7 @@ pub fn run_session(account: &str) -> i32 {
             return 1;
         }
     };
+    install_panic_hook(log_path.clone());
     let no_login = std::env::var("LIFESCAPE_NO_LOGIN").as_deref() == Ok("1");
     // The worker reads its configuration once, here (`Config::from_env`);
     // the daemon hands it the game server address through the environment.
@@ -774,6 +763,7 @@ pub fn run_session(account: &str) -> i32 {
     let engine = engine_dir();
     let mut bot = Bot::new(&config.server_host, config.server_port, &format!("{engine}/data/pack"), &format!("{engine}/data/config/private.pem"));
     lifescape_scripts::tables_live::attach_live_tables(&mut bot);
+    install_line_sink(&mut bot, &log_path);
     crate::session_locks::install(bot.locks.clone());
     let shared = Arc::new(Shared {
         account: account.to_string(),
@@ -830,10 +820,10 @@ pub fn run_session(account: &str) -> i32 {
         let gate_shared = Arc::clone(&shared);
         shared.bot.lock().unwrap().pause_gate = Some(std::sync::Arc::new(move |bot| crate::session_rescue::gate_tick(&gate_shared, bot)));
     }
-    shared.log(&format!("=== session open {account} ==="));
+    shared.emit(Level::Info, Source::Session, &format!("=== session open {account} ==="));
     if let Ok(meta) = std::fs::metadata(std::env::current_exe().unwrap_or_else(|_| PathBuf::from("?"))) {
         if let Ok(modified) = meta.modified() {
-            shared.log(&format!("worker binary built {:?}", modified));
+            shared.emit(Level::Info, Source::Session, &format!("worker binary built {:?}", modified));
         }
     }
     if !no_login {
@@ -863,7 +853,7 @@ pub fn run_session(account: &str) -> i32 {
         bot.plan_client =
             Some(lifescape_nav::service::PlanClient::new(&crate::plan_service::socket_path(), account));
         bot.plan_data_version = Some(crate::plan_service::version_for(&data_dir, &zip, &f2p));
-        shared.log("plan service wired, no local map");
+        shared.emit(Level::Info, Source::Session, "plan service wired, no local map");
     }
     shared.inner.lock().unwrap().status = "idle".to_string();
     write_heartbeat(&shared);
@@ -885,12 +875,13 @@ pub fn run_session(account: &str) -> i32 {
     serve(&shared, listener);
     write_last_breath(&shared);
     let _ = std::fs::remove_file(&sock_path);
+    crate::session_log::flush_log(&shared.log_path);
     0
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{heartbeat_due, mark_resumed, SessionInner, Shared};
+    use super::{heartbeat_due, mark_resumed, script_error_line, SessionInner, Shared};
 
     fn idle_inner() -> SessionInner {
         SessionInner {
@@ -918,6 +909,13 @@ mod tests {
         }
     }
 
+    /// The type is written once: not before a message that starts with it.
+    #[test]
+    fn script_error_line_does_not_repeat_the_type() {
+        assert_eq!(script_error_line("woodcut", "timeout: x"), "event script_error woodcut resolved=false: timeout: x");
+        assert_eq!(script_error_line("woodcut", "failed: no axe"), "event script_error woodcut resolved=false: failed: no axe");
+    }
+
     /// The wall twin pushes during tick-frozen plans (same tick, stale
     /// wall); a fresh wall or a short tick run stays quiet.
     #[test]
@@ -939,6 +937,29 @@ mod tests {
         assert_eq!(inner.phase, "running");
         assert_eq!(inner.status, "running");
         assert!(inner.script_alive, "run guard sees busy, no double-start");
+    }
+
+    /// A `Note` command writes one `brain` line, at the level it names,
+    /// in the bot's own log (the format of every other line).
+    #[test]
+    fn a_note_writes_a_brain_line_in_the_bot_log() {
+        let dir = std::env::temp_dir().join(format!("lifescape-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut shared = budget_shared(6000, 1000);
+        shared.log_path = dir.join("t01.log");
+        let log = shared.log_path.clone();
+        let shared = std::sync::Arc::new(shared);
+        for (level, text) in [("ERR", "graph stuck, nothing left to run; abandoned: n1=x"), ("WARN", "n7 no progress: 3 windows")] {
+            let reply = crate::session_cmds::dispatch_typed(&shared, crate::worker_command::WorkerCommand::Note { level: level.to_string(), text: text.to_string() });
+            assert_eq!(reply.get("ok").as_bool(), Some(true));
+        }
+        crate::session_log::flush_log(&log);
+        let written = std::fs::read_to_string(&log).expect("log written");
+        let lines: Vec<&str> = written.lines().collect();
+        assert!(lines[0].contains("] ERR brain graph stuck, nothing left to run; abandoned: n1=x"), "{}", lines[0]);
+        assert!(lines[1].contains("] WARN brain n7 no progress: 3 windows"), "{}", lines[1]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     pub(crate) fn budget_shared(budget_max: u64, start_tick: u64) -> Shared {

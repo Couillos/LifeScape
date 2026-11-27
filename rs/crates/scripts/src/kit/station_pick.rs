@@ -77,7 +77,7 @@ pub(crate) fn site_tiles(bot: &mut Bot, name: &str, near: (i32, i32), level: i32
             }
         }
         Err(error) => {
-            bot.log(&format!("station search: static locs unavailable ({error}), live only"));
+            bot.warn(&format!("station search: static locs unavailable ({error}), live only"));
         }
     }
     // The served static map keeps one loc per tile: a wall on the same

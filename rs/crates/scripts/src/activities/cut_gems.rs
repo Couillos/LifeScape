@@ -52,7 +52,7 @@ pub fn run_cut_gems(bot: &mut Bot, args: &[String]) -> ScriptResult {
     check_events(bot)?;
     let level = learn_level(bot, CRAFTING_STAT, 1);
     let uncut_name = resource.as_deref().unwrap_or_else(|| uncut_for_level(level));
-    let recipe = gem_recipe(uncut_name).ok_or_else(|| ScriptError::Usage(format!("no F2P gem recipe eats {uncut_name:?} at {:?}", bot.position())))?;
+    let recipe = gem_recipe(uncut_name).ok_or_else(|| ScriptError::Usage(format!("no F2P gem recipe eats {uncut_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     if level < recipe.level {
         return Err(crate::kit::cycle::blocked_level("crafting", i64::from(recipe.level)));
     }
@@ -86,7 +86,7 @@ pub fn run_cut_gems(bot: &mut Bot, args: &[String]) -> ScriptResult {
         while pack_total(step_bot, uncut) > 0 && !state.want_met(step_bot, &spec) {
             match cut_one(step_bot, uncut, chisel, &cut_name, state.want_left(step_bot, &spec)) {
                 Err(error) if is_death_abort(&error) => {
-                    step_bot.log("died cutting, restocking to retry");
+                    step_bot.warn("died cutting, restocking to retry");
                     return Ok(StepControl::Continue);
                 }
                 Err(error) => return Err(error),
@@ -139,7 +139,7 @@ fn cut_one(bot: &mut Bot, uncut: u16, chisel: u16, cut_name: &str, due: u32) -> 
     while bot.world.ticks < target {
         if !bot.chat_options().is_empty() {
             if match_option(&bot.chat_options(), cut_name).is_none() {
-                return Err(ScriptError::Failed(format!("cut {cut_name:?} matches no option at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("cut {cut_name:?} matches no option")));
             }
             bot.chat_choose(cut_name)?;
         }
@@ -151,7 +151,7 @@ fn cut_one(bot: &mut Bot, uncut: u16, chisel: u16, cut_name: &str, due: u32) -> 
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("{cut_name} never cut at {:?}", bot.position())))
+    Err(crate::fail(bot, format!("{cut_name} never cut")))
 }
 
 #[cfg(test)]

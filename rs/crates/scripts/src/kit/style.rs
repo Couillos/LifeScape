@@ -194,11 +194,11 @@ pub(crate) fn set_style(bot: &mut Bot, skill: &str) -> Result<bool, ScriptError>
         style_buttons(&category, skill)
     };
     let Some(dotted) = dotted else {
-        bot.log(&format!("no {skill} button for {category}, holding server style"));
+        bot.warn(&format!("no {skill} button for {category}, holding server style"));
         return Ok(false);
     };
     let Some(com) = (bot.tables.com_id)(dotted) else {
-        bot.log(&format!("{dotted} missing from component table, holding server style"));
+        bot.warn(&format!("{dotted} missing from component table, holding server style"));
         return Ok(false);
     };
     let want = style_button_index(dotted);
@@ -209,7 +209,7 @@ pub(crate) fn set_style(bot: &mut Bot, skill: &str) -> Result<bool, ScriptError>
             return Ok(true);
         }
     }
-    bot.log(&format!(
+    bot.warn(&format!(
         "style {skill} ({dotted}) not confirmed (live={:?} want={want:?}), next kill retries",
         live_style_index(bot)
     ));

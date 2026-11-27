@@ -39,7 +39,7 @@ pub(crate) fn open<'a>(orch: &'a Arc<dyn Fleet>, job: &'a Arc<Job>) -> Option<La
     // its orders retired once; the operator decides (rule 7, D5).
     if let Some((tile, first)) = crate::brain_stranded::gate(&job.account, inputs.position) {
         if first {
-            crate::logln!("{}", crate::brain_stranded::verdict_line(&job.account, tile));
+            lifescape_orch_core::incident::report(crate::brain_stranded::verdict(&job.account, tile));
             if let Some(service) = deps.market.clone() {
                 let (failed, cancelled) = service.retire_account(&job.account, crate::brain_stranded::STRANDED_REASON);
                 crate::logln!("market: {} stranded, deals {failed:?} failed no_show, {cancelled} order(s) retired", job.account);

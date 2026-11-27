@@ -146,6 +146,21 @@ const ErrorsPage = (() => {
     return cut < 0 ? { source: '', kind: String(key) } : { source: key.slice(0, cut), kind: key.slice(cut + 1) };
   }
 
+  // Readable label of an error kind; unknown kinds are shown as is.
+  const KIND_LABELS = {
+    Timeout: 'Timed out', StepRefused: 'Step refused', Unreachable: 'Unreachable', NoRoute: 'No route',
+    DoorDidNotOpen: 'Door did not open', Interrupted: 'Interrupted', State: 'State', Failed: 'Failed',
+    Usage: 'Usage', Blocked: 'Blocked', no_progress: 'No progress', exit: 'Exit',
+    Io: 'Connection', Sdk: 'SDK (old)', RideDidNotMove: 'Ride did not move', RideWrongDestination: 'Ride landed elsewhere',
+    mismatch: 'Items did not match', no_show: 'No-show', short: 'Short quantity', timeout: 'Deal timed out', daemon_restart: 'Daemon restart',
+    abandoned: 'Abandoned', graph_stuck: 'Graph stuck', goal_stuck: 'Goal stuck', skill_banned: 'Skill banned',
+    revive_cap: 'Revive cap', idle_bot: 'Idle bot', stranded: 'Stranded',
+  };
+  function kindLabel(kind) {
+    const key = String(kind === undefined || kind === null ? '' : kind);
+    return Object.prototype.hasOwnProperty.call(KIND_LABELS, key) ? KIND_LABELS[key] : key;
+  }
+
   // Labelled fields of a dossier file (only those it has).
   function dossierFields(data) {
     const body = data || {};
@@ -164,7 +179,7 @@ const ErrorsPage = (() => {
     return FILTER_KEYS.filter((key) => key !== 'signature' && state[key]).map((key) => [key, state[key]]);
   }
 
-  return { SOURCES, FILTER_KEYS, HOURS, SOURCE_COLORS, esc, queryString, parseQuery, parseHash: parseQuery, pct, trendText, posText, spectateHref, lifeHref, dossierHref, taskText, chartModel, axisTicks, slotAt, ago, rankRows, splitKind, dossierFields, activeFilters };
+  return { SOURCES, FILTER_KEYS, HOURS, SOURCE_COLORS, esc, queryString, parseQuery, parseHash: parseQuery, pct, trendText, posText, spectateHref, lifeHref, dossierHref, taskText, chartModel, axisTicks, slotAt, ago, rankRows, splitKind, kindLabel, KIND_LABELS, dossierFields, activeFilters };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = ErrorsPage;
@@ -268,7 +283,7 @@ if (typeof document !== 'undefined') {
       const values = (options[spec.options] || []).slice();
       if (state[spec.key] && values.indexOf(state[spec.key]) < 0) values.unshift(state[spec.key]);
       html += '<label class="field"><span class="label">' + spec.label + '</span><select data-filter="' + spec.key + '"><option value="">' + spec.all + '</option>' +
-        values.map((value) => '<option value="' + esc(value) + '"' + (value === state[spec.key] ? ' selected' : '') + '>' + esc(value) + '</option>').join('') +
+        values.map((value) => '<option value="' + esc(value) + '"' + (value === state[spec.key] ? ' selected' : '') + '>' + esc(spec.key === 'kind' ? page.kindLabel(value) : value) + '</option>').join('') +
         '</select></label>';
     }
     const any = page.activeFilters(state).length > 0 || state.signature;
@@ -276,7 +291,7 @@ if (typeof document !== 'undefined') {
     $('filters').innerHTML = html;
     for (const select of $('filters').querySelectorAll('select')) select.value = state[select.getAttribute('data-filter')];
     $('chips').innerHTML = page.activeFilters(state).map((pair) =>
-      '<button class="toggle" type="button" data-unset="' + pair[0] + '" title="Remove this filter">' + LABELS[pair[0]] + ': <b>' + esc(pair[1]) + '</b> ×</button>').join('');
+      '<button class="toggle" type="button" data-unset="' + pair[0] + '" title="Remove this filter">' + LABELS[pair[0]] + ': <b>' + esc(pair[0] === 'kind' ? page.kindLabel(pair[1]) : pair[1]) + '</b> ×</button>').join('');
     $('selected').style.display = state.signature ? 'flex' : 'none';
     $('selsig').textContent = state.signature;
   }
@@ -432,7 +447,7 @@ if (typeof document !== 'undefined') {
     { key: 'count', label: 'count', kind: 'num' },
     { key: 'share', label: 'share', kind: 'num', fmt: (v) => page.pct(v) },
     { key: 'source', label: 'source', kind: 'str', fmt: (v) => chip(v) },
-    { key: 'kind', label: 'type', kind: 'str' },
+    { key: 'kind', label: 'type', kind: 'str', fmt: (v) => esc(page.kindLabel(v)) },
     { key: 'signature', label: 'signature', kind: 'str', fmt: (v) => '<span class="sig" title="' + esc(v) + '">' + esc(v) + '</span>' },
     { key: 'accounts', label: 'accounts', kind: 'num', fmt: (v, row) => '<span title="' + esc((row.top_accounts || []).join(', ')) + '">' + esc(v) + '</span>' },
     { key: 'top_zone', label: 'top zone', kind: 'str' },
@@ -454,7 +469,7 @@ if (typeof document !== 'undefined') {
         (row.peer ? ' <span class="muted" title="Counterpart">↔ ' + esc(row.peer) + '</span>' : '')
       : '-' },
     { key: 'source', label: 'source', kind: 'str', fmt: (v) => chip(v) },
-    { key: 'kind', label: 'type', kind: 'str' },
+    { key: 'kind', label: 'type', kind: 'str', fmt: (v) => esc(page.kindLabel(v)) },
     { key: 'task', label: 'task', kind: 'str', fmt: (v, row) => '<span title="' + esc(row.args || '') + '">' + esc(v || '-') + '</span>' },
     { key: 'message', label: 'message', kind: 'str', fmt: (v, row) => '<span class="msg" title="' + esc(v + '\n\nsignature: ' + row.signature) + '">' + esc(v) +
       (row.detail && String(v).indexOf(row.detail) < 0 ? ' <span class="muted">' + esc(row.detail) + '</span>' : '') + '</span>' },
@@ -474,7 +489,7 @@ if (typeof document !== 'undefined') {
       if (key === 'kind') {
         const parts = page.splitKind(row.key);
         on = !!state.kind && state.source === parts.source && state.kind === parts.kind;
-        name = chip(parts.source) + ' ' + esc(parts.kind);
+        name = chip(parts.source) + ' ' + esc(page.kindLabel(parts.kind));
       } else {
         on = state[key] === row.key;
       }
@@ -523,7 +538,7 @@ if (typeof document !== 'undefined') {
     const body = $('dossierbody');
     if (dossier.error) { body.innerHTML = '<div class="down" style="color:#ff1744">' + esc(dossier.error) + '</div>'; return; }
     if (!dossier.data) { body.innerHTML = '<div class="muted">loading…</div>'; return; }
-    body.innerHTML = '<dl>' + page.dossierFields(dossier.data).map((f) => '<dt>' + esc(f[0]) + '</dt><dd>' + esc(f[1]) + '</dd>').join('') + '</dl>' +
+    body.innerHTML = '<dl>' + page.dossierFields(dossier.data).map((f) => '<dt>' + esc(f[0]) + '</dt><dd>' + esc(f[0] === 'Type' ? page.kindLabel(f[1]) : f[1]) + '</dd>').join('') + '</dl>' +
       '<h2>Raw content</h2><pre>' + esc(JSON.stringify(dossier.data, null, 2)) + '</pre>';
   }
 

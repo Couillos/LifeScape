@@ -15,7 +15,7 @@ use crate::ScriptError;
 /// Unknown names fail loud: a bad com would miscast live.
 pub fn spell_com(bot: &Bot, spell: &str) -> Result<u16, ScriptError> {
     (bot.tables.com_id)(&format!("magic:{spell}"))
-        .ok_or_else(|| ScriptError::Usage(format!("no spell button magic:{spell} at {:?}", bot.position())))
+        .ok_or_else(|| ScriptError::Usage(format!("no spell button magic:{spell} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))
 }
 
 /// Runes of `runes` missing from the pack (names the brain files as
@@ -89,7 +89,7 @@ pub fn wield_staff_for(bot: &mut Bot, runes: &[(String, i64)]) -> Result<bool, S
 pub fn cast_on_held(bot: &mut Bot, spell: &str, obj: u16) -> Result<(), ScriptError> {
     let spell_com = spell_com(bot, spell)?;
     let Some(pack_com) = bot.backpack().0 else {
-        return Err(ScriptError::Failed(format!("pack not streamed at {:?}", bot.position())));
+        return Err(crate::fail(bot, "pack not streamed"));
     };
     let slot = pack_slot(bot, obj)?;
     bot.op_held_t(obj, slot, pack_com, spell_com)?;
@@ -191,7 +191,7 @@ impl CastPacer {
             }
         }
         let last = bot.world.messages.last().cloned().unwrap_or_default();
-        Err(ScriptError::Failed(format!("{} never landed after {CAST_SENDS} sends at {:?} (last line {last:?})", self.spell, bot.position())))
+        Err(crate::fail(bot, format!("{} never landed after {CAST_SENDS} sends (last line {last:?})", self.spell)))
     }
 }
 

@@ -49,7 +49,7 @@ fn mill_pack(bot: &mut Bot, hopper: &lifescape_gamedata::stations::Station, grai
     bot.travel_to(lifescape_sdk::plan::Tile { x: hx, z: hz, level: hl })?;
     let hopper_name = hopper.loc.to_lowercase();
     let Some((_, _, hopper_id)) = station_loc(bot, hx, hz, hl, 0, &|name| name == hopper_name || name == "hopper_full")? else {
-        return Err(ScriptError::Failed(format!("no hopper loc at ({hx},{hz},{hl}) from {:?}", bot.position())));
+        return Err(crate::fail(bot, format!("no hopper loc on tile {}", lifescape_sdk::logline::pos(hx, hz, hl))));
     };
     let mut milled = 0;
     let mut passes = 0;
@@ -60,7 +60,7 @@ fn mill_pack(bot: &mut Bot, hopper: &lifescape_gamedata::stations::Station, grai
         let (use_com, use_slot) = crate::quests::common::inv_slot(bot, grain)?;
         let loaded = click_from_stands(bot, (hx, hz, hopper_id), &mut |step_bot| Ok(step_bot.op_loc_u(hx, hz, hopper_id, grain, u16::from(use_slot), use_com)?), &[MillLine::HopperLoaded])?;
         if !loaded.contains(&MillLine::HopperLoaded) {
-            bot.log(&format!("hopper silent at {:?}, pass {passes}", bot.position()));
+            bot.warn(&format!("hopper silent at {}, pass {passes}", lifescape_sdk::logline::pos_lxz(bot.position())));
             break;
         }
         let pulled = pull_lever(bot, (hx, hz, hl))?;
@@ -69,7 +69,7 @@ fn mill_pack(bot: &mut Bot, hopper: &lifescape_gamedata::stations::Station, grai
         }
         // Bin at 30 (%flour, per player) or a lever that never milled.
         if pulled.contains(&MillLine::BinFull) || !pulled.contains(&MillLine::Milled) {
-            bot.log(&format!("lever stops milling: {pulled:?} at {:?}", bot.position()));
+            bot.warn(&format!("lever stops milling: {pulled:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             break;
         }
     }
@@ -77,7 +77,7 @@ fn mill_pack(bot: &mut Bot, hopper: &lifescape_gamedata::stations::Station, grai
     // the Varrock millbase stands one tile west of its hopper.
     let (bx, bz) = lifescape_gamedata::stations::stations_of("mill").iter().filter(|mill| mill.level == 0)
         .min_by_key(|mill| (mill.x - hopper.x).abs() + (mill.z - hopper.z).abs())
-        .map(|mill| (mill.x as i32, mill.z as i32)).ok_or_else(|| ScriptError::Failed(format!("no millbase near ({hx},{hz})")))?;
+        .map(|mill| (mill.x as i32, mill.z as i32)).ok_or_else(|| crate::fail(bot, format!("no millbase near {}", lifescape_sdk::logline::pos(hx, hz, hl))))?;
     bot.travel_to(lifescape_sdk::plan::Tile { x: bx, z: bz, level: 0 })?;
     let flour_before = pack_total(bot, flour);
     let mut takes = 0;
@@ -86,7 +86,7 @@ fn mill_pack(bot: &mut Bot, hopper: &lifescape_gamedata::stations::Station, grai
         // `millbase` from the map, `millbase_flour` once the stream changed
         // it: re-read each click, the bin swaps on every mill and empty.
         let Some((_, _, mill_id)) = station_loc(bot, bx, bz, 0, 0, &|name| name.starts_with("millbase"))? else {
-            return Err(ScriptError::Failed(format!("no millbase loc at ({bx},{bz},0) from {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("no millbase loc on tile {}", lifescape_sdk::logline::pos(bx, bz, 0))));
         };
         let lines = click_from_stands(bot, (bx, bz, mill_id), &mut |step_bot| Ok(step_bot.op_loc(1, bx, bz, mill_id)?), &[MillLine::FlourTaken, MillLine::BinEmpty, MillLine::NoPot])?;
         if !lines.contains(&MillLine::FlourTaken) {
@@ -139,9 +139,9 @@ pub fn run_mill_grain(bot: &mut Bot, args: &[String]) -> ScriptResult {
         if !ensure_inputs(step_bot, &bank, grain, pot)? {
             return Err(ScriptError::Blocked { missing: vec![GRAIN.to_string(), POT_EMPTY.to_string()] });
         }
-        let hopper = pick_hopper(step_bot).ok_or_else(|| ScriptError::Failed(format!("no usable mill hopper near {:?}", step_bot.position())))?;
+        let hopper = pick_hopper(step_bot).ok_or_else(|| crate::fail(step_bot, "no usable mill hopper near here"))?;
         let (milled, taken) = mill_pack(step_bot, &hopper, grain, pot, flour, state.want_left(step_bot, &spec))?;
-        if milled + taken == 0 { return Err(ScriptError::Usage(format!("mill gave nothing at {:?}", step_bot.position()))); }
+        if milled + taken == 0 { return Err(ScriptError::Usage(format!("mill gave nothing at {}", lifescape_sdk::logline::pos_lxz(step_bot.position())))); }
         step_bot.log(&format!("ok milled {milled} grain, took {taken} flour"));
         bank_trip_resilient(step_bot, &mut bank, &task_keep, 0, &[flour])?;
         Ok(state.load_done(step_bot, "milled"))

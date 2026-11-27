@@ -318,7 +318,8 @@ pub(crate) fn handle_report(orch: &Arc<dyn Fleet>, job: &Arc<Job>, report: &Valu
     let decision = verdict_watched(&stop, error, &missing, goal_met, market_pending, progressed, silent.as_deref(), idle_before);
     if let (Verdict::Failure(text), None) = (&decision, &silent) {
         if text.starts_with("no progress") {
-            crate::logln!("brain {}: {node_id} {text}", run.account);
+            let reason = text.strip_prefix("no progress: ").unwrap_or(text);
+            lifescape_orch_core::incident::report(lifescape_orch_core::incident::BrainIncident::no_progress(&run.account, &node_id, reason));
         }
     }
     run.record_method(&mut life, &decision);
@@ -565,15 +566,13 @@ impl Run<'_> {
         let (account, id) = (&self.account, &self.id);
         // A broken cycle may have dropped the node: read it by id.
         if let Some(node) = life.nodes.iter().find(|node| &node.id == id) {
-            crate::logln!(
-                "brain {account}: {id} {:?} -> {} (failures {}/{} blocks {}) {}",
-                decision,
-                node.status.as_str(),
-                node.failures,
-                lifescape_planner::MAX_FAILURES,
-                node.blocks,
-                fresh_error(decision, &node.last_error)
-            );
+            let error = fresh_error(decision, &node.last_error);
+            let detail = format!("failures {}/{} blocks {}", node.failures, lifescape_planner::MAX_FAILURES, node.blocks);
+            if node.status.as_str() == "abandoned" {
+                lifescape_orch_core::incident::report(lifescape_orch_core::incident::BrainIncident::abandoned(account, id, &format!("{decision:?}"), &detail, &error));
+            } else {
+                crate::logln!("brain {account}: {id} {decision:?} -> {} ({detail}) {error}", node.status.as_str());
+            }
         }
         for change in normalize(life) {
             crate::logln!("brain {account}: normalize {change}");

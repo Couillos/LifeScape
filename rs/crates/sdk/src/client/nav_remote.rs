@@ -270,7 +270,7 @@ impl Bot {
             let reply = match client.request(&object(fields)) {
                 Ok(reply) => reply,
                 Err(error) => {
-                    self.log(&format!("{op} unavailable: {error}"));
+                    self.nav(crate::logline::Level::Warn, &format!("{op} unavailable: {error}"));
                     return None;
                 }
             };
@@ -282,13 +282,13 @@ impl Bot {
                     resubmits += 1;
                     continue;
                 }
-                self.log(&format!("{op} refused: {reason}"));
+                self.nav(crate::logline::Level::Warn, &format!("{op} refused: {reason}"));
                 return None;
             }
             let served = reply.get("version").as_str().unwrap_or("").to_string();
             if stale_reply(&self.plan_data_version, &served) {
                 if resubmits >= 1 {
-                    self.log(&format!("{op} skew twice, dropping"));
+                    self.nav(crate::logline::Level::Warn, &format!("{op} skew twice, dropping"));
                     return None;
                 }
                 version = served;
@@ -319,9 +319,9 @@ impl Bot {
                 Ok(reply) => reply,
                 Err(error) if service_stalled(&error) && started.elapsed() < SERVICE_WAIT_MAX => {
                     stalls += 1;
-                    self.log(&format!("{op}: service stalled ({error}), retry {stalls}"));
+                    self.nav(crate::logline::Level::Warn, &format!("{op}: service stalled ({error}), retry {stalls}"));
                     if !self.plan_yield() {
-                        return Err(Error::Interrupted(format!("{op} aborted at {:?}", self.position())));
+                        return Err(Error::Interrupted(format!("{op} aborted at {}", crate::logline::pos_lxz(self.position()))));
                     }
                     continue;
                 }

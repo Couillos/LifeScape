@@ -61,7 +61,7 @@ pub fn tan_spec(product: &str) -> Option<(&'static str, &'static str, u32, [&'st
 /// Walk to the Al-Kharid tanner from wherever the bank left us.
 pub fn walk_to_tanner(bot: &mut Bot) -> Result<(), ScriptError> {
     if !walk_checked(bot, TANNER_X, TANNER_Z, TANNER_WALK_TICKS)? {
-        return Err(ScriptError::Failed(format!("no walk to the tanner ({TANNER_X},{TANNER_Z}) from {:?}", bot.position())));
+        return Err(crate::fail(bot, format!("no walk to the tanner ({TANNER_X},{TANNER_Z})")));
     }
     Ok(())
 }
@@ -88,7 +88,7 @@ pub fn tan_carried(bot: &mut Bot, hide_name: &str, leather_name: &str, cost: u32
     }
     let bucket = if count == 1 { coms[0] } else if count <= 5 { coms[1] } else { coms[2] };
     let com = (bot.tables.com_id)(bucket)
-        .ok_or_else(|| ScriptError::Usage(format!("{bucket} missing from component table at {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("{bucket} missing from component table at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let before = pack_total(bot, leather);
     bot.coin_context(lifescape_sdk::client::coin_ledger::kind::FEE);
     bot.if_button(com)?;
@@ -116,7 +116,7 @@ fn tanner_slot(bot: &mut Bot) -> Result<u16, ScriptError> {
         }
         bot.pump(TANNER_RESYNC_PUMP)?;
     }
-    Err(ScriptError::Failed(format!("no tanner in view at {:?} (walk to ({TANNER_X},{TANNER_Z}))", bot.position())))
+    Err(crate::fail(bot, format!("no tanner in view (walk to ({TANNER_X},{TANNER_Z}))")))
 }
 
 /// Trade direct (op 3): `tanner.rs2` opnpc3 opens the grid with no
@@ -125,7 +125,7 @@ fn tanner_slot(bot: &mut Bot) -> Result<u16, ScriptError> {
 fn open_trade_direct(bot: &mut Bot, slot: u16) -> Result<bool, ScriptError> {
     bot.op_npc(TANNER_TRADE_OP, slot)?;
     let tanner = (bot.tables.com_id)("tanner")
-        .ok_or_else(|| ScriptError::Usage(format!("tanner missing from component table at {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("tanner missing from component table at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let target = bot.world.ticks + TANNER_UI_TICKS;
     while bot.world.ticks < target {
         bot.pump(2)?;
@@ -157,13 +157,13 @@ fn answer_yes_please(bot: &mut Bot) -> Result<(), ScriptError> {
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("tanner never offered tanning at {:?}", bot.position())))
+    Err(crate::fail(bot, "tanner never offered tanning"))
 }
 
 /// Wait until the tanner grid modal is open.
 fn open_tanner(bot: &mut Bot) -> Result<(), ScriptError> {
     let tanner = (bot.tables.com_id)("tanner")
-        .ok_or_else(|| ScriptError::Usage(format!("tanner missing from component table at {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("tanner missing from component table at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let target = bot.world.ticks + TANNER_UI_TICKS;
     while bot.world.ticks < target {
         bot.pump(2)?;
@@ -171,13 +171,13 @@ fn open_tanner(bot: &mut Bot) -> Result<(), ScriptError> {
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("tanner grid never opened at {:?}", bot.position())))
+    Err(crate::fail(bot, "tanner grid never opened"))
 }
 
 /// Tan step for the leatherwork run: the product, or 0 hides tanned.
 pub fn tan_run(bot: &mut Bot, product: &str) -> ScriptResult {
     let Some((hide_name, leather_name, cost, coms)) = tan_spec(product) else {
-        return Err(ScriptError::Usage(format!("no F2P tanning makes {product:?} at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("no F2P tanning makes {product:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     };
     Ok(tan_carried(bot, hide_name, leather_name, cost, coms)? as i32)
 }
@@ -217,12 +217,12 @@ pub fn run_tanning(bot: &mut Bot, spec: &crate::kit::cycle::TaskSpec, hide_name:
         let outcome = tan_carried(bot, hide_name, &leather_name, cost, coms);
         if matches!(outcome, Ok(0) | Err(ScriptError::Failed(_) | ScriptError::Blocked { .. })) && crate::kit::site::reload_after_pause(pauses_at_load, bot.pauses_done, restarts) {
             restarts += 1;
-            bot.log(&format!("tanning: a market pause emptied the load at {:?}, loading again", bot.position()));
+            bot.warn(&format!("tanning: a market pause emptied the load at {}, loading again", lifescape_sdk::logline::pos_lxz(bot.position())));
             continue;
         }
         let done = outcome?;
         if done == 0 {
-            return Err(ScriptError::Failed(format!("the tanner tanned no {hide_name} at {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("the tanner tanned no {hide_name}")));
         }
         tanned += done;
         restarts = 0;

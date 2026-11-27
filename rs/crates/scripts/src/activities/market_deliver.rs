@@ -50,7 +50,7 @@ fn deliver_groups(
     // sides (user protocol 2026-11-13, see `market_lots`).
     let (groups, unknown) = group_deals(jobs, &rows);
     for id in unknown {
-        bot.log(&format!("deal {id} is not mine, skipping"));
+        bot.warn(&format!("deal {id} is not mine, skipping"));
         reports.skip(&[id]);
     }
     // Every deal already closed (a stale convocation, t01 2026-11-13):
@@ -68,7 +68,7 @@ fn deliver_groups(
         }
         bank_after_trades(bot);
         // Typed (P16): the lots never reached the pack in time.
-        return Err(ScriptError::Failed(format!("deliver: lots not secured in time for deals {:?}", groups.iter().map(|group| group.ids.clone()).collect::<Vec<_>>())));
+        return Err(crate::fail(bot, format!("deliver: lots not secured in time for deals {:?}", groups.iter().map(|group| group.ids.clone()).collect::<Vec<_>>())));
     };
     let mut queue: Vec<usize> = Vec::new();
     for (index, (group, covered)) in groups.iter().zip(flags).enumerate() {
@@ -76,7 +76,7 @@ fn deliver_groups(
             // `short`, not `no_show`: the goods (or the coins) are not
             // there at all. The daemon cancels this side's orders instead
             // of relisting phantom stock that would fail forever.
-            bot.log(&format!("deals {:?}: lots short, reporting short", group.ids));
+            bot.warn(&format!("deals {:?}: lots short, reporting short", group.ids));
             reports.report(bot, group, "failed", "short");
             ok = false;
             continue;
@@ -98,7 +98,7 @@ fn deliver_groups(
         match wait_departure(bot, ids, depart, deadline)? {
             DealWatch::Alive => {}
             DealWatch::Closed => {
-                bot.log(&format!("deals {ids:?}: closed by the market before the walk"));
+                bot.warn(&format!("deals {ids:?}: closed by the market before the walk"));
                 reports.skip(ids);
                 ok = false;
                 queue.remove(0);
@@ -113,7 +113,7 @@ fn deliver_groups(
         }
         let (x, z) = group.tile;
         if bot.travel_to(lifescape_sdk::plan::Tile { x, z, level: 0 }).is_err() {
-            bot.log(&format!("deals {ids:?}: square unreachable"));
+            bot.warn(&format!("deals {ids:?}: square unreachable"));
             reports.report(bot, group, "failed", "timeout");
             ok = false;
             queue.remove(0);
@@ -156,12 +156,12 @@ fn meet_and_trade(bot: &mut Bot, group: &DealGroup, deadline: u64, coins: u16, r
             Meet::ServeFirst(position) => return Ok(Served::ServeFirst(position)),
             Meet::Watch(DealWatch::Alive) => {}
             Meet::Watch(DealWatch::Closed) => {
-                bot.log(&format!("deals {ids:?}: closed by the market while waiting"));
+                bot.warn(&format!("deals {ids:?}: closed by the market while waiting"));
                 reports.skip(ids);
                 return Ok(Served::Done(false));
             }
             Meet::Watch(DealWatch::GaveUp) => {
-                bot.log(&format!("deals {ids:?}: partner absent"));
+                bot.warn(&format!("deals {ids:?}: partner absent"));
                 reports.report(bot, group, "failed", if trading { "timeout" } else { "no_show" });
                 return Ok(Served::Done(false));
             }
@@ -195,7 +195,7 @@ fn meet_and_trade(bot: &mut Bot, group: &DealGroup, deadline: u64, coins: u16, r
             let form = if crate::market_lots::free_base(bot, group.item) >= group.qty { group.item } else { trade };
             let offered = if form == group.item { crate::market_lots::free_base(bot, form) } else { pack_total(bot, form) };
             if offered < group.qty {
-                bot.log(&format!("deals {ids:?}: lots gone"));
+                bot.warn(&format!("deals {ids:?}: lots gone"));
                 let _ = bot.trade_close();
                 reports.report(bot, group, "failed", "short");
                 return Ok(Served::Done(false));
@@ -213,22 +213,22 @@ fn meet_and_trade(bot: &mut Bot, group: &DealGroup, deadline: u64, coins: u16, r
                 ("settled", "")
             }
             ExchangeOutcome::WindowClosed if retries < MEET_RETRIES => {
-                bot.log(&format!("deals {ids:?}: window closed before the lots, meeting again"));
+                bot.warn(&format!("deals {ids:?}: window closed before the lots, meeting again"));
                 retries += 1;
                 continue;
             }
             ExchangeOutcome::PartnerMismatch | ExchangeOutcome::ConfirmMismatch => {
-                bot.log(&format!("deals {ids:?}: offer mismatch, refused"));
+                bot.warn(&format!("deals {ids:?}: offer mismatch, refused"));
                 ("failed", "mismatch")
             }
             ExchangeOutcome::Declined => {
                 // Window closed without "Accepted trade.": nothing moved,
                 // never a settlement (finding 1).
-                bot.log(&format!("deals {ids:?}: partner declined or left the confirm screen"));
+                bot.warn(&format!("deals {ids:?}: partner declined or left the confirm screen"));
                 ("failed", "timeout")
             }
             other => {
-                bot.log(&format!("deals {ids:?} ended: {other:?}"));
+                bot.warn(&format!("deals {ids:?} ended: {other:?}"));
                 ("failed", "timeout")
             }
         };

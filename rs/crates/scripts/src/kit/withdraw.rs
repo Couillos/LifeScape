@@ -76,7 +76,7 @@ pub fn walk_to_bank_for(bot: &mut Bot, bank: &knowledge::banks::Bank, what: &str
         Ok(()) => Ok(()),
         Err(error @ (lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_))) => Err(ScriptError::Sdk(error)),
         Err(other) => {
-            bot.log(&format!("walk to the bank for {what} failed: {other}"));
+            bot.warn(&format!("walk to the bank for {what} failed: {other}"));
             Ok(())
         }
     }
@@ -99,15 +99,15 @@ pub fn reach_bank_for(bot: &mut Bot, bank: &knowledge::banks::Bank, ids: &[u16])
 /// caller withdraws nothing and reports from what the pack holds.
 pub fn open_bank_for(bot: &mut Bot, bank: &knowledge::banks::Bank, ids: &[u16]) -> Result<bool, ScriptError> {
     if !reach_bank_for(bot, bank, ids)? {
-        bot.log(&format!("bank withdraw: bank at ({},{}) too far from {:?}", bank.x, bank.z, bot.position()));
+        bot.warn(&format!("bank withdraw: bank at ({},{}) too far from {}", bank.x, bank.z, lifescape_sdk::logline::pos_lxz(bot.position())));
         return Ok(false);
     }
     let Some((booth_x, booth_z, booth_loc)) = live_bank_booth(bot, bank.x as i32, bank.z as i32) else {
-        bot.log(&format!("bank withdraw: no live bankbooth near ({},{})", bank.x, bank.z));
+        bot.warn(&format!("bank withdraw: no live bankbooth near ({},{})", bank.x, bank.z));
         return Ok(false);
     };
     if !bot.open_bank(booth_x, booth_z, booth_loc, 50)? {
-        bot.log(&format!("bank withdraw: bank did not open at {:?}", bot.position()));
+        bot.warn(&format!("bank withdraw: bank did not open at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
         return Ok(false);
     }
     Ok(true)
@@ -136,7 +136,7 @@ pub fn bank_withdraw_counts(bot: &mut Bot, bank: &knowledge::banks::Bank, wants:
         match pulled {
             Ok(_) => {}
             Err(error @ (lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_))) => return Err(ScriptError::Sdk(error)),
-            Err(other) => bot.log(&format!("bank withdraw of {} x{count}: {other}", crate::kit::pack::obj_label(bot, id))),
+            Err(other) => bot.warn(&format!("bank withdraw of {} x{count}: {other}", crate::kit::pack::obj_label(bot, id))),
         }
     }
     bot.close_modal()?;
@@ -186,7 +186,7 @@ pub fn bank_withdraw_items(
         match bot.bank_withdraw(held, remaining.min(usable), 50) {
             Ok(_) => {}
             Err(error @ (lifescape_sdk::Error::Interrupted(_) | lifescape_sdk::Error::Io(_) | lifescape_sdk::Error::Login(_))) => return Err(ScriptError::Sdk(error)),
-            Err(other) => bot.log(&format!("bank withdraw of {} x{}: {other}", crate::kit::pack::obj_label(bot, held), remaining.min(usable))),
+            Err(other) => bot.warn(&format!("bank withdraw of {} x{}: {other}", crate::kit::pack::obj_label(bot, held), remaining.min(usable))),
         }
         remaining = remaining.saturating_sub(pack_total(bot, held).saturating_sub(had));
     }

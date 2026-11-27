@@ -41,7 +41,7 @@ pub fn inv_slot(bot: &Bot, obj: u16) -> Result<(u16, u8), ScriptError> {
     let (com, slots) = bot.backpack();
     let com = com.ok_or_else(|| ScriptError::Sdk(Error::State("backpack not streamed".to_string())))?;
     slots.into_iter().find(|(_, (held, _))| *held == obj).map(|(slot, _)| (com, slot)).ok_or_else(|| {
-        ScriptError::Sdk(Error::State(format!("item {obj} is not in the backpack at {:?}", bot.position())))
+        ScriptError::Sdk(Error::State(format!("item {obj} is not in the backpack at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))
     })
 }
 
@@ -128,7 +128,7 @@ pub fn find_loc_from(bot: &mut Bot, names: &[&str], radius: i32, from: (i32, i32
             return Ok((x, z, level, loc));
         }
         if bot.world.ticks >= target {
-            return Err(ScriptError::Sdk(Error::Unreachable(format!("no loc {names:?} near {from:?} (radius {radius})"))));
+            return Err(ScriptError::Sdk(Error::Unreachable(format!("no loc {names:?} near ({},{}) (radius {radius})", from.0, from.1))));
         }
         bot.pump(2)?;
     }
@@ -270,7 +270,7 @@ pub fn talk_like(bot: &mut Bot, name: &str, keywords: &[&str], near: Option<(i32
         bot.pump(5)?;
     }
     if !talk(bot, name, near, timeout)? {
-        return Err(ScriptError::Sdk(Error::Unreachable(format!("cannot talk to {name} at {:?}", bot.position()))));
+        return Err(ScriptError::Sdk(Error::Unreachable(format!("cannot talk to {name} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
     }
     finish_dialog_like(bot, keywords, timeout)
 }
@@ -283,7 +283,7 @@ pub fn talk_plain(bot: &mut Bot, name: &str, answers: &[&str], near: Option<(i32
         bot.pump(5)?;
     }
     if !talk(bot, name, near, timeout)? {
-        return Err(ScriptError::Sdk(Error::Unreachable(format!("cannot talk to {name} at {:?}", bot.position()))));
+        return Err(ScriptError::Sdk(Error::Unreachable(format!("cannot talk to {name} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))));
     }
     finish_dialog_exact(bot, answers, timeout)?;
     Ok(())
@@ -378,7 +378,7 @@ pub fn finish_dialog_like(bot: &mut Bot, keywords: &[&str], timeout: u64) -> Res
             return Ok(());
         }
     }
-    Err(ScriptError::Sdk(Error::Timeout(format!("dialog did not close at {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Timeout(format!("dialog did not close at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 fn lingering_closed(bot: &mut Bot) -> Result<bool, ScriptError> {
@@ -518,7 +518,7 @@ pub fn use_item_on_npc(bot: &mut Bot, item_name: &str, npc_name: &str, near: Opt
         drain_dialog(bot, 150)?;
         return Ok(());
     }
-    Err(ScriptError::Sdk(Error::Unreachable(format!("cannot use {item_name} on {npc_name} at {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Unreachable(format!("cannot use {item_name} on {npc_name} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 /// Pick up a named ground item, retrying to a tick bound.
@@ -541,7 +541,7 @@ pub fn take_near(bot: &mut Bot, name: &str, timeout: u64) -> Result<(), ScriptEr
             Err(_) => wait_ticks(bot, 5)?,
         }
     }
-    Err(ScriptError::Sdk(Error::Unreachable(format!("cannot pick up {name} at {:?}", bot.position()))))
+    Err(ScriptError::Sdk(Error::Unreachable(format!("cannot pick up {name} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
 }
 
 /// True once the congratulations message or the completion scroll lands.
@@ -587,7 +587,7 @@ pub fn attack(bot: &mut Bot, names: &[&str], timeout: u64) -> Result<(), ScriptE
         bot.op_npc(2, slot)?;
         wait_ticks(bot, 5)?;
     }
-    if bot.npcs_named(names).is_empty() { Ok(()) } else { Err(ScriptError::Sdk(Error::Timeout(format!("target still alive at {:?}", bot.position())))) }
+    if bot.npcs_named(names).is_empty() { Ok(()) } else { Err(ScriptError::Sdk(Error::Timeout(format!("target still alive at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))) }
 }
 
 /// Wear an item through its Wield op, verifying the worn container.
@@ -607,7 +607,7 @@ pub fn wear(bot: &mut Bot, name: &str) -> Result<(), ScriptError> {
     if worn_count(bot, obj) > 0 {
         Ok(())
     } else {
-        Err(ScriptError::Sdk(Error::State(format!("cannot wear {name} at {:?}", bot.position()))))
+        Err(ScriptError::Sdk(Error::State(format!("cannot wear {name} at {}", lifescape_sdk::logline::pos_lxz(bot.position())))))
     }
 }
 
@@ -624,12 +624,15 @@ pub fn withdraw_requirements(bot: &mut Bot, requirements: &QuestRequirements) ->
         if carried < item.count {
             // The real cause, never a bare "not enough" (bh99tw2f
             // 2026-11-14: the units were banked, locked by its listings).
-            return Err(ScriptError::Failed(format!(
-                "{}: {carried} carried, {} needed; {} banked unit(s) locked by open market sales",
-                item.item,
-                item.count,
-                bot.locked(obj)
-            )));
+            return Err(crate::fail(
+                bot,
+                format!(
+                    "{}: {carried} carried, {} needed; {} banked unit(s) locked by open market sales",
+                    item.item,
+                    item.count,
+                    bot.locked(obj)
+                ),
+            ));
         }
     }
     Ok(())
@@ -731,7 +734,7 @@ fn run_requirements_held(bot: &mut Bot, requirements: &QuestRequirements, solve:
     // Requirement check against live state: skills, carried items, bank.
     let gaps = requirements_gap(bot, requirements)?;
     if !gaps.is_empty() {
-        bot.log(&format!("{}: requirements not met: {}", requirements.name, gaps.join(", ")));
+        bot.warn(&format!("{}: requirements not met: {}", requirements.name, gaps.join(", ")));
         report_result(bot, &requirements.key, false, Some("requirements not met"));
         return quest_outcome(&requirements.key, false, None, &gaps);
     }
@@ -751,7 +754,7 @@ fn run_requirements_held(bot: &mut Bot, requirements: &QuestRequirements, solve:
             quest_outcome(&requirements.key, solved, None, &[])
         }
         Err(err) => {
-            bot.log(&format!("quest solve failed: {err}"));
+            bot.warn(&format!("quest solve failed: {err}"));
             report_result(bot, &requirements.key, false, Some(&err.to_string()));
             quest_outcome(&requirements.key, false, Some(err), &[])
         }

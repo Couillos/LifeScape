@@ -53,14 +53,14 @@ pub fn run_spin(bot: &mut Bot, args: &[String]) -> ScriptResult {
     check_events(bot)?;
     let level = learn_level(bot, CRAFTING_STAT, 1);
     let input_name = resource.as_deref().unwrap_or(DEFAULT_INPUT);
-    let recipe = spin_recipe(input_name).ok_or_else(|| ScriptError::Usage(format!("no F2P spin recipe eats {input_name:?} at {:?}", bot.position())))?;
+    let recipe = spin_recipe(input_name).ok_or_else(|| ScriptError::Usage(format!("no F2P spin recipe eats {input_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     if level < recipe.level {
         return Err(crate::kit::cycle::blocked_level("crafting", i64::from(recipe.level)));
     }
     let wool = obj_id(bot, input_name)?;
     let products: Vec<u16> = recipe.outputs.iter().filter_map(|(name, _)| obj_id(bot, name).ok()).collect();
     if products.is_empty() {
-        return Err(ScriptError::Usage(format!("spin product of {input_name} unknown at {:?}", bot.position())));
+        return Err(ScriptError::Usage(format!("spin product of {input_name} unknown at {}", lifescape_sdk::logline::pos_lxz(bot.position()))));
     }
     // The wheel decides the site (PRD3 lot 7): the produce kit only
     // searches the bot's plane within 150 tiles of `near`, and the
@@ -90,7 +90,7 @@ pub fn run_spin(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let job = ProduceJob { spec: &SPIN, input: wool, input_name, want: 0, products: products.clone(), near: wheel, until: state.want_goal(step_bot, &spec) };
         match produce::run_job(step_bot, &job) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died spinning, restocking to retry");
+                step_bot.warn("died spinning, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

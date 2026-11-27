@@ -74,7 +74,7 @@ fn withdraw_heal_bites(bot: &mut Bot, bank: &knowledge::banks::Bank) -> Result<(
         }
     }
     if !opened {
-        bot.log(&format!("hurt heal: no booth opened near ({},{}), regen only", bank.x, bank.z));
+        bot.warn(&format!("hurt heal: no booth opened near ({},{}), regen only", bank.x, bank.z));
         return Ok(());
     }
     let carried = crate::kit::survival::food_count(bot);
@@ -142,10 +142,10 @@ pub fn run_mining(bot: &mut Bot, args: &[String]) -> ScriptResult {
         let (hp, max_hp) = (crate::kit::survival::hitpoints(step_bot), crate::kit::survival::max_hitpoints(step_bot));
         if crate::kit::survival::hurt_return(hp, max_hp, 0) != crate::kit::survival::HurtReturn::NotHurt {
             if crate::kit::survival::hurt_return(hp, max_hp, hurt_streak) == crate::kit::survival::HurtReturn::GiveUp {
-                return Err(ScriptError::Failed(format!("hurt on the site: hp {hp}/{max_hp} after {hurt_streak} heals at {:?}, too dangerous now", step_bot.position())));
+                return Err(crate::fail(step_bot, format!("hurt on the site: hp {hp}/{max_hp} after {hurt_streak} heals, too dangerous now")));
             }
             hurt_streak += 1;
-            step_bot.log(&format!("hurt before the load (hp {hp}/{max_hp}): banking to heal first ({hurt_streak}/{})", crate::kit::survival::HURT_RETURNS));
+            step_bot.warn(&format!("hurt before the load (hp {hp}/{max_hp}): banking to heal first ({hurt_streak}/{})", crate::kit::survival::HURT_RETURNS));
             heal_hurt(step_bot, &bank, pick, &task_keep)?;
             return Ok(state.load_done(step_bot, &format!("healed before a load (mining={level})")));
         }
@@ -161,7 +161,7 @@ pub fn run_mining(bot: &mut Bot, args: &[String]) -> ScriptResult {
         // slow spot (R2), the guides steer away from it.
         let mined = ores_held(step_bot, &tiers).saturating_sub(ores_before);
         if !ok && stalled_load_banks(mined, hurt_now(step_bot)) {
-            step_bot.log(&format!("rocks dry before a full load: banking the {mined} ore(s) mined"));
+            step_bot.warn(&format!("rocks dry before a full load: banking the {mined} ore(s) mined"));
         } else if !ok {
             // Hurt on the site (D3): bank, heal by the meal rules, come
             // back; past `HURT_RETURNS` hurt loads the failure below
@@ -170,7 +170,7 @@ pub fn run_mining(bot: &mut Bot, args: &[String]) -> ScriptResult {
             let max_hp = crate::kit::survival::max_hitpoints(step_bot);
             if crate::kit::survival::hurt_return(hp, max_hp, hurt_streak) == crate::kit::survival::HurtReturn::HealAndReturn {
                 hurt_streak += 1;
-                step_bot.log(&format!("hurt on the site (hp {hp}/{max_hp}): banking to heal, then back ({hurt_streak}/{})", crate::kit::survival::HURT_RETURNS));
+                step_bot.warn(&format!("hurt on the site (hp {hp}/{max_hp}): banking to heal, then back ({hurt_streak}/{})", crate::kit::survival::HURT_RETURNS));
                 heal_hurt(step_bot, &bank, pick, &task_keep)?;
                 return Ok(state.load_done(step_bot, &format!("healed after a hurt load (mining={level})")));
             }
@@ -183,9 +183,8 @@ pub fn run_mining(bot: &mut Bot, args: &[String]) -> ScriptResult {
             // failed" over 34 bots could not be classed).
             let ores: Vec<&str> = tiers.iter().map(|tier| tier.product.as_str()).collect();
             let last = step_bot.world.messages.last().cloned().unwrap_or_else(|| "no game message".to_string());
-            return Err(ScriptError::Failed(format!(
-                "mine failed at {:?}: no {} mined (load stalled or hurt), hp {}, {} free slots; last game: {last}",
-                step_bot.position(),
+            return Err(crate::fail(step_bot, format!(
+                "mine failed: no {} mined (load stalled or hurt), hp {}, {} free slots; last game: {last}",
                 ores.join("/"),
                 crate::kit::survival::hitpoints(step_bot),
                 crate::kit::pack::free_slots(step_bot)

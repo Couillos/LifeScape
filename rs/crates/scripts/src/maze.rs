@@ -146,7 +146,7 @@ fn plan(
     window.sort();
     window.dedup();
     let rows = bot.tiles_flags(&window).map_err(|error| {
-        bot.log(&format!("maze plan batch down at {:?}: {error}", bot.position()));
+        bot.warn(&format!("maze plan batch down at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position())));
         error
     })?;
     let (scratch, door_index) = maze_doors::scratch_from_rows(&rows);
@@ -311,7 +311,7 @@ fn plan(
                 }
             }
         }
-        bot.log(&format!("maze plan: NO PATH expanded={} seen={} x=[{},{}] z=[{},{}] doorstands={} from {:?}", expanded, seen.len(), x0, x1, z0, z1, stands, start));
+        bot.warn(&format!("maze plan: NO PATH expanded={} seen={} x=[{},{}] z=[{},{}] doorstands={} from ({},{})", expanded, seen.len(), x0, x1, z0, z1, stands, start.0, start.1));
         return Ok(None);
     }
     let goal = goal.expect("logged above");
@@ -321,7 +321,7 @@ fn plan(
     while tiles.last().copied() != Some(start) {
         let tile = *tiles.last().unwrap();
         let (prev, edge) = parent.get(&tile).copied()
-            .ok_or_else(|| lifescape_sdk::error::Error::State(format!("maze plan lost parent of {tile:?}")))?;
+            .ok_or_else(|| lifescape_sdk::error::Error::State(format!("maze plan lost parent of ({},{})", tile.0, tile.1)))?;
         tiles.push(prev);
         edges.push(edge);
     }
@@ -357,7 +357,7 @@ pub fn solve(bot: &mut Bot) -> Result<bool, ScriptError> {
     // No painted area: statue and doors resolve through the service
     // batches below (`find_loc` via the shared kit, tiles/defs per leg).
     let Ok((statue_x, statue_z, _statue_level, statue_loc)) = kit::find_loc(bot, &["macro_maze_complete"], 150) else {
-        bot.log("maze centre missing from the map table");
+        bot.warn("maze centre missing from the map table");
         return Ok(false);
     };
     let (statue_w, statue_l) = lifescape_gamedata::loc_by_id(statue_loc as usize)
@@ -382,11 +382,11 @@ pub fn solve(bot: &mut Bot) -> Result<bool, ScriptError> {
         let actions = match plan(bot, statue_x, statue_z, statue_w, statue_l, &tried) {
             Ok(Some(actions)) => actions,
             Ok(None) => {
-                bot.log(&format!("maze: no planned path to the centre from {:?}", bot.position()));
+                bot.warn(&format!("maze: no planned path to the centre from {}", lifescape_sdk::logline::pos_lxz(bot.position())));
                 return Ok(false);
             }
             Err(error) => {
-                bot.log(&format!("maze: plan batch down at {:?}: {error}", bot.position()));
+                bot.warn(&format!("maze: plan batch down at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position())));
                 return Err(ScriptError::Sdk(error));
             }
         };
@@ -404,7 +404,7 @@ pub fn solve(bot: &mut Bot) -> Result<bool, ScriptError> {
                             return Err(ScriptError::Sdk(error));
                         }
                         Err(error) => {
-                            bot.log(&format!("maze: walk failed loud at {:?}: {error}", bot.position()));
+                            bot.warn(&format!("maze: walk failed loud at {}: {error}", lifescape_sdk::logline::pos_lxz(bot.position())));
                         }
                     }
                 }
@@ -414,14 +414,14 @@ pub fn solve(bot: &mut Bot) -> Result<bool, ScriptError> {
                     match maze_doors::open_maze_door(bot, door_x, door_z, door_level) {
                         Ok(true) => {}
                         Ok(false) => {
-                            bot.log(&format!("maze: door at ({door_x},{door_z},{door_level}) refused, blacklisting"));
+                            bot.warn(&format!("maze: door at ({door_x},{door_z},{door_level}) refused, blacklisting"));
                             tried.insert((door_x, door_z, door_level));
                         }
                         Err(error) if lifescape_sdk::error::is_interrupted(&error) => {
                             return Err(ScriptError::Sdk(error));
                         }
                         Err(error) => {
-                            bot.log(&format!("maze: door at ({door_x},{door_z},{door_level}) failed loud: {error}"));
+                            bot.warn(&format!("maze: door at ({door_x},{door_z},{door_level}) failed loud: {error}"));
                             tried.insert((door_x, door_z, door_level));
                         }
                     }
@@ -443,7 +443,7 @@ pub fn solve(bot: &mut Bot) -> Result<bool, ScriptError> {
         if (bot.world.x, bot.world.z) == before {
             stuck += 1;
             if stuck >= 3 {
-                bot.log(&format!("maze: no progress from {:?}", bot.position()));
+                bot.warn(&format!("maze: no progress from {}", lifescape_sdk::logline::pos_lxz(bot.position())));
                 return Ok(false);
             }
         } else {

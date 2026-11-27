@@ -7,51 +7,32 @@
 <style>
   body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #eee; background: #000; margin: 0; padding: 12px; }
   a { color: #04A800; }
-  h1 { font-size: 18px; margin: 0 0 4px; }
-  h2 { font-size: 14px; margin: 12px 0 4px; color: #ff0; }
-  table { border-collapse: collapse; font-size: 12px; margin: 4px 0 12px; }
-  td, th { border: 1px solid #333; padding: 2px 8px; text-align: right; }
-  td.left, th.left { text-align: left; }
-  th { color: #888; font-weight: normal; }
   .muted { color: #888; }
-  .up { color: #00e676; }
-  .down { color: #ff1744; }
   #bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
   #bar h1 { font-size: 18px; margin: 0; }
   #topnav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
   .navlink { color: #04A800; text-decoration: none; border: 1px solid #444; border-radius: 3px; padding: 3px 9px; }
   .navlink:hover { background: #262626; }
   .navlink[aria-current="page"] { color: #ff0; border-color: #ff0; }
-  #grid { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 18px 0 4px; color: #ff0; }
+  @media (max-width: 600px) { body { padding: 8px; } }
+  @media (pointer: coarse) { .navlink { padding: 6px 10px; } }
+  /* The page's own layout (tiles, boards, tables) is injected by economy.js. */
 </style>
 </head>
 <body>
 <div id="bar">
-  <div style="display:flex;gap:12px;align-items:center">
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <h1>Spectator <span class="muted">— LifeScape bots</span></h1>
     <nav id="topnav" aria-label="Sections"><a class="navlink" href="/">Bots</a><a class="navlink" href="/items">Item holdings</a><a class="navlink" href="/market">Market</a><a class="navlink" href="/rates">Rates</a><a class="navlink" href="/guides-money">Money guide</a><a class="navlink" href="/guides-training">Training guide</a><a class="navlink" href="/life">Lives</a><a class="navlink" href="/economy" aria-current="page">Economy</a><a class="navlink" href="/hiscores">Hiscores</a><a class="navlink" href="/xp">XP</a><a class="navlink" href="/errors">Errors</a></nav>
   </div>
 </div>
 <h1>Economy</h1>
-<div class="muted" id="clock"></div>
-<div id="grid">
-  <div>
-    <h2>Deals</h2>
-    <table id="deals"></table>
-    <div id="outcomes"></div>
-    <h2>Top activities <span class="muted">(profit / 6000 ticks)</span></h2>
-    <table id="activities"></table>
-  </div>
-  <div>
-    <h2>Market makers <span class="muted">(operator info: capital, P&amp;L, spread, book share, stock)</span></h2>
-    <table id="makers"></table>
-  </div>
-  <div>
-    <h2>100 % market lots <span class="muted">(buy inputs, craft, sell: predicted by the guide vs realized by the deals)</span></h2>
-    <div class="muted" id="trades_closed"></div>
-    <table id="trades"></table>
-  </div>
-</div>
+<div class="muted" id="clock">loading…</div>
+<div id="errors"></div>
+<div id="app"></div>
+<script src="/table.js"></script>
 <script src="/economy.js"></script>
 </body>
 </html>

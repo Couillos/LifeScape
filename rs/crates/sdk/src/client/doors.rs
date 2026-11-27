@@ -63,7 +63,7 @@ impl Bot {
         let def = match self.door_defs(std::slice::from_ref(&loc_id)) {
             Ok(mut defs) => defs.pop(),
             Err(error) => {
-                self.log(&format!("door loc {loc_id} at ({door_x},{door_z}) defs unavailable: {error}"));
+                self.nav(crate::logline::Level::Warn, &format!("door loc {loc_id} at ({door_x},{door_z}) defs unavailable: {error}"));
                 return Err(error);
             }
         };
@@ -84,7 +84,7 @@ impl Bot {
             return Ok(false);
         }
         if !self.door_opened(door_x, door_z, door_level, loc_id) {
-            println!("{} door loc {loc_id} at ({door_x},{door_z}) did not open, leaving it shut", self.tag());
+            self.nav(crate::logline::Level::Warn, &format!("door loc {loc_id} at {} did not open, leaving it shut", crate::logline::pos(door_x, door_z, door_level)));
             return Ok(false);
         }
         let (_, shape, angle) =

@@ -123,6 +123,33 @@
   canvas.gametab { width: auto; height: auto; max-width: none; aspect-ratio: auto; border: 0; background: #000; flex: none; image-rendering: pixelated; touch-action: manipulation; }
   #tabtip { position: fixed; z-index: 60; pointer-events: none; line-height: 0; }
   #tabtip canvas { width: auto; height: auto; max-width: none; aspect-ratio: auto; border: 0; background: none; image-rendering: pixelated; }
+  /* Log lines: level colour, muted stamp, filters hide by class. */
+  #logfilters { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px; border-bottom: 1px solid #333; }
+  #logfilters .grp { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+  button.toggle { background: #1b1b1b; color: #eee; border: 1px solid #444; padding: 1px 8px; cursor: pointer; border-radius: 3px; font: inherit; font-size: 12px; }
+  button.toggle:hover { background: #262626; }
+  button.toggle[aria-pressed="true"] { color: #ff0; border-color: #ff0; }
+  #log .ll { white-space: pre-wrap; word-break: break-word; }
+  #log .stamp, #log .src { color: #777; }
+  #log .lv-ERR .ltext, #log .lv-ERR .lsum, #log .lv-ERR .src { color: #ff1744; }
+  #log .lv-WARN .ltext, #log .lv-WARN .lsum, #log .lv-WARN .src { color: #ffa000; }
+  #log .lv-BLOCK .ltext, #log .lv-BLOCK .lsum, #log .lv-BLOCK .src { color: #ff0; }
+  #log .rep, #log .rep .ltext, #log .rep .lsum { color: #777; }
+  #log .jsontoggle { padding: 0 6px; font-size: 11px; margin-left: 4px; }
+  #log .ljson { margin: 2px 0 4px 12px; padding: 4px 6px; border: 1px solid #333; background: #050505; color: #ccc; max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  #log .ljson[hidden] { display: none; }
+  #log.off-level-ERR .lv-ERR { display: none; }
+  #log.off-level-WARN .lv-WARN { display: none; }
+  #log.off-level-BLOCK .lv-BLOCK { display: none; }
+  #log.off-level-INFO .lv-INFO { display: none; }
+  #log.off-source-act .src-act { display: none; }
+  #log.off-source-nav .src-nav { display: none; }
+  #log.off-source-msg .src-msg { display: none; }
+  #log.off-source-script .src-script { display: none; }
+  #log.off-source-session .src-session { display: none; }
+  #log.off-source-report .src-report { display: none; }
+  #log.off-source-market .src-market { display: none; }
+  #log.off-source-brain .src-brain { display: none; }
   .logpanel { background: none; border: 0; padding: 0; max-height: none; overflow: visible; }
   #log { max-height: 260px; overflow-y: auto; padding: 6px; border: 1px solid #333; background: #0a0a0a; }
   .muted { color: #888; }
@@ -184,7 +211,7 @@
   <div id="center">
     <div class="block b-canvas"><div id="title" class="muted"><span id="titletext">Click a bot to follow it.</span><span id="scriptpill" class="pill" style="display:none"></span><span id="scriptname" class="pill empty" style="display:none"></span><span id="zonename"></span></div><div id="mapwrap"><canvas id="map" width="560" height="560"></canvas><div id="maptools"><button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button></div></div></div>
     <div class="block boxed b-info"><h2>Info</h2><div class="panel infopanel"><pre id="infotext"></pre></div></div>
-    <div class="block boxed b-log"><h2>Log</h2><div class="panel logpanel"><pre id="log"></pre></div></div>
+    <div class="block boxed b-log"><h2>Log</h2><div class="panel logpanel"><div id="logfilters"><span class="grp" role="group" aria-label="Level"><button class="toggle" type="button" data-kind="level" data-value="ERR" aria-pressed="true">ERR</button><button class="toggle" type="button" data-kind="level" data-value="WARN" aria-pressed="true">WARN</button><button class="toggle" type="button" data-kind="level" data-value="BLOCK" aria-pressed="true">BLOCK</button><button class="toggle" type="button" data-kind="level" data-value="INFO" aria-pressed="true">INFO</button></span><span class="grp" role="group" aria-label="Source"><button class="toggle" type="button" data-kind="source" data-value="act" aria-pressed="true">act</button><button class="toggle" type="button" data-kind="source" data-value="nav" aria-pressed="true">nav</button><button class="toggle" type="button" data-kind="source" data-value="msg" aria-pressed="true">msg</button><button class="toggle" type="button" data-kind="source" data-value="script" aria-pressed="true">script</button><button class="toggle" type="button" data-kind="source" data-value="session" aria-pressed="true">session</button><button class="toggle" type="button" data-kind="source" data-value="report" aria-pressed="true">report</button><button class="toggle" type="button" data-kind="source" data-value="market" aria-pressed="true">market</button><button class="toggle" type="button" data-kind="source" data-value="brain" aria-pressed="true">brain</button></span></div><pre id="log"></pre></div></div>
   </div>
   <div id="right">
     <div class="block boxed b-player"><h2>Player</h2><div class="panel fullpanel playerpanel"><div class="pcol"><div id="invtitle" class="invline">0/28</div><canvas id="tab-inv" class="gametab" width="190" height="261" aria-label="Backpack"></canvas><canvas id="tab-worn" class="gametab" width="190" height="200" aria-label="Worn equipment"></canvas></div><div class="pcol"><div class="invline" aria-hidden="true"></div><canvas id="tab-stats" class="gametab" width="190" height="261" aria-label="Skills"></canvas></div></div></div>

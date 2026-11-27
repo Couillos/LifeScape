@@ -17,12 +17,12 @@ use crate::{ScriptError, ScriptResult};
 fn verify(bot: &Bot, what: &str) -> ScriptResult {
     match randomevent::event_at(bot) {
         None => {
-            bot.log(&format!("{what} rescue done, free at {:?}", bot.position()));
+            bot.log(&format!("{what} rescue done, free at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             Ok(0)
         }
         Some(event) => {
             bot.log(&randomevent::event_line(bot, event, false));
-            bot.log(&format!("{what} rescue handed off at {:?}", bot.position()));
+            bot.log(&format!("{what} rescue handed off at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             Ok(1)
         }
     }
@@ -31,7 +31,7 @@ fn verify(bot: &Bot, what: &str) -> ScriptResult {
 fn rescue_maze(bot: &mut Bot) -> ScriptResult {
     bot.pump(10)?;
     bot.intend("rescue: maze");
-    bot.log(&format!("start {:?}", bot.position()));
+    bot.log(&format!("start {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     if !randomevent::in_maze(bot) {
         bot.log("not in maze, nothing to do");
         return verify(bot, "maze");
@@ -42,10 +42,7 @@ fn rescue_maze(bot: &mut Bot) -> ScriptResult {
     // No maze timeout to wait out (verified live: the server does not
     // release an unsolved maze). Fail loud immediately with position.
     if randomevent::in_maze(bot) {
-        return Err(ScriptError::Failed(format!(
-            "maze stuck at {:?}: centre unreachable",
-            bot.position()
-        )));
+        return Err(crate::fail(bot, "maze stuck: centre unreachable"));
     }
     verify(bot, "maze")
 }
@@ -76,7 +73,7 @@ fn mime_anim(bot: &Bot) -> Option<u16> {
 fn rescue_mime(bot: &mut Bot) -> ScriptResult {
     bot.pump(10)?;
     bot.intend("rescue: mime");
-    bot.log(&format!("start {:?}", bot.position()));
+    bot.log(&format!("start {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     if !randomevent::in_mime(bot) {
         bot.log("not in mime, nothing to do");
         return verify(bot, "mime");
@@ -114,7 +111,7 @@ fn rescue_mime(bot: &mut Bot) -> ScriptResult {
         bot.log("mime still active");
         return Ok(1);
     }
-    bot.log(&format!("mime solved, back at {:?}", bot.position()));
+    bot.log(&format!("mime solved, back at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     verify(bot, "mime")
 }
 
@@ -225,7 +222,7 @@ fn rescue_cube(bot: &mut Bot) -> ScriptResult {
 fn rescue_down(bot: &mut Bot) -> ScriptResult {
     bot.pump(10)?;
     bot.intend("rescue: tower");
-    bot.log(&format!("start {:?}", bot.position()));
+    bot.log(&format!("start {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     if !climb_out(bot)? {
         return Ok(1);
     }
@@ -258,7 +255,7 @@ fn rescue_down(bot: &mut Bot) -> ScriptResult {
             }
         }
         if !off {
-            bot.log(&format!("tower: stuck on the fail spot at {:?}", bot.position()));
+            bot.warn(&format!("tower: stuck on the fail spot at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(1);
         }
     }
@@ -268,7 +265,7 @@ fn rescue_down(bot: &mut Bot) -> ScriptResult {
 fn rescue_fallback(bot: &mut Bot) -> ScriptResult {
     bot.intend("rescue: fallback");
     if bot.relogin().is_err() {
-        bot.log("fallback relogin failed");
+        bot.warn("fallback relogin failed");
         return Ok(1);
     }
     wait_ticks(bot, 5)?;
@@ -278,11 +275,11 @@ fn rescue_fallback(bot: &mut Bot) -> ScriptResult {
     while bot.world.ticks < target {
         bot.pump(5)?;
         if randomevent::event_at(bot).is_none() && bot.world.level == 0 {
-            bot.log(&format!("fallback clear at {:?}", bot.position()));
+            bot.log(&format!("fallback clear at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(0);
         }
     }
-    bot.log(&format!("fallback exhausted at {:?}", bot.position()));
+    bot.warn(&format!("fallback exhausted at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     Ok(1)
 }
 
@@ -307,11 +304,11 @@ fn rescue_greet(bot: &mut Bot) -> ScriptResult {
             .iter()
             .all(|name| bot.find_npc(name).is_none())
         {
-            bot.log(&format!("greet rescue done, free at {:?}", bot.position()));
+            bot.log(&format!("greet rescue done, free at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             return Ok(0);
         }
     }
-    bot.log(&format!("greet rescue handed off at {:?}", bot.position()));
+    bot.log(&format!("greet rescue handed off at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     Ok(1)
 }
 

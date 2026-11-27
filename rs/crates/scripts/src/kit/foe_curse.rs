@@ -126,7 +126,7 @@ pub(crate) fn curse_foe(bot: &mut Bot, slot: u16) -> Result<CastResult, ScriptEr
             return Ok(CastResult::Landed);
         }
         if let Some(refusal) = bot.world.messages.get(seen..).unwrap_or(&[]).iter().find_map(|line| curse_refusal(line)) {
-            bot.log(&format!("{spell} on npc {slot} refused ({refusal:?}), attacking"));
+            bot.warn(&format!("{spell} on npc {slot} refused ({refusal:?}), attacking"));
             return Ok(CastResult::Refused(refusal));
         }
     }

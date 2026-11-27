@@ -399,7 +399,7 @@ pub fn mine_load(
             // them to the no-ore stall budget.
             let spent = bot.world.ticks;
             if !recover_pickaxe(bot, coins, bank)? {
-                bot.log("pickaxe lost, banking load");
+                bot.warn("pickaxe lost, banking load");
                 return Ok((true, level));
             }
             state.idle_since += bot.world.ticks - spent;

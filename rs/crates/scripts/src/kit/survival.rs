@@ -219,7 +219,7 @@ pub fn ordered_spot_tolled(bot: &mut Bot, spot_key: &str, detail: &str) -> Scrip
 /// stall budget by the caller. This is the `death_resume` the pause and
 /// engagement code (L2) reuses; `kit::load` wraps it for the driver.
 pub fn death_resume(bot: &mut Bot, wait_ticks: u64, last_hp: &mut u8, seen: &mut usize) -> Result<(), ScriptError> {
-    bot.log("died, respawning");
+    bot.warn("died, respawning");
     bot.intend("died, respawning");
     let target = bot.world.ticks + wait_ticks;
     while bot.world.ticks < target && hitpoints(bot) == 0 {
@@ -315,7 +315,7 @@ pub fn check_events(bot: &mut Bot) -> ScriptResult {
     // Routes planned from here on avoid the hunters near the bot.
     crate::kit::danger::arm(bot);
     if !crate::randomevent_full::check(bot)? {
-        return Err(ScriptError::Failed(format!("random event unresolved at {:?}", bot.position())));
+        return Err(crate::fail(bot, "random event unresolved"));
     }
     Ok(0)
 }
@@ -323,7 +323,7 @@ pub fn check_events(bot: &mut Bot) -> ScriptResult {
 /// Wait until the backpack streams after login (tick-bounded).
 pub fn wait_pack_streamed(bot: &mut Bot) -> Result<(), ScriptError> {
     if !wait_backpack(bot, 150)? {
-        return Err(ScriptError::Failed(format!("backpack never streamed at {:?}", bot.position())));
+        return Err(crate::fail(bot, "backpack never streamed"));
     }
     Ok(())
 }

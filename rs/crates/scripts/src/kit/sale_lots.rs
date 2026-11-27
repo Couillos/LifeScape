@@ -51,7 +51,7 @@ pub fn withdraw_lots(bot: &mut Bot, lots: &[crate::activities::market_shop_sell:
         if fare > 0 {
             bot.log(&format!("shopsell: the trip to ({},{}) pays the boat, taking {fare} coins with the lots", site.0, site.1));
             if let Err(error) = bot.bank_withdraw(coins, fare, 300) {
-                bot.log(&format!("shopsell: fare withdraw failed ({error})"));
+                bot.warn(&format!("shopsell: fare withdraw failed ({error})"));
             }
         }
         for (lot, base, note, missing) in &wanted {
@@ -60,7 +60,7 @@ pub fn withdraw_lots(bot: &mut Bot, lots: &[crate::activities::market_shop_sell:
             if take > 0 {
                 let outcome = if note != base { bot.bank_withdraw_noted(*base, *note, take, 300) } else { bot.bank_withdraw(*base, take, 300) };
                 if let Err(error) = outcome {
-                    bot.log(&format!("shopsell {}: withdraw failed ({error})", lot.item));
+                    bot.warn(&format!("shopsell {}: withdraw failed ({error})", lot.item));
                 }
             }
         }

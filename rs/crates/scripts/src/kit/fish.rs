@@ -129,7 +129,7 @@ fn work_spot(
     // spot (the picker never vetted it for danger or its bank), so a
     // moved spot is a repick, never a click on whatever is in view.
     if (live_x - spot_x).abs() + (live_z - spot_z).abs() > SPOT_MOVED_TILES {
-        bot.log(&format!("spot ({spot_x},{spot_z}) moved away (nearest live at ({live_x},{live_z})), repicking"));
+        bot.warn(&format!("spot ({spot_x},{spot_z}) moved away (nearest live at ({live_x},{live_z})), repicking"));
         return Ok((WorkOutcome::Gone, 0));
     }
     let mut source = FishSource { tier, slot, x: spot_x, z: spot_z, at: (live_x, live_z), patient: false };
@@ -181,7 +181,7 @@ impl crate::kit::load::LoopOps for FishOps<'_> {
                 return Some((tier, spot_x, spot_z));
             }
             if let Some((spot_x, spot_z)) = pick_hop_fish_spot(bot, &tier, fence, &state.banned, now) {
-                bot.log(&format!(
+                bot.warn(&format!(
                     "no {} near bank ({},{}), hopping same tier to ({spot_x},{spot_z})",
                     tier.products.first().unwrap_or(&"?"),
                     self.bank.x,
@@ -232,16 +232,16 @@ impl crate::kit::load::LoopOps for FishOps<'_> {
         cfg: &crate::kit::load::LoadCfg,
         state: &mut crate::kit::load::LoopState,
     ) -> Result<bool, ScriptError> {
-        bot.log(&format!("hurt, fleeing to the bank ({},{})", self.bank.x, self.bank.z));
+        bot.warn(&format!("hurt, fleeing to the bank ({},{})", self.bank.x, self.bank.z));
         bot.intend("fleeing a hunter");
         let abort = crate::kit::load::register_hurt(cfg, state, bot.world.ticks);
         // Run, never stand: waiting in place under a ranged hunter is how
         // the Draynor bots died. The bank is the known-safe tile.
         match walk_checked(bot, self.bank.x as i32, self.bank.z as i32, 3000) {
             Ok(true) => {}
-            Ok(false) => bot.log("flee walk did not arrive, waiting out the flee window"),
+            Ok(false) => bot.warn("flee walk did not arrive, waiting out the flee window"),
             Err(error) if crate::kit::survival::is_walk_abort(&error) => return Err(error),
-            Err(error) => bot.log(&format!("flee walk failed ({error}), waiting out the flee window")),
+            Err(error) => bot.warn(&format!("flee walk failed ({error}), waiting out the flee window")),
         }
         wait_ticks(bot, cfg.flee_wait.min(50))?;
         Ok(abort)
@@ -266,7 +266,7 @@ impl crate::kit::load::LoopOps for FishOps<'_> {
         if let (Some(bait), Some(_)) = (spot.bait, self.target.as_ref()) {
             return Err(ScriptError::Blocked { missing: vec![bait.to_string()] });
         }
-        bot.log("bait out, dropping to an unbaited tier");
+        bot.warn("bait out, dropping to an unbaited tier");
         self.bait_ban = bot.world.ticks + 1000;
         self.short_bait = spot.bait;
         Ok(false)
@@ -335,13 +335,13 @@ impl crate::kit::load::LoopOps for FishOps<'_> {
 /// reason otherwise. The brain 3-strikes named failures instead of
 /// re-fishing a dry pit in a loop.
 pub(crate) fn dry_water_error(bot: &mut Bot) -> ScriptError {
-    let mut detail = format!("no fishing water in range of {:?} (level {})", bot.position(), bot.world.level);
+    let mut detail = format!("no fishing water in range (level {})", bot.world.level);
     if !bot.allow_paid {
         if let Some(line) = crate::kit::bank::toll_gate_x(bot) {
             detail.push_str(&format!(": only water sits across the toll fence (line {line}), re-run with `toll` once the bot carries coins"));
         }
     }
-    ScriptError::Failed(detail)
+    crate::fail(bot, detail)
 }
 
 /// True when no fishing water sits in range even with a clean slate (no

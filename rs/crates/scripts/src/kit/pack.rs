@@ -16,7 +16,7 @@ pub const BACKPACK_SIZE: usize = 28;
 // never guess.
 pub fn obj_id(bot: &Bot, name: &str) -> Result<u16, ScriptError> {
     (bot.tables.find_obj_by_name)(name)
-        .ok_or_else(|| ScriptError::Usage(format!("unknown obj {name:?} at {:?}", bot.position())))
+        .ok_or_else(|| ScriptError::Usage(format!("unknown obj {name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))
 }
 
 /// Shop price from the dump (0 when the dump carries none).
@@ -52,7 +52,7 @@ pub fn pack_slot(bot: &Bot, obj: u16) -> Result<u8, ScriptError> {
         .iter()
         .find(|(_, (held, _))| *held == obj)
         .map(|(slot, _)| *slot)
-        .ok_or_else(|| Error::Unreachable(format!("no obj {obj} in pack at {:?}", bot.position())).into())
+        .ok_or_else(|| Error::Unreachable(format!("no obj {obj} in pack at {}", lifescape_sdk::logline::pos_lxz(bot.position()))).into())
 }
 
 /// Free backpack slots (28-cap, corpses of full loads).

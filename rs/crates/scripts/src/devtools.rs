@@ -220,12 +220,12 @@ const TOUR_STOPS: &[(&str, i32, i32)] = &[("Lumbridge", 3222, 3218), ("Falador",
 fn dev_walktour(bot: &mut Bot, _args: &[String]) -> ScriptResult {
     for (name, x, z) in TOUR_STOPS {
         bot.intend(&format!("walktour leg to {name}"));
-        bot.log(&format!("leg {:?} -> {name} ({x},{z})", bot.position()));
+        bot.log(&format!("leg {} -> {name} ({x},{z})", lifescape_sdk::logline::pos_lxz(bot.position())));
         bot.walk_to(*x, *z, 0, 9000)?;
         let (level, bx, bz) = bot.position();
         bot.log(&format!("arrived {name} at ({level},{bx},{bz})"));
         if (bx, bz) != (*x, *z) {
-            bot.log(&format!("MISS {name}: ({bx},{bz}) instead of ({x},{z})"));
+            bot.warn(&format!("MISS {name}: ({bx},{bz}) instead of ({x},{z})"));
             return Ok(1);
         }
     }
@@ -255,19 +255,19 @@ fn dev_bank_deposit(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let (booth_x, booth_z, booth_loc) = match booths.first() {
         Some(booth) => *booth,
         None => {
-            bot.log("no bank booth in live view");
+            bot.warn("no bank booth in live view");
             return Ok(1);
         }
     };
     if !bot.open_bank(booth_x, booth_z, booth_loc, 100)? {
-        bot.log(&format!("bank did not open at {booth_x},{booth_z}"));
+        bot.warn(&format!("bank did not open at {booth_x},{booth_z}"));
         return Ok(1);
     }
     let Some(side_com) = (bot.tables.com_id)("bank_side:inv") else {
         return Err(ScriptError::Usage("bank_side:inv missing from component table".to_string()));
     };
     if !bot.bank_deposit_all(side_com, &keep, 80)? {
-        bot.log("deposit did not clear the backpack");
+        bot.warn("deposit did not clear the backpack");
         for text in bot.world.messages.iter().rev().take(5) {
             bot.log(&format!("game msg: {:?}", text.chars().take(100).collect::<String>()));
         }
@@ -315,7 +315,7 @@ fn dev_give(bot: &mut Bot, args: &[String]) -> ScriptResult {
             return Ok(0);
         }
     }
-    bot.log(&format!("give failed: {:?}", bot.inventory()));
+    bot.warn(&format!("give failed: {:?}", bot.inventory()));
     Ok(0)
 }
 
@@ -355,7 +355,7 @@ fn dev_reset_quests(bot: &mut Bot, _args: &[String]) -> ScriptResult {
     bot.intend("resetting quests");
     bot.cheat("~resetquests")?;
     wait_ticks(bot, 1000)?;
-    bot.log(&format!("reset sent, at {:?}", bot.position()));
+    bot.log(&format!("reset sent, at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
     Ok(0)
 }
 
@@ -383,7 +383,7 @@ fn dev_trade_swap(bot: &mut Bot, args: &[String]) -> ScriptResult {
             Ok(0)
         }
         other => {
-            bot.log(&format!("swap with {partner} ended: {other:?}"));
+            bot.warn(&format!("swap with {partner} ended: {other:?}"));
             Ok(1)
         }
     }

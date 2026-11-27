@@ -96,7 +96,7 @@ pub(crate) fn is_paused_mark(error: &Error) -> bool {
 impl Bot {
     /// Marker for a leg whose wait hosted a market pause.
     pub(crate) fn paused_mark(&self) -> Error {
-        Error::StepRefused(format!("{PAUSED_MARK} at {:?}", self.position()))
+        Error::StepRefused(format!("{PAUSED_MARK} at {}", crate::logline::pos_lxz(self.position())))
     }
 
     /// Run `plan`; a failure caused by a market pause replans from the
@@ -122,10 +122,10 @@ impl Bot {
             }
             let paused = self.pause_ticks.saturating_sub(mark);
             *deadline = deadline.saturating_add(paused);
-            self.log(&format!(
-                "nav pause: {paused} ticks of market pause during seg {}/{segments} ({err}), replan from {:?}",
+            self.nav(crate::logline::Level::Warn, &format!(
+                "pause: {paused} ticks of market pause during seg {}/{segments} ({err}), replan from {}",
                 failed + 1,
-                self.position(),
+                crate::logline::pos_lxz(self.position()),
             ));
             let from = Tile { x: self.world.x, z: self.world.z, level: self.world.level };
             match self.pause_replan(options, from, dest) {
@@ -135,7 +135,7 @@ impl Bot {
                     *plan = next;
                 }
                 RemoteOutcome::NoRoute(no) if no.reason == NoRouteReason::Aborted => {
-                    return TripRun::Final(Error::Interrupted(format!("replan aborted at {:?}", self.position())));
+                    return TripRun::Final(Error::Interrupted(format!("replan aborted at {}", crate::logline::pos_lxz(self.position()))));
                 }
                 RemoteOutcome::NoRoute(no) => return TripRun::Final(self.fail_no_route(from, dest, options, no)),
                 RemoteOutcome::Interrupted(message) => return TripRun::Final(Error::Interrupted(message)),

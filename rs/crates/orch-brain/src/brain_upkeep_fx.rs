@@ -25,6 +25,11 @@ use crate::jobs::Job;
 pub(crate) trait UpkeepFx: RescueReader {
     /// One log line, as `logln!` prints it.
     fn log(&self, line: &str);
+    /// A brain incident (typed): the live world reports it (daemon line,
+    /// errors page, bot log); a recording fake logs its line.
+    fn incident(&self, incident: lifescape_orch_core::incident::BrainIncident) {
+        self.log(&incident.line());
+    }
     /// A brain phase of the CPU profile.
     fn timed<R>(&self, label: &'static str, body: impl FnOnce() -> R) -> R;
     /// Unix seconds and the daemon's tick length, read now.
@@ -133,6 +138,10 @@ impl RescueReader for LiveUpkeepFx<'_> {
 impl UpkeepFx for LiveUpkeepFx<'_> {
     fn log(&self, line: &str) {
         crate::logln!("{line}");
+    }
+
+    fn incident(&self, incident: lifescape_orch_core::incident::BrainIncident) {
+        lifescape_orch_core::incident::report(incident);
     }
 
     fn timed<R>(&self, label: &'static str, body: impl FnOnce() -> R) -> R {

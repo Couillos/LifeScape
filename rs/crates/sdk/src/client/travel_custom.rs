@@ -113,7 +113,7 @@ impl Bot {
                 if crate::error::is_interrupted(&err) || matches!(err, Error::Io(_) | Error::Login(_)) {
                     err
                 } else {
-                    Error::StepRefused(format!("custom {}: off stand ({},{},{}) at {:?}: {err}", edge.name, stand.x, stand.z, stand.level, self.position()))
+                    Error::StepRefused(format!("custom {}: off stand ({},{},{}) at {}: {}", edge.name, stand.x, stand.z, stand.level, crate::logline::pos_lxz(self.position()), err.cause_text("StepRefused")))
                 }
             })?;
         }
@@ -150,17 +150,17 @@ impl Bot {
             }
             if self.world.level != start.2 || (self.world.x - start.0).abs().max((self.world.z - start.1).abs()) > 3 {
                 return Err(Error::RideWrongDestination(format!(
-                    "custom {} landed at {:?}, want ({},{},{}); last game: {}",
-                    edge.name, self.position(), expect.x, expect.z, expect.level, last_game_message(self),
+                    "custom {} landed at {}, want ({},{},{}); last game: {}",
+                    edge.name, crate::logline::pos_lxz(self.position()), expect.x, expect.z, expect.level, last_game_message(self),
                 )));
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("custom {} timed out at {:?}", edge.name, self.position())));
+                return Err(Error::Timeout(format!("custom {} timed out at {}", edge.name, crate::logline::pos_lxz(self.position()))));
             }
         }
         Err(Error::RideDidNotMove(format!(
-            "custom {} (loc {} at ({},{},{})) never moved us from {:?}; last game: {}",
-            edge.name, edge.loc, loc_tile.x, loc_tile.z, loc_tile.level, self.position(), last_game_message(self),
+            "custom {} (loc {} at ({},{},{})) never moved us from {}; last game: {}",
+            edge.name, edge.loc, loc_tile.x, loc_tile.z, loc_tile.level, crate::logline::pos_lxz(self.position()), last_game_message(self),
         )))
     }
 
@@ -170,7 +170,7 @@ impl Bot {
         // are its only gate, never the run's `allow_paid` (the toll's).
         let carried = self.pack_count(COINS_OBJ);
         if carried < edge.fare {
-            return Err(Error::Travel(format!("custom {}: fare {} coins, pack carries {carried} at {:?}", edge.name, edge.fare, self.position())));
+            return Err(Error::Travel(format!("custom {}: fare {} coins, pack carries {carried} at {}", edge.name, edge.fare, crate::logline::pos_lxz(self.position()))));
         }
         let names: Vec<&str> = edge.npcs.iter().map(String::as_str).collect();
         let mut last_error = None;
@@ -184,8 +184,8 @@ impl Bot {
         }
         Err(last_error.unwrap_or_else(|| {
             Error::RideDidNotMove(format!(
-                "custom {}: {} talks to {:?} never sailed from {:?}; last game: {}",
-                edge.name, FARE_TALKS, edge.npcs, self.position(), last_game_message(self),
+                "custom {}: {} talks to {:?} never sailed from {}; last game: {}",
+                edge.name, FARE_TALKS, edge.npcs, crate::logline::pos_lxz(self.position()), last_game_message(self),
             ))
         }))
     }
@@ -197,11 +197,11 @@ impl Bot {
         let slot = loop {
             let seen = self.npcs_named(names);
             if let Some((slot, x, z)) = pick_sailor(&seen, (self.world.x, self.world.z), attempt) {
-                self.log(&format!("custom {}: talk {} to npc {slot} at ({x},{z}), we stand at {:?}", edge.name, attempt + 1, self.position()));
+                self.nav(crate::logline::Level::Info, &format!("custom {}: talk {} to npc {slot} at ({x},{z}), we stand at {}", edge.name, attempt + 1, crate::logline::pos_lxz(self.position())));
                 break slot;
             }
             if self.world.ticks >= sight {
-                return Err(Error::RideDidNotMove(format!("custom {}: no {:?} in sight at {:?}", edge.name, edge.npcs, self.position())));
+                return Err(Error::RideDidNotMove(format!("custom {}: no {:?} in sight at {}", edge.name, edge.npcs, crate::logline::pos_lxz(self.position()))));
             }
             self.pump(1)?;
         };
@@ -223,17 +223,17 @@ impl Bot {
         while self.world.ticks < watched {
             self.pump(1)?;
             if at(self, expect) {
-                self.log(&format!("custom {}: sailed to ({},{},{}) for {} coins", edge.name, expect.x, expect.z, expect.level, edge.fare));
+                self.nav(crate::logline::Level::Info, &format!("custom {}: sailed to ({},{},{}) for {} coins", edge.name, expect.x, expect.z, expect.level, edge.fare));
                 return Ok(true);
             }
             if self.world.level != start_level {
                 return Err(Error::RideWrongDestination(format!(
-                    "custom {} landed at {:?}, want ({},{},{}); last game: {}",
-                    edge.name, self.position(), expect.x, expect.z, expect.level, last_game_message(self),
+                    "custom {} landed at {}, want ({},{},{}); last game: {}",
+                    edge.name, crate::logline::pos_lxz(self.position()), expect.x, expect.z, expect.level, last_game_message(self),
                 )));
             }
             if self.world.ticks > deadline {
-                return Err(Error::Timeout(format!("custom {} timed out at {:?}", edge.name, self.position())));
+                return Err(Error::Timeout(format!("custom {} timed out at {}", edge.name, crate::logline::pos_lxz(self.position()))));
             }
             let Some(modal) = self.world.modal.clone() else {
                 if fare_paid(self, seen_messages) {
@@ -264,7 +264,7 @@ impl Bot {
             let Some(pick) = fare_pick(&options, &edge.choices) else {
                 let prompt = options.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>().join(" / ");
                 let _ = self.close_modal();
-                return Err(Error::NeedsDialogueChoice(format!("custom {} asked {prompt} at {:?}", edge.name, self.position())));
+                return Err(Error::NeedsDialogueChoice(format!("custom {} asked {prompt} at {}", edge.name, crate::logline::pos_lxz(self.position()))));
             };
             // One click per page: the same option still shown a tick
             // later is the page not yet replaced.

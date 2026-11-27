@@ -266,6 +266,63 @@ stdout (aucune ligne `logln!` perdue), même compression et même rétention.
 Les anciens `*.log.1` sont compressés une fois au démarrage du daemon.
 Lire une archive : `zcat run/logs/<compte>.log.<ts>.gz | less`.
 
+Format du journal de bot (`run/logs/<compte>.log`) : une seule voie, une
+seule forme, un niveau sur chaque ligne :
+`[HH:MM:SS] [t=<tick> <zone>] <NIVEAU> <source> <texte>` (heure UTC, `?` si
+le tick ou la zone sont inconnus). Niveaux : `INFO`, `WARN` (échec de
+trajet, reconnexion, alerte de rapport, règle de secours), `BLOCK`
+(script bloqué, le cerveau ouvre une sous-tâche), `ERR` (erreur de script,
+panique du worker). Sources : `act`, `nav`, `msg`, `script`, `session`,
+`report`, `market`, `brain`. Les positions s'écrivent `(x,z,niveau)`.
+Les lignes du SDK (`Bot::act/log/warn`), du worker (`Shared::emit`), les
+messages du jeu (`msg`, tick du message) et les paniques passent toutes par
+le même puits tamponné (`session_log`) : ordre respecté, doublons
+regroupés, vidé au plus tard chaque seconde. Les traces de paquets
+`C>S`/`S>C` restent sur stderr, hors format. Exemples :
+`[09:15:22] [t=129837 Market] INFO act walk_to (3087,3228,0) timeout=40`,
+`[09:15:23] [t=129841 Market] INFO msg You can't reach that!`,
+`[09:15:30] [t=129900 Lumbridge] ERR session event script_error woodcut resolved=false: no axe`.
+
+Erreurs typées (lot 2a) : l'erreur d'un script n'est plus aplatie en texte.
+`lifescape_sdk::Error` donne `kind()` (le nom de la variante ; un
+`TravelFailure` donne son genre de trajet : `NoRoute`, `StepRefused`…) et
+`detail()` (le texte sans préfixe) ; `Display` écrit le préfixe une seule
+fois, et une cause du même genre imbriquée dans une autre erreur perd son
+préfixe (`Error::cause_text`). `ScriptError` donne `type_name()` (`Sdk`,
+`Usage`, `Failed`, `Blocked`), `kind()` (le genre SDK ; `no_progress` pour la
+garde de progrès) et `detail()` ; son affichage ne répète plus `sdk:`.
+Un seul constructeur (`orch-session::session_error::ErrorReport`) écrit
+l'objet `error` des trois cas (code de sortie, bloqué, autre) et des
+secours : clés `where`, `type`, `kind`, `message` (affichage, lu par le
+cerveau), `detail`, `at` (`[niveau, x, z]`), `tick`, `dossier`. La trame
+`script_error` porte en plus `err_type`, `err_kind`, `detail`, `dossier`
+(absents d'un vieux worker, lus comme vides). Le collecteur range la ligne
+sous `err_kind` (rapport : `error.kind`) ; sans ces champs il devine encore
+d'après le préfixe du texte (`script_kind`). La page `/errors` a donc un
+genre par erreur du SDK (`Timeout`, `StepRefused`, `NoRoute`,
+`Unreachable`…) au lieu d'un seul seau `Sdk`.
+
+Incidents du cerveau typés (lot 3) : un nœud abandonné, un graphe ou un but
+bloqué, une compétence interdite, le plafond de relances, une fenêtre sans
+progrès, un bot oisif ou échoué sont des `BrainIncident`
+(`orch-core::incident`, genres `IncidentKind`) ; le cerveau appelle
+`incident::report(…)` au lieu de `logln!`. `report` écrit la ligne du démon
+avec EXACTEMENT le texte d'avant (`run/orchestrator.log`,
+`tools/baseline.py` et les raisons d'oisiveté de `remember_line` la
+lisent toujours), remet l'incident typé au collecteur d'erreurs (puits
+enregistré par `register_log_sink`, `Intake::Incident`, ligne construite
+par `errors_model::from_incident`, mêmes genres et mêmes signatures que
+l'ancien lecteur de lignes) et envoie une note au journal du bot : commande
+`WorkerCommand::Note { level, text }`, ligne `brain` écrite par le worker
+(`WARN` : abandon, sans progrès, compétence interdite, bot oisif ; `ERR` :
+graphe bloqué, but bloqué, bot échoué, plafond de relances). La note part
+sur le canal durable du worker seulement s'il tourne, par une file bornée et
+un fil dédié (`bot_note`) : le fil du cerveau n'attend jamais, une file
+pleine jette la note et la compte. Le collecteur ne cherche plus de
+texte dans les lignes : reformuler une phrase ne fait plus disparaître un
+incident de la page `/errors`. Le journal du bot dit enfin pourquoi le
+cerveau a renoncé.
+
 Déploiement (2026-11-13) : `restore_jobs` tourne en arrière-plan, après le
 hub d'envoi, les chemins, le marché et l'écoute : `status` répond en ~1 s,
 la reprise des ~25 workers finit en ~30–60 s (ligne `restore_jobs done in
@@ -866,7 +923,7 @@ Le JSON reste sur le fil ; en mémoire, chaque protocole a une énumération et 
 
 ### Étape C : `Autopilot`, le démon et le web ne dépendent plus du cerveau (lot 5.4, 2026-11-24)
 
-`orch-fleet::autopilot` : le trait `Autopilot` (corps inertes par défaut, `NoAutopilot` tant que rien n'est enregistré), implémenté par `orch-brain::autopilot_impl::BrainAutopilot` et enregistré par `main` avant tout fil (`autopilot_impl::install()` puis `autopilot::assert_registered()`, à côté de `register_log_sink` et `register_account_facts`). Le démon et le web appellent `autopilot::current().<méthode>`. Méthodes : `on_supervise`, `on_report_push` (superviseur et porte des rapports), `note_operator_stop` (`unload`, `close`), `request` (commande `ambition`), `explain_for` (`bid-why`), `wishes_reply` (onglet Cerveau), `brain_view` (`/api/brain/<compte>`), `life_line` (but et tâche de la liste des bots), `maker_rows` (fiche des teneurs), `fund_makers`, `rares_lines`, et les crochets du collecteur d'erreurs (`remember_line`, `is_collected_brain_line`, `observe_no_route`). `funding_cmd`, `funding_plan`, `rares_cmd` (qui lisent les vies et le matériel) et `web_brain`, `web_brain_view`, `web_job_lives` (qui lisent la vie du bot) sont passés dans `orch-brain` ; `fund_makers` prend un `&dyn Fleet`. Contrôle : `scratchpad/an/layering_check.py` (affectation des crates mise à jour, plus un contrôle des dépendances déclarées dans les `Cargo.toml` : 0 violation, ni `orch-daemon` ni `orch-web` ne déclarent `orch-brain`). Recompilation après une ligne modifiée dans `brain_alch.rs` (`cargo test --no-run --workspace`, `release-test`) : 7,8 s (brain, web, daemon, orchestrator) avant, 4,5 s (brain, orchestrator) après. Les tests du démon et du web qui n'ont pas besoin d'un cerveau tournent sans lui (`NoAutopilot`) ; deux lignes de test passent par un double (`errors_ingest`, `web_lives`) et le vrai chemin est prouvé côté cerveau (`the_maker_life_file_drives_the_card`).
+`orch-fleet::autopilot` : le trait `Autopilot` (corps inertes par défaut, `NoAutopilot` tant que rien n'est enregistré), implémenté par `orch-brain::autopilot_impl::BrainAutopilot` et enregistré par `main` avant tout fil (`autopilot_impl::install()` puis `autopilot::assert_registered()`, à côté de `register_log_sink` et `register_account_facts`). Le démon et le web appellent `autopilot::current().<méthode>`. Méthodes : `on_supervise`, `on_report_push` (superviseur et porte des rapports), `note_operator_stop` (`unload`, `close`), `request` (commande `ambition`), `explain_for` (`bid-why`), `wishes_reply` (onglet Cerveau), `brain_view` (`/api/brain/<compte>`), `life_line` (but et tâche de la liste des bots), `maker_rows` (fiche des teneurs), `fund_makers`, `rares_lines`, et les crochets du collecteur d'erreurs (`remember_line`, `observe_no_route`). `funding_cmd`, `funding_plan`, `rares_cmd` (qui lisent les vies et le matériel) et `web_brain`, `web_brain_view`, `web_job_lives` (qui lisent la vie du bot) sont passés dans `orch-brain` ; `fund_makers` prend un `&dyn Fleet`. Contrôle : `scratchpad/an/layering_check.py` (affectation des crates mise à jour, plus un contrôle des dépendances déclarées dans les `Cargo.toml` : 0 violation, ni `orch-daemon` ni `orch-web` ne déclarent `orch-brain`). Recompilation après une ligne modifiée dans `brain_alch.rs` (`cargo test --no-run --workspace`, `release-test`) : 7,8 s (brain, web, daemon, orchestrator) avant, 4,5 s (brain, orchestrator) après. Les tests du démon et du web qui n'ont pas besoin d'un cerveau tournent sans lui (`NoAutopilot`) ; deux lignes de test passent par un double (`errors_ingest`, `web_lives`) et le vrai chemin est prouvé côté cerveau (`the_maker_life_file_drives_the_card`).
 
 ### Étape D : `orch-stats-model` et services (lot 5.5, 2026-11-24)
 

@@ -111,7 +111,7 @@ pub fn count_answer(have: u32, remaining: u32) -> i32 {
 /// button would smelt the wrong bar.
 pub fn grid_button(bot: &Bot, name: &str) -> Result<u16, ScriptError> {
     (bot.tables.com_id)(name)
-        .ok_or_else(|| ScriptError::Usage(format!("unknown grid button {name:?} at {:?}", bot.position())))
+        .ok_or_else(|| ScriptError::Usage(format!("unknown grid button {name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))
 }
 
 
@@ -123,7 +123,7 @@ fn answer_choice(bot: &mut Bot, pick: &str) -> Result<bool, ScriptError> {
     while bot.world.ticks < target {
         if !bot.chat_options().is_empty() {
             if match_option(&bot.chat_options(), pick).is_none() {
-                return Err(ScriptError::Failed(format!("choice {pick:?} matches no option at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("choice {pick:?} matches no option")));
             }
             bot.chat_choose(pick)?;
             bot.pump(5)?;
@@ -213,7 +213,7 @@ fn click_once(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, have: u32
         ProduceUi::Direct => Ok(()),
         ProduceUi::Choice { pick } => {
             if !answer_choice(bot, pick)? {
-                return Err(ScriptError::Failed(format!("choice {pick:?} never answered at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("choice {pick:?} never answered")));
             }
             Ok(())
         }
@@ -238,7 +238,7 @@ fn click_once(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, have: u32
                 bot.pump(2)?;
             }
             if !menu_open(bot) {
-                return Err(ScriptError::Failed(format!("make menu {menu:?} never opened at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("make menu {menu:?} never opened")));
             }
             // `if_addresumebutton` components are plain buttons: the
             // client sends IF_BUTTON, the server records `last_com` and
@@ -268,7 +268,7 @@ fn click_once(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, have: u32
                 bot.pump(2)?;
             }
             if bot.world.modal.is_none() {
-                return Err(ScriptError::Failed(format!("grid {inv:?} never opened at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("grid {inv:?} never opened")));
             }
             let held = bot
                 .world
@@ -276,7 +276,7 @@ fn click_once(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, have: u32
                 .get(&com)
                 .and_then(|slots| slots.get(slot))
                 .map(|(held, _)| *held)
-                .ok_or_else(|| ScriptError::Usage(format!("{inv} slot {slot} empty: the mould or gem is missing at {:?}", bot.position())))?;
+                .ok_or_else(|| ScriptError::Usage(format!("{inv} slot {slot} empty: the mould or gem is missing at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
             let (op, _) = crate::kit::press::make_press(have, remaining);
             bot.inv_button(op, held, *slot, com)?;
             bot.pump(5)?;
@@ -293,7 +293,7 @@ fn click_once(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, have: u32
                 bot.pump(2)?;
             }
             if bot.world.modal.is_none() {
-                return Err(ScriptError::Failed(format!("grid {button:?} never opened at {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("grid {button:?} never opened")));
             }
             bot.if_button(com)?;
             bot.pump(10)?;
@@ -351,7 +351,7 @@ fn station_angle(bot: &mut Bot, x: i32, z: i32, level: i32, loc: u16) -> Option<
     match bot.tiles_flags(&[(x, z, level)]) {
         Ok(reads) => reads.first().and_then(|read| read.loc).filter(|(placed, _, _)| *placed == loc).map(|(_, _, angle)| angle),
         Err(error) => {
-            bot.log(&format!("station angle: static read failed ({error}), every side offered"));
+            bot.warn(&format!("station angle: static read failed ({error}), every side offered"));
             None
         }
     }
@@ -408,7 +408,7 @@ fn work_site(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, target: u3
         if died(bot, &mut seen_death) {
             let mut hp = hitpoints(bot);
             death_resume(bot, 40, &mut hp, &mut seen_death)?;
-            return Err(ScriptError::Failed(format!("died {} at {:?}", job.spec.verb, bot.position())));
+            return Err(crate::fail(bot, format!("died {}", job.spec.verb)));
         }
         // A level-up splash ends a make-X chain (the modal close clears
         // the weak queue): dismiss it before the next click, any UI.
@@ -423,7 +423,7 @@ fn work_site(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, target: u3
         let seen_click = bot.world.messages.len();
         if let Err(error) = click_once(bot, job, site, have, due) {
             let fresh: Vec<String> = bot.world.messages.get(seen_click..).unwrap_or(&[]).to_vec();
-            bot.log(&format!("{} click refused: {error}; game: {fresh:?}", job.spec.verb));
+            bot.warn(&format!("{} click refused: {error}; game: {fresh:?}", job.spec.verb));
             // "I can't reach that!" before any interface: this stand is
             // the wrong side, the next one may reach (Barbarian Village
             // wheels: the east stand is behind the hut wall).
@@ -457,11 +457,11 @@ fn work_site(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, target: u3
                 return Ok(SiteDone::NextStand);
             }
             Drain::Outcome(WorkOutcome::LevelLocked) => {
-                return Err(ScriptError::Usage(format!("{} needs a higher level at {:?}", obj_label(bot, job.input), bot.position())));
+                return Err(ScriptError::Usage(format!("{} needs a higher level at {}", obj_label(bot, job.input), lifescape_sdk::logline::pos_lxz(bot.position()))));
             }
             Drain::Outcome(_) => break,
             Drain::BadInput => {
-                return Err(ScriptError::Usage(format!("{} cannot be produced here at {:?}", obj_label(bot, job.input), bot.position())));
+                return Err(ScriptError::Usage(format!("{} cannot be produced here at {}", obj_label(bot, job.input), lifescape_sdk::logline::pos_lxz(bot.position()))));
             }
             Drain::InputGone => break,
             Drain::Timeout => {
@@ -603,7 +603,7 @@ pub fn run_job(bot: &mut Bot, job: &ProduceJob<'_>) -> Result<ProduceBatch, Scri
                 }
             }
             let Some((x, z, station_level, loc)) = picked else {
-                return Err(ScriptError::Failed(format!("no produce station {names:?} near {near:?} on level {level}")));
+                return Err(crate::fail(bot, format!("no produce station {names:?} near ({},{}) on level {level}", near.0, near.1)));
             };
             work_loc(bot, job, (x, z, station_level, loc), target, goal)?
         }
@@ -614,7 +614,7 @@ pub fn run_job(bot: &mut Bot, job: &ProduceJob<'_>) -> Result<ProduceBatch, Scri
             }
             let slot = slot.map(|(found, _)| found);
             let Some(slot) = slot else {
-                return Err(ScriptError::Failed(format!("no produce NPC {names:?} near {:?}", bot.position())));
+                return Err(crate::fail(bot, format!("no produce NPC {names:?} in view")));
             };
             bot.approach_npc(slot, 15000)?;
             match work_site(bot, job, &ClickedSite::Npc { slot }, target, goal, made_before)? {
@@ -624,7 +624,7 @@ pub fn run_job(bot: &mut Bot, job: &ProduceJob<'_>) -> Result<ProduceBatch, Scri
         }
     };
     if batch.consumed == 0 {
-        return Err(ScriptError::Failed(format!("{} consumed nothing at {:?}", job.spec.verb, bot.position())));
+        return Err(crate::fail(bot, format!("{} consumed nothing", job.spec.verb)));
     }
     bot.log(&format!("ok {} consumed {}, made {}", job.spec.verb, batch.consumed, batch.made));
     Ok(batch)

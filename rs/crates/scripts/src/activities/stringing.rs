@@ -55,7 +55,7 @@ pub fn run_stringing(bot: &mut Bot, args: &[String]) -> ScriptResult {
         return Err(crate::kit::cycle::blocked_level("fletching", i64::from(STRING_LEVEL)));
     }
     let unstrung_name = resource.as_deref().unwrap_or("unstrung_gold_amulet");
-    let strung_name = strung_for(unstrung_name).ok_or_else(|| ScriptError::Usage(format!("no F2P stringing amulet named {unstrung_name:?} at {:?}", bot.position())))?;
+    let strung_name = strung_for(unstrung_name).ok_or_else(|| ScriptError::Usage(format!("no F2P stringing amulet named {unstrung_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let unstrung = obj_id(bot, unstrung_name)?;
     let ball = obj_id(bot, BALL)?;
     let _ = obj_id(bot, strung_name)?;
@@ -84,7 +84,7 @@ pub fn run_stringing(bot: &mut Bot, args: &[String]) -> ScriptResult {
         while pack_total(step_bot, unstrung) > 0 && pack_total(step_bot, ball) > 0 && !state.want_met(step_bot, &spec) {
             match string_one(step_bot, unstrung, ball, strung_name) {
                 Err(error) if is_death_abort(&error) => {
-                    step_bot.log("died stringing, restocking to retry");
+                    step_bot.warn("died stringing, restocking to retry");
                     return Ok(StepControl::Continue);
                 }
                 Err(error) => return Err(error),
@@ -151,14 +151,14 @@ fn string_one(bot: &mut Bot, unstrung: u16, ball: u16, strung_name: &str) -> Res
     let target = bot.world.ticks + 40;
     while bot.world.ticks < target {
         if !bot.chat_options().is_empty() || bot.world.count_dialog || bot.world.modal.is_some() {
-            return Err(ScriptError::Failed(format!("stringing {strung_name} opened an interface at {:?}", bot.position())));
+            return Err(crate::fail(bot, format!("stringing {strung_name} opened an interface")));
         }
         bot.pump(2)?;
         if pack_total(bot, unstrung) < had {
             return Ok(());
         }
     }
-    Err(ScriptError::Failed(format!("{strung_name} never strung at {:?}", bot.position())))
+    Err(crate::fail(bot, format!("{strung_name} never strung")))
 }
 
 #[cfg(test)]

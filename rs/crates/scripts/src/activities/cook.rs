@@ -42,7 +42,7 @@ pub fn run_cook(bot: &mut Bot, args: &[String]) -> ScriptResult {
     check_events(bot)?;
     let raw_name = spec.resource.first().map(String::as_str).unwrap_or(DEFAULT_RAW);
     let recipe = produce::cook_recipe(raw_name)
-        .ok_or_else(|| ScriptError::Usage(format!("no F2P cook recipe eats {raw_name:?} at {:?}", bot.position())))?;
+        .ok_or_else(|| ScriptError::Usage(format!("no F2P cook recipe eats {raw_name:?} at {}", lifescape_sdk::logline::pos_lxz(bot.position()))))?;
     let level = learn_level(bot, COOK_STAT, 1);
     if level < recipe.level {
         return Err(crate::kit::cycle::blocked_level("cooking", i64::from(recipe.level)));
@@ -83,7 +83,7 @@ pub fn run_cook(bot: &mut Bot, args: &[String]) -> ScriptResult {
         };
         match produce::run_job(step_bot, &job) {
             Err(error) if is_death_abort(&error) => {
-                step_bot.log("died cooking, restocking to retry");
+                step_bot.warn("died cooking, restocking to retry");
                 return Ok(StepControl::Continue);
             }
             Err(error) => return Err(error),

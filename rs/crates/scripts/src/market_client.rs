@@ -123,7 +123,7 @@ pub fn ensure_goods(bot: &mut Bot, row: &DealRow, trade: u16, coins: u16) -> Res
     }
     let bank = nearest_bank(bot)?;
     if !bot.open_bank(bank.x as i32, bank.z as i32, bank.loc_id as u16, 300)? {
-        bot.log("bank did not open for the handover");
+        bot.warn("bank did not open for the handover");
         return Ok(false);
     }
     // The bank pack streams a few ticks after the interface opens: wait
@@ -172,12 +172,12 @@ pub fn ensure_goods(bot: &mut Bot, row: &DealRow, trade: u16, coins: u16) -> Res
     };
     if !carried {
         // Loud: a silent false sent the partner to the square alone.
-        bot.log(&format!(
-            "handover: lots never landed ({} {} x{}) at {:?}, the bank is short",
+        bot.warn(&format!(
+            "handover: lots never landed ({} {} x{}) at {}, the bank is short",
             if row.buying { "coins for" } else { "item" },
             row.item,
             row.qty,
-            bot.position()
+            lifescape_sdk::logline::pos_lxz(bot.position())
         ));
     }
     Ok(carried)
@@ -258,7 +258,7 @@ pub fn place_sell(bot: &mut Bot, item: u16, qty: i64, floor: i64) -> Result<bool
         ],
     )?;
     if reply.get("ok").as_bool() != Some(true) {
-        bot.log(&format!("surplus sell refused: {}", reply.get("error").as_str().unwrap_or("?")));
+        bot.warn(&format!("surplus sell refused: {}", reply.get("error").as_str().unwrap_or("?")));
         return Ok(false);
     }
     bot.log(&format!("surplus sell {} x{qty} @ {price} (floor {floor})", reply.get("order").as_i64().unwrap_or(-1)));
@@ -282,7 +282,7 @@ pub fn cancel_for(bot: &mut Bot, item: u16) -> Result<(), ScriptError> {
         let done =
             market_call(MarketOp::Cancel, vec![("account", str_value(&bot.username)), ("order", Value::Int(order))])?;
         if done.get("ok").as_bool() != Some(true) {
-            bot.log(&format!("cleanup cancel {order} refused: {}", done.get("error").as_str().unwrap_or("?")));
+            bot.warn(&format!("cleanup cancel {order} refused: {}", done.get("error").as_str().unwrap_or("?")));
             continue;
         }
         if entry.get("side").as_str() == Some("sell") {

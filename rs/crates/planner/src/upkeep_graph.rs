@@ -91,6 +91,8 @@ pub fn stuck_summary(life: &Life, abandoned: &[String]) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenedSpell {
     pub line: String,
+    /// The stuck summary the line carries (the typed incident's text).
+    pub summary: String,
     pub stuck: bool,
     pub closed: bool,
 }
@@ -99,11 +101,12 @@ pub struct OpenedSpell {
 /// goal the bot already meets is done, whatever older abandoned nodes
 /// linger in the graph.
 pub fn open_spell(life: &mut Life, level_of: &dyn Fn(&str) -> u8, abandoned: &[String], now: i64) -> OpenedSpell {
-    let line = format!("brain {}: graph stuck, nothing left to run; abandoned: {}", life.account, stuck_summary(life, abandoned));
+    let summary = stuck_summary(life, abandoned);
+    let line = format!("brain {}: graph stuck, nothing left to run; abandoned: {summary}", life.account);
     push_history(life, "graph", "stuck", now);
     let stuck = !goal_reached(life, level_of);
     let closed = goal_closed(&life.history);
-    OpenedSpell { line, stuck, closed }
+    OpenedSpell { line, summary, stuck, closed }
 }
 
 /// After the spell's draw: the line to print; the life is normalized when

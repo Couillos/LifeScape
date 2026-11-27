@@ -125,7 +125,7 @@ pub fn ensure_ranged_ammo(bot: &mut Bot, no_bank: bool) -> Result<AmmoFix, Scrip
             Ok(AmmoFix::BankTrip)
         }
         AmmoRemedy::Blocked => {
-            bot.log("out of arrows");
+            bot.warn("out of arrows");
             Err(ScriptError::Blocked { missing: vec![BASE_ARROW.to_string()] })
         }
     }
@@ -137,11 +137,11 @@ pub fn ensure_ranged_ammo(bot: &mut Bot, no_bank: bool) -> Result<AmmoFix, Scrip
 /// quiver is re-planned first (arrows follow the bow tier), then the
 /// quiver is loaded or the run banks/blocks.
 pub fn resolve(bot: &mut Bot, refusal: WeaponRefusal, no_bank: bool) -> Result<AmmoFix, ScriptError> {
-    bot.log(&format!("weapon refusal {refusal:?} in a {} run", bot.combat_style));
+    bot.warn(&format!("weapon refusal {refusal:?} in a {} run", bot.combat_style));
     if ammo_remedy(&bot.combat_style, false, false, no_bank) == AmmoRemedy::Rewear {
         rewear(bot, "weapon refusal")?;
         if let Some(name) = crate::kit::gear::off_style_weapon(bot) {
-            return Err(ScriptError::Failed(format!("{} run still wields {name} after re-plan", bot.combat_style)));
+            return Err(crate::fail(bot, format!("{} run still wields {name} after re-plan", bot.combat_style)));
         }
         return Ok(AmmoFix::Resume);
     }
