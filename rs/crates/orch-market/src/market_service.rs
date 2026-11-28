@@ -147,6 +147,9 @@ pub struct Engine {
     /// process-wide table keyed by order id: two markets — parallel tests
     /// on fresh databases — overwrote each other's bounds).
     pub quote_bounds: HashMap<i64, crate::market_reprice::QuoteBounds>,
+    /// Decayed floor of a cancelled ask per (account, book object), kept
+    /// for its replacement (`market_floor`, user 2026-11-28).
+    pub(crate) floor_memory: HashMap<(String, i64), crate::market_floor::FloorMemory>,
     /// Failed-deal pairs kept apart until a daemon wall instant
     /// (`market_uncross`, sorted account pair).
     pub(crate) pair_cooldowns: HashMap<(String, String), f64>,
@@ -208,6 +211,7 @@ impl Engine {
             placed: 0,
             matched: 0,
             quote_bounds: HashMap::new(),
+            floor_memory: HashMap::new(),
             pair_cooldowns: HashMap::new(),
             own_sells: HashMap::new(),
             adopted: HashSet::new(),
@@ -944,7 +948,13 @@ impl MarketService {
         let matched = crate::market_merge::merge_fills(matched);
         self.lock_engine().order_item.insert(order_key, item);
         if rests {
-            if let Some(bounds) = crate::market_reprice::bounds_from_request(request, &account, side == Side::Sell, price, store_id, clock, if per_lot { 1 } else { lot }) {
+            if let Some(mut bounds) = crate::market_reprice::bounds_from_request(request, &account, side == Side::Sell, price, store_id, clock, if per_lot { 1 } else { lot }) {
+                // A relisting continues the decay of the ask it replaces.
+                if let Some(floor) = crate::market_floor::inherit(self, &mut bounds, crate::market_convene::wall_now()) {
+                    if let Err(error) = self.lock_store().set_order_ask_limit(store_id, floor) {
+                        crate::logln!("market: inherited floor of order {store_id} not kept: {error}");
+                    }
+                }
                 crate::market_reprice::register(self, store_id, bounds);
             }
         }

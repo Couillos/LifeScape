@@ -196,6 +196,9 @@ impl MarketService {
             return Self::err(format!("order {order_id} is not resting (filled or in flight)"));
         }
         let clock = Self::now_clock();
+        // A decayed ask leaves its floor to its replacement (regroup, release).
+        let sold_since = self.lock_engine().quote_bounds.get(&order_id).is_some_and(|bounds| row.remaining < bounds.last_remaining);
+        crate::market_floor::remember(self, order_id, sold_since, crate::market_convene::wall_now(), crate::market_eta::live_tick_ms().max(1) as f64);
         self.lock_engine().quote_bounds.remove(&order_id);
         if let Err(error) = self.lock_store().cancel_order_because(order_id, clock, &reason) {
             // The carnet had closed it: the stale book copy is gone now.

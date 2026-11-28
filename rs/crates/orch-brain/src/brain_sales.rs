@@ -323,6 +323,14 @@ fn adopt_listings(service: &crate::market_service::MarketService,
             SaleDecision::List { price, .. } => Some(price),
             SaleDecision::Hold(_) => None,
         };
+        // User 2026-11-28 (« vente à perte pour tout »): the floor the carnet
+        // kept (`ask_limit`, decayed per unsold horizon) is never lifted back
+        // to the own cost by an adoption; the own cost stays the lift's cap.
+        let own_unit = reserve;
+        let reserve = match (reserve, row.ask_limit) {
+            (Some(own), Some(stored)) => Some(own.min(crate::market_units::to_unit(row.item_id, stored).max(1))),
+            (own, _) => own,
+        };
         let lot = lifescape_planner::market_fit::sale_lot(row.remaining, Some(&service.public_view(account, row.item_id)));
         // Per unit like the reserve and the opening (plan prix lot D).
         let decision = crate::market_seller::adoption(crate::market_units::to_unit(row.item_id, row.price), row.remaining, reserve, lot, opening);
@@ -360,7 +368,13 @@ fn adopt_listings(service: &crate::market_service::MarketService,
         // Lineage, t0 and motive read back from the carnet (plan marché
         // M1): an adoption after a restart never restarts the age.
         // The walk runs in the book's unit (per lot).
-        let bounds = crate::market_reprice::QuoteBounds::for_row(row, crate::market_units::to_lot(row.item_id, floor), crate::market_reprice::SELL_CAP);
+        let own_lot = own_unit.map(|own| crate::market_units::to_lot(row.item_id, own)).unwrap_or(0);
+        let floor_lot = match row.ask_limit {
+            Some(stored) => crate::market_units::to_lot(row.item_id, floor).min(stored.max(1)),
+            None => crate::market_units::to_lot(row.item_id, floor),
+        };
+        let mut bounds = crate::market_reprice::QuoteBounds::for_row(row, floor_lot, crate::market_reprice::SELL_CAP);
+        bounds.own_floor = bounds.own_floor.max(own_lot);
         let limit = bounds.floor;
         if crate::market_reprice::adopt(service, order, bounds) {
             walked += 1;

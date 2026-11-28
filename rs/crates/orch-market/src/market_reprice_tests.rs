@@ -400,3 +400,82 @@ fn an_orphan_bid_never_takes_the_wallet() {
     assert_eq!(super::unsaid_room(true, 9_900, 100), 900, "10 % of 10 000, less its own 100");
     assert_eq!(super::unsaid_room(true, 0, 122_298), 0, "already over its share: no raise");
 }
+
+/// Wall seconds of the default sell horizon (36 000 ticks at 600 ms).
+const SELL_HORIZON_SECS: f64 = 21_600.0;
+
+fn resting_row(service: &MarketService, account: &str) -> lifescape_store::Order {
+    service.lock_store().account_orders(account).unwrap_or_default().into_iter().find(|row| row.remaining > 0 && matches!(row.status, lifescape_store::OrderStatus::Open | lifescape_store::OrderStatus::Matched)).expect("rests")
+}
+
+/// User 2026-11-28 (« vente à perte pour tout »): an unsold ask's floor
+/// drops 10 % per horizon (all the missed ones when a round is late), the
+/// 5 % walk follows it, the carnet keeps it, a sale lifts it one notch.
+#[test]
+fn an_unsold_ask_floor_decays_per_horizon_and_a_sale_lifts_it() {
+    let (service, path) = service("floor_decay");
+    funded(&service, "maker");
+    funded(&service, "taker");
+    let ask = place(&service, vec![("account", str_value("maker")), ("side", str_value("sell")), ("qty", Value::Int(10)), ("price", Value::Int(100)), ("floor", Value::Int(100)), ("patience", Value::Int(1))]);
+    let order = ask.get("order").as_i64().expect("order");
+    let since = bounds_of(&service, order).map(|bounds| bounds.floor_since_wall).expect("walks");
+    // Inside the horizon: the walk stops at the own cost, nothing decays.
+    reprice_round(&service, since + 10.0, 600.0);
+    assert_eq!(price_of(&service, "maker"), Some(100), "parked on its own cost");
+    // One horizon: floor 90, the walk goes down 5 % to 95 and is stored.
+    reprice_round(&service, since + SELL_HORIZON_SECS + 1.0, 600.0);
+    let row = resting_row(&service, "maker");
+    assert_eq!((row.price, row.ask_limit), (95, Some(90)), "{row:?}");
+    assert_eq!(bounds_of(&service, row.order_id).map(|bounds| (bounds.floor, bounds.own_floor)), Some((90, 100)));
+    // A sale, then the next round: back one notch (own cost), ZIP back-off to it.
+    let take = place(&service, vec![("account", str_value("taker")), ("side", str_value("buy")), ("qty", Value::Int(2)), ("price", Value::Int(95))]);
+    assert_eq!(take.get("status").as_str(), Some("filled"), "{take:?}");
+    crate::market_test_support::settle_matched(&service);
+    reprice_round(&service, since + SELL_HORIZON_SECS + 20.0, 600.0);
+    let row = resting_row(&service, "maker");
+    assert_eq!((row.price, row.ask_limit), (100, Some(100)), "{row:?}");
+    // A round three horizons late: three notches at once (100 -> 90 -> 81 -> 72,
+    // each notch rounded up to whole coins like the learned floor).
+    reprice_round(&service, since + 4.0 * SELL_HORIZON_SECS + 30.0, 600.0);
+    let row = resting_row(&service, "maker");
+    assert_eq!(row.ask_limit, Some(72), "{row:?}");
+    assert_eq!(row.price, 95, "the walk resumes 5 % a window toward the new floor");
+    cleanup(&path);
+}
+
+/// A regrouped or released listing (cancel then place again) continues
+/// the decay of the ask it replaces; after an own sale it starts anew.
+#[test]
+fn a_relisting_inherits_the_decayed_floor_until_a_sale() {
+    let (service, path) = service("floor_inherit");
+    funded(&service, "maker");
+    funded(&service, "taker");
+    let list = |floor: i64| place(&service, vec![("account", str_value("maker")), ("side", str_value("sell")), ("qty", Value::Int(10)), ("price", Value::Int(100)), ("floor", Value::Int(floor)), ("patience", Value::Int(1))]);
+    let first = list(100).get("order").as_i64().expect("order");
+    let since = bounds_of(&service, first).map(|bounds| bounds.floor_since_wall).expect("walks");
+    reprice_round(&service, since + 2.0 * SELL_HORIZON_SECS + 1.0, 600.0);
+    assert_eq!(bounds_of(&service, first).map(|bounds| bounds.floor), Some(81));
+    let cancelled = service.handle(&object(vec![("op", str_value("cancel")), ("account", str_value("maker")), ("order", Value::Int(first)), ("reason", str_value(lifescape_store::REGROUPED_REASON))]));
+    assert_eq!(cancelled.get("ok").as_bool(), Some(true), "{cancelled:?}");
+    let second = list(100).get("order").as_i64().expect("order");
+    let bounds = bounds_of(&service, second).expect("walks");
+    assert_eq!((bounds.floor, bounds.own_floor), (81, 100), "the relisting keeps the decay");
+    assert_eq!(service.lock_store().get_order(second).ok().flatten().and_then(|row| row.ask_limit), Some(81), "and the carnet");
+    // A sale lifts the resting ask one notch (81 -> 90) and that is what its
+    // replacement inherits; the sale clears the memory recorded before it.
+    let take = place(&service, vec![("account", str_value("taker")), ("side", str_value("buy")), ("qty", Value::Int(1)), ("price", Value::Int(100))]);
+    assert_eq!(take.get("status").as_str(), Some("filled"), "{take:?}");
+    crate::market_test_support::settle_matched(&service);
+    service.handle(&object(vec![("op", str_value("cancel")), ("account", str_value("maker")), ("order", Value::Int(second))]));
+    let third = list(100).get("order").as_i64().expect("order");
+    assert_eq!(bounds_of(&service, third).map(|bounds| bounds.floor), Some(90), "a sale lifted one notch, the relisting keeps that");
+    // Once the whole lot sold, nothing is left to inherit: the next listing
+    // starts from the own cost (`remember_fill` forgets the object).
+    let rest = service.lock_store().get_order(third).ok().flatten().map(|row| row.remaining).unwrap_or(0);
+    let take = place(&service, vec![("account", str_value("taker")), ("side", str_value("buy")), ("qty", Value::Int(rest)), ("price", Value::Int(100))]);
+    assert_eq!(take.get("status").as_str(), Some("filled"), "{take:?}");
+    crate::market_test_support::settle_matched(&service);
+    let fourth = list(100).get("order").as_i64().expect("order");
+    assert_eq!(bounds_of(&service, fourth).map(|bounds| bounds.floor), Some(100), "after everything sold: the own cost again");
+    cleanup(&path);
+}

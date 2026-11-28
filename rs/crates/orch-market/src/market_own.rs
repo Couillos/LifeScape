@@ -51,6 +51,8 @@ impl MarketService {
             None => None,
         };
         engine.own_sells.insert((fill.seller.clone(), fill.item), OwnFill { price: fill.price, rested_ticks });
+        // A sale proved the price: a later listing starts from the own cost.
+        crate::market_floor::forget(&mut engine, &fill.seller, fill.item);
     }
 
     /// The account's own last sale of `item`: memory (with its speed),

@@ -5,8 +5,13 @@
 //! motive's horizon, its phase from the account and object: no walk in a
 //! block) one `concession::step`:
 //! - an unfilled ask drops 5 % (`WALK_PCT`, moved from 10 % by the user on
-//!   2026-11-22; at least a coin) down to its owner's own value of the unit
-//!   (one coin for a byproduct; no market floor, never withdrawn); an unfilled bid
+//!   2026-11-22; at least a coin) down to its floor, which starts at its
+//!   owner's own value of the unit (one coin for a byproduct; no market
+//!   floor, never withdrawn). Since 2026-11-28 (user, « vente à perte pour
+//!   tout ») that floor is no longer final: it drops 10 % per horizon that
+//!   ends without an own sale, down to 1 coin, and a sale lifts it back one
+//!   notch (`market_floor`, replacing the 2026-11-22 "never lowered by
+//!   unsold horizons"); an unfilled bid
 //!   climbs 5 % (at least a coin) up to its ceiling (what the buyer can
 //!   pay);
 //! - an own fill backs the price off one ZIP step (a seller up, a buyer
@@ -75,6 +80,12 @@ pub struct QuoteBounds {
     pub pressed: bool,
     /// Price of its last own fill (its public print is never a pull).
     pub own_fill: Option<i64>,
+    /// A sell's own cost of the unit (its floor before any decay): the
+    /// ceiling of the lift a sale gives back (`market_floor`).
+    pub own_floor: i64,
+    /// Daemon wall seconds the floor was last set or lowered: a whole
+    /// horizon after it without a sale lowers it again.
+    pub floor_since_wall: f64,
 }
 
 impl QuoteBounds {
@@ -109,6 +120,8 @@ impl QuoteBounds {
             price_patience: None,
             pressed: false,
             own_fill: None,
+            own_floor: floor.max(1),
+            floor_since_wall: wall,
         }
     }
 
@@ -217,6 +230,8 @@ pub fn bounds_from_request(request: &Value, account: &str, sell: bool, price: i6
         price_patience: None,
         pressed: request.get("urgent").as_bool() == Some(true),
         own_fill: None,
+        own_floor: floor,
+        floor_since_wall: wall,
     })
 }
 
@@ -296,6 +311,10 @@ pub fn reprice_round(service: &MarketService, wall: f64, tick_ms: f64) -> usize 
             continue;
         }
         let filled = row.remaining < bounds.last_remaining;
+        // User 2026-11-28 (« vente à perte pour tout »): the ask's floor
+        // decays per unsold horizon and a sale lifts it one notch; the
+        // walk below uses the CURRENT floor (`market_floor`).
+        let floor_moved = bounds.settle_floor(filled, wall, tick_ms);
         let patience = match bounds.price_patience {
             Some(known) => known,
             None => account_patience(service, &bounds.account),
@@ -329,12 +348,21 @@ pub fn reprice_round(service: &MarketService, wall: f64, tick_ms: f64) -> usize 
                 Some(opening)
             }
         };
+        // The moved floor is kept with the carnet row (`ask_limit`): a
+        // restart adopts from it.
+        if floor_moved {
+            if let Err(error) = service.lock_store().set_order_ask_limit(order, window.floor) {
+                crate::logln!("market-reprice: floor of order {order} not kept: {error}");
+            }
+        }
         let Some(next) = next.filter(|price| *price != row.price) else {
             // A hold: the window closes, no amend, no log.
             service.lock_engine().quote_bounds.insert(order, window);
             parked += 1;
             continue;
         };
+        // The amend writes the floor it reads from the bounds: the moved one.
+        service.lock_engine().quote_bounds.insert(order, window.clone());
         let reply = service.handle(&object(vec![
             MarketOp::Amend.field(),
             ("account", str_value(&window.account)),

@@ -59,12 +59,12 @@ fn fold_rows(rows: Vec<Order>) -> Vec<Order> {
     folded
 }
 
-/// Walk limit of a merged ask: the HIGHEST of its fragments' limits. The
-/// merged lot sells as one, so it must not go under the own value of any
-/// unit it holds (same account and object: the limits differ only by when
-/// each fragment was priced).
+/// Walk limit of a merged ask: the LOWEST of its fragments' limits (user
+/// 2026-11-28, « vente à perte pour tout »: a merge never resets the decay
+/// a fragment already earned; fragments of one account and object differ
+/// only by when each was priced and how long it went unsold).
 pub(crate) fn merged_ask_limit(rows: &[lifescape_store::Order]) -> Option<i64> {
-    rows.iter().filter_map(|row| row.ask_limit).max()
+    rows.iter().filter_map(|row| row.ask_limit).min()
 }
 
 /// Motive and walk ceiling a merged row inherits: the oldest fragment's
@@ -194,6 +194,7 @@ impl MarketService {
         if let Some(mut bounds) = bounds {
             if let Some(limit) = merged_ask_limit(rows).filter(|_| bounds.sell) {
                 bounds.floor = limit;
+                bounds.own_floor = bounds.own_floor.max(limit);
             }
             engine.quote_bounds.insert(merged_id, bounds);
         }
@@ -271,8 +272,8 @@ mod ask_limit_tests {
     }
 
     #[test]
-    fn a_merged_ask_keeps_the_highest_limit_of_its_fragments() {
-        assert_eq!(merged_ask_limit(&[fragment(Some(12)), fragment(Some(15)), fragment(None)]), Some(15));
+    fn a_merged_ask_keeps_the_lowest_limit_of_its_fragments() {
+        assert_eq!(merged_ask_limit(&[fragment(Some(12)), fragment(Some(15)), fragment(None)]), Some(12));
         assert_eq!(merged_ask_limit(&[fragment(None), fragment(None)]), None, "bids and unsaid asks stay unsaid");
     }
 }

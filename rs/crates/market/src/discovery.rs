@@ -105,6 +105,50 @@ pub fn learned_floor(keep: i64, unsold: i64) -> i64 {
     decayed.max(1).min(keep)
 }
 
+/// One notch down of a resting ask's floor (user 2026-11-28, « vente à
+/// perte pour tout »): `FLOOR_DECAY_PCT` % of it, at least one coin,
+/// never under 1.
+pub fn floor_notch_down(floor: i64) -> i64 {
+    let floor = floor.max(1);
+    let step = ((floor * FLOOR_DECAY_PCT + 99) / 100).max(1);
+    (floor - step).max(1)
+}
+
+/// The floor after `notches` horizons ended without an own sale (a round
+/// that ran late applies every horizon it missed).
+pub fn decayed_floor(floor: i64, notches: u64) -> i64 {
+    let mut floor = floor.max(1);
+    for _ in 0..notches.min(256) {
+        let lower = floor_notch_down(floor);
+        if lower == floor {
+            break;
+        }
+        floor = lower;
+    }
+    floor
+}
+
+/// A sale lifts the floor back one notch: `floor / 0.9` rounded, at least
+/// one coin more, never over `own_floor` (the seller's own cost).
+pub fn floor_lifted(floor: i64, own_floor: i64) -> i64 {
+    let floor = floor.max(1);
+    let own = own_floor.max(1);
+    if floor >= own {
+        return own;
+    }
+    let ratio = 1.0 - FLOOR_DECAY_PCT as f64 / 100.0;
+    let lifted = (floor as f64 / ratio).round() as i64;
+    lifted.max(floor + 1).min(own)
+}
+
+/// Whole horizons elapsed since the floor was last set (both in seconds).
+pub fn horizons_elapsed(elapsed_secs: f64, horizon_secs: f64) -> u64 {
+    if !(horizon_secs > 0.0) || !(elapsed_secs > 0.0) {
+        return 0;
+    }
+    (elapsed_secs / horizon_secs).floor() as u64
+}
+
 /// Opening ask of a never-traded object: over the published production
 /// cost (`cost × (1 + margin)`, rounded up) when known, else `fallback`
 /// (the seller's own rule); never over the shop's selling price, never

@@ -71,10 +71,14 @@ pub fn plan_sale(free: i64, reserve: Option<Reserve>, reference: Reference, best
     if qty <= 0 {
         return SaleDecision::Hold("nothing free".to_string());
     }
-    // The walk limit: the seller's OWN value of the unit (its cost, 1 coin
-    // for found stock), never lowered by unsold horizons (user
-    // 2026-11-22, the mirror of B1); no shop, alchemy or overstock floor
-    // (user 2026-11-18: "retire les floor de prix").
+    // The walk limit starts at the seller's OWN value of the unit (its
+    // cost, 1 coin for found stock). Since 2026-11-28 (user, « vente à perte
+    // pour tout ») it is lowered once listed: the resting ask's floor drops
+    // 10 % per horizon ended without a sale, down to 1 coin, and a sale lifts
+    // it one notch (`market_floor`, replacing "never lowered by unsold
+    // horizons", 2026-11-22); a relisting continues that decay, a listing
+    // after a sale starts from this own cost again. No shop, alchemy or
+    // overstock floor (user 2026-11-18: "retire les floor de prix").
     let keep = reserve.coins.max(1);
     let (price, floor) = if reserve.source == CostSource::Found {
         let anchor = discovery::loot_anchor(reference, marks.anchor, keep, &marks.discovery, marks.margin);

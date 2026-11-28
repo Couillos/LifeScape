@@ -3,6 +3,7 @@ pub mod market_service;
 pub mod market_orders;
 pub mod market_auction;
 pub mod market_uncross;
+pub mod market_floor;
 pub mod market_merge;
 pub mod market_prints;
 pub mod market_claims;

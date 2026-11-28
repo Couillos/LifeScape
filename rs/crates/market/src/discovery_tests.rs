@@ -116,3 +116,35 @@ fn the_floor_learns_from_unsold_horizons() {
     assert_eq!(unsold_horizons(3, 1), 2, "each sale takes one failure back");
     assert_eq!(unsold_horizons(1, 4), 0);
 }
+
+#[test]
+fn floor_decays_ten_percent_per_horizon_down_to_one_coin() {
+    assert_eq!(floor_notch_down(100), 90);
+    assert_eq!(floor_notch_down(5), 4, "at least one coin");
+    assert_eq!(floor_notch_down(1), 1, "never under 1");
+    assert_eq!(decayed_floor(100, 0), 100);
+    assert_eq!(decayed_floor(100, 2), 81);
+    assert_eq!(decayed_floor(2000, 1), 1800);
+    assert_eq!(decayed_floor(10, 1000), 1, "ends on one coin");
+}
+
+#[test]
+fn a_late_round_applies_every_horizon_it_missed() {
+    assert_eq!(horizons_elapsed(35.0, 36.0), 0);
+    assert_eq!(horizons_elapsed(36.0, 36.0), 1);
+    assert_eq!(horizons_elapsed(110.0, 36.0), 3);
+    assert_eq!(horizons_elapsed(-5.0, 36.0), 0);
+    assert_eq!(horizons_elapsed(10.0, 0.0), 0);
+    assert_eq!(decayed_floor(1000, horizons_elapsed(110.0, 36.0)), 729);
+}
+
+#[test]
+fn a_sale_lifts_the_floor_one_notch_never_over_the_own_cost() {
+    assert_eq!(floor_lifted(90, 100), 100);
+    assert_eq!(floor_lifted(81, 100), 90);
+    assert_eq!(floor_lifted(100, 100), 100);
+    assert_eq!(floor_lifted(150, 100), 100);
+    assert_eq!(floor_lifted(1, 100), 2, "at least one coin up");
+    assert_eq!(floor_lifted(1, 1), 1);
+    assert_eq!(floor_lifted(50, 52), 52);
+}

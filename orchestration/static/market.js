@@ -107,7 +107,7 @@ function changeText(promille) {
 // first); a header click sorts the whole filtered list, then pages.
 const ITEM_COLUMNS = [
   { key: 'name', label: 'Item', kind: 'str', fmt: (value, row) => Icons.item(row.id) + escText(value) },
-  { key: 'price', label: 'Prix', kind: 'num', fmt: (value, row) => value + lotSuffix(row && row.lot) },
+  { key: 'price', label: 'Price', kind: 'num', fmt: (value, row) => value + lotSuffix(row && row.lot) },
   { key: 'change', label: '24 h', kind: 'num', fmt: (value) => {
     const cls = value > 0 ? 'up' : (value < 0 ? 'down' : '');
     return '<span class="' + cls + '">' + changeText(value) + '</span>';

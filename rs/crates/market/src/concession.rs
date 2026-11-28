@@ -36,6 +36,14 @@
 //! `WALK_PCT` per window up to its ceiling (what the buyer can pay). The
 //! curve's limit is each owner's own: a buyer's ceiling, a seller's value.
 //! A resting ask under its owner's value rises to it at its next window.
+//!
+//! Since 2026-11-28 (user, « vente à perte pour tout ») the seller's limit
+//! is not final: the ask's floor drops 10 % per horizon that ends without
+//! an own sale, down to 1 coin, and a sale lifts it back one notch
+//! (`discovery::decayed_floor` / `floor_lifted`, applied each round by
+//! `orch-market::market_floor`). `step` always reads the CURRENT floor as
+//! `curve.limit`, so the walk and the ZIP back-off after a fill never
+//! throw a decayed ask back up to the full own cost.
 
 /// Smallest and largest shape: the bounds keep a curve from freezing
 /// (beta -> 0) or jumping to the limit at once (beta -> inf).
