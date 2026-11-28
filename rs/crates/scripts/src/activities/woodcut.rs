@@ -61,6 +61,10 @@ pub fn run_woodcut(bot: &mut Bot, args: &[String]) -> ScriptResult {
     };
     bot.log(&format!("bank at ({},{})", bank.x, bank.z));
     let log_ids: HashSet<u16> = tiers.iter().filter_map(|tier| obj_id(bot, &tier.product).ok()).collect();
+    // The previous task's leftovers go to the bank before the axe restore.
+    let mut start_keep: Vec<u16> = crate::kit::tools::AXE_SPEC.keep_ids(bot);
+    start_keep.extend(task_keep.iter().copied());
+    crate::kit::bank::bank_leftovers_at_start(bot, &start_keep, &log_ids.iter().copied().collect::<Vec<_>>())?;
     // Free axes only (pack reattach, banked restore): the shop cannot
     // conjure one, and buying upgrades is the brain's obtain task now.
     if !crate::kit::tools::reclaim_free(bot, &bank, &crate::kit::tools::AXE_SPEC, crate::kit::tools::AXE_HANDLE, crate::kit::tools::AXE_HEAD_SUFFIX)? {

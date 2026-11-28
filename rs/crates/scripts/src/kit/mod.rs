@@ -34,6 +34,7 @@ pub mod anvil;
 pub mod bank;
 pub mod bank_route;
 pub mod bank_full;
+pub mod bank_start;
 pub mod bans;
 pub mod chain_spec;
 pub mod combat_bank;

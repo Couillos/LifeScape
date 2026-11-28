@@ -674,13 +674,31 @@ impl MarketService {
         // physical delivery already settles both forms as notes. Members
         // keep catalogue order, so a volume tie falls back to the base.
         let engine = self.lock_engine();
-        let mut groups: std::collections::BTreeMap<String, Vec<(i64, i64)>> =
+        // Grouped by OBJECT (`book_item`: a note folds into its base), never
+        // by name: the 14 capes all display "Cape" (live 2026-11-28).
+        let mut by_object: std::collections::BTreeMap<i64, (String, Vec<(i64, i64)>)> =
             std::collections::BTreeMap::new();
         for row in &engine.catalogue {
-            if !query.is_empty() && !row.name.to_lowercase().contains(&query) {
-                continue;
+            by_object
+                .entry(crate::market_audit::book_item(row.id))
+                .or_insert_with(|| (row.name.clone(), Vec::new()))
+                .1
+                .push((row.id, row.shop_price));
+        }
+        let internal = |id: i64| {
+            lifescape_gamedata::obj_by_id(usize::try_from(id).ok()?).and_then(|entry| entry.name).map(str::to_string)
+        };
+        let keys: Vec<(i64, String)> = by_object.iter().map(|(id, (display, _))| (*id, display.clone())).collect();
+        let shown = crate::market_list_names::shown_names(&keys, internal);
+        let mut groups: Vec<(String, Vec<(i64, i64)>)> = Vec::new();
+        for ((id, (display, members)), name) in by_object.into_iter().zip(shown) {
+            let matches = query.is_empty()
+                || name.to_lowercase().contains(&query)
+                || display.to_lowercase().contains(&query)
+                || internal(id).is_some_and(|raw| raw.to_lowercase().contains(&query));
+            if matches {
+                groups.push((name, members));
             }
-            groups.entry(row.name.clone()).or_default().push((row.id, row.shop_price));
         }
         // Open orders and open quantity (remaining units, both sides) per form.
         let open_orders: std::collections::HashMap<i64, (usize, i64)> = engine

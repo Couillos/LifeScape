@@ -143,6 +143,9 @@ pub fn run_essence_run(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let essence = obj_id(bot, PRODUCT)?;
     let mut bank = nearest_bank(bot)?;
     bot.log(&format!("bank at ({},{})", bank.x, bank.z));
+    // The previous task's leftovers go to the bank before the pickaxe recovery.
+    let start_keep = keep_ids(bot, &task_keep);
+    crate::kit::bank::bank_leftovers_at_start(bot, &start_keep, &[essence])?;
     if PICK_SPEC.best_held(bot).is_none() && !recover_pickaxe(bot, coins, &bank)? {
         return Err(blocked_tool("bronze_pickaxe"));
     }

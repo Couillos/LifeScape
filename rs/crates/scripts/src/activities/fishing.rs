@@ -48,6 +48,15 @@ pub fn run_fishing(bot: &mut Bot, args: &[String]) -> ScriptResult {
         }
         None => crate::kit::fish_gear::select_fish_tier(bot, level)?,
     };
+    // The previous task's leftovers go to the bank before the gear
+    // restore and departure (luke_hill 2026-11-28: 22 iron ores sailed to
+    // Karamja): keep = the per-load keep, products = this run's tier only
+    // (another fish left by an earlier task takes slots like any leftover).
+    let mut start_keep: Vec<u16> = crate::kit::tools::FISH_SPEC.known_ids(bot).into_iter().collect();
+    start_keep.extend(["feather", "fishing_bait"].iter().filter_map(|bait| obj_id(bot, bait).ok()));
+    start_keep.extend(task_keep.iter().copied());
+    let fish_ids: Vec<u16> = tier.products.iter().filter_map(|product| obj_id(bot, product).ok()).collect();
+    crate::kit::bank::bank_leftovers_at_start(bot, &start_keep, &fish_ids)?;
     depart(bot, &tier, &bank)?;
     // Picker guard: no water in range is structural (spots don't respawn
     // like fish), so fail fast with the reason instead of burning dead

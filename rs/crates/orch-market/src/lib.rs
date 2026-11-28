@@ -12,6 +12,7 @@ pub mod market_eta;
 pub mod market_reference;
 pub mod market_seed;
 pub mod market_audit;
+pub mod market_list_names;
 pub mod market_reprice;
 pub mod market_daemon;
 pub mod market_convene;
@@ -25,6 +26,8 @@ pub mod market_own;
 pub mod market_test_support;
 #[cfg(test)]
 mod market_service_tests;
+#[cfg(test)]
+mod market_list_tests;
 #[cfg(test)]
 mod market_crossing_tests;
 #[cfg(test)]

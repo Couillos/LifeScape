@@ -142,6 +142,8 @@ pub fn run_picking(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let product = obj_id(bot, product_name)?;
     let mut bank = nearest_bank(bot)?;
     bot.log(&format!("bank at ({},{})", bank.x, bank.z));
+    // The previous task's leftovers go to the bank before the first field.
+    crate::kit::bank::bank_leftovers_at_start(bot, &task_keep, &[product])?;
     let mut banned = BanSet::new();
     let mut empty = 0u32;
     run(bot, &spec, |step_bot, state| {

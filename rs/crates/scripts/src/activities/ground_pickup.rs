@@ -133,6 +133,8 @@ pub fn run_ground_pickup(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let watch = respawn_watch_ticks(&wanted_names)?;
     let mut bank = nearest_bank(bot)?;
     bot.log(&format!("bank at ({},{})", bank.x, bank.z));
+    // The previous task's leftovers go to the bank before the sweep.
+    crate::kit::bank::bank_leftovers_at_start(bot, &task_keep, &wanted)?;
     // First tick the site was seen bare (reset by every take).
     let mut empty_since: Option<u64> = None;
     run(bot, &spec, |step_bot, state| {

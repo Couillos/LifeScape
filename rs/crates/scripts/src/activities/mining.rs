@@ -124,6 +124,12 @@ pub fn run_mining(bot: &mut Bot, args: &[String]) -> ScriptResult {
     };
     bot.log(&format!("bank at ({},{})", bank.x, bank.z));
     let pick = &crate::kit::tools::PICK_SPEC;
+    // The previous task's leftovers go to the bank before the pickaxe
+    // restore; the ores of this run's tiers stay (partial load).
+    let mut start_keep: Vec<u16> = pick.known_ids(bot).into_iter().collect();
+    start_keep.extend(task_keep.iter().copied());
+    let ore_ids: Vec<u16> = tiers.iter().filter_map(|tier| obj_id(bot, &tier.product).ok()).collect();
+    crate::kit::bank::bank_leftovers_at_start(bot, &start_keep, &ore_ids)?;
     let (handle, head) = (crate::kit::tools::PICK_HANDLE, crate::kit::tools::PICK_HEAD_SUFFIX);
     if !crate::kit::tools::reclaim_free(bot, &bank, pick, handle, head)? {
         return Err(crate::kit::tools::blocked_tool("bronze_pickaxe"));

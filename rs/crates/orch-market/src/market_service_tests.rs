@@ -565,8 +565,8 @@ fn restart_reloads_resting_orders_into_books() {
 fn list_merges_same_name_forms_and_sorts_by_volume() {
     let path = temp_db("list-merge");
     let catalogue = vec![
-        CatalogueItem { id: 100, name: "Logs".to_string(), shop_price: 4, alch_value: 2 },
-        CatalogueItem { id: 101, name: "Logs".to_string(), shop_price: 4, alch_value: 2 },
+        CatalogueItem { id: 2357, name: "Logs".to_string(), shop_price: 4, alch_value: 2 },
+        CatalogueItem { id: 2358, name: "Logs".to_string(), shop_price: 4, alch_value: 2 },
         CatalogueItem { id: 102, name: "Coal".to_string(), shop_price: 3, alch_value: 1 },
     ];
     let service = MarketService::open(&path, catalogue).expect("opens");
@@ -584,8 +584,8 @@ fn list_merges_same_name_forms_and_sorts_by_volume() {
             })
             .expect("prints");
     };
-    print(100, 5, 10, clock - 100);
-    print(101, 7, 12, clock - 50);
+    print(2357, 5, 10, clock - 100);
+    print(2358, 7, 12, clock - 50);
     print(102, 3, 3, clock - 10);
     // The prints went straight to the store (production writes them through
     // `settle_print`, which moves the rings): load the rings again.
@@ -599,7 +599,7 @@ fn list_merges_same_name_forms_and_sorts_by_volume() {
     assert_eq!(rows[0].get("volume24h").as_i64(), Some(12));
     // Canonical id carries the volume; its displayed price is the last
     // trade (12), the bots' current price rides as `ref`.
-    assert_eq!(rows[0].get("item").as_i64(), Some(101));
+    assert_eq!(rows[0].get("item").as_i64(), Some(2358));
     assert_eq!(rows[0].get("price").as_i64(), Some(12));
     assert_eq!(rows[0].get("ref").as_i64(), Some(12));
     // Ticker change: the last trade (12) against the day's first (10),

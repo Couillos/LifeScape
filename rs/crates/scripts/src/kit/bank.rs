@@ -13,6 +13,9 @@ use lifescape_sdk::Bot;
 use crate::kit::pack::{obj_id, pack_slots, pack_total};
 use crate::kit::survival::{death_message_seen, hitpoints};
 use crate::ScriptError;
+
+// Task-start leftovers live in their own file (file-size ceiling).
+pub use crate::kit::bank_start::{bank_leftovers_at_start, start_leftovers};
 /// Transit slicing: the bank walk runs in 1500-tick legs for the same
 /// 15000-tick total, checking death and hurt between legs instead of
 /// walking blind into an ambush.
