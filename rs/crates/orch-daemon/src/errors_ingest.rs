@@ -50,6 +50,8 @@ enum Intake {
     Idle { account: String, report: Value, position: Option<(i64, i64, i64)>, clock: i64 },
     /// A typed brain incident (`incident::report`).
     Incident { incident: BrainIncident, clock: i64 },
+    /// A daemon-side session recovery (`daemon_reopen`): source `session`.
+    Session { account: String, kind: String, message: String, clock: i64 },
 }
 
 static SENDER: OnceLock<SyncSender<Intake>> = OnceLock::new();
@@ -133,6 +135,12 @@ pub fn observe_incident(incident: &BrainIncident) {
         return;
     }
     send(Intake::Incident { incident: incident.clone(), clock: now_clock() });
+}
+
+/// A session recovery by the daemon (auto reopen, its failure or its park):
+/// one `session` row with the given kind; a no-op until the collector runs.
+pub fn observe_session(account: &str, kind: &str, message: &str) {
+    send(Intake::Session { account: account.to_string(), kind: kind.to_string(), message: message.to_string(), clock: now_clock() });
 }
 
 /// Start the collector thread once (daemon only).
@@ -277,6 +285,22 @@ fn prepare(intakes: &[Intake], orch: &Weak<Orchestrator>) -> Vec<Step> {
                 row.position = position;
                 row.zone = position.map(|(pos_x, pos_z, _)| zone_of(pos_x, pos_z)).unwrap_or_default();
                 steps.push(Step::Row(row));
+            }
+            Intake::Session { account, kind, message, clock } => {
+                let (position, script, args) = live_context(orch, account);
+                steps.push(Step::Row(ErrorRecord {
+                    clock: *clock,
+                    source: "session".to_string(),
+                    kind: kind.clone(),
+                    account: account.clone(),
+                    script,
+                    args,
+                    signature: format!("{kind}: {}", errors_model::signature(message.split(" (").next().unwrap_or(message), account)),
+                    message: message.clone(),
+                    position,
+                    zone: position.map(|(pos_x, pos_z, _)| zone_of(pos_x, pos_z)).unwrap_or_default(),
+                    ..ErrorRecord::default()
+                }));
             }
             Intake::Idle { account, report, position, clock } => {
                 if let Some(row) = errors_model::from_idle_report(account, report, *position, *clock, zone_of) {

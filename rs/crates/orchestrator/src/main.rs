@@ -149,6 +149,8 @@ fn daemon_main() -> i32 {
     // Errors page: one collector thread feeds `error_events` (pushed
     // task errors, brain log lines, rescanned dossiers and deals).
     lifescape_orchestrator::errors_ingest::start(&orch);
+    // Disconnected bots left idle are reopened after a grace delay.
+    lifescape_orchestrator::daemon_reopen::start(&orch);
     // Retention: failure dossiers past 7 days, cancelled orders past 14 days.
     lifescape_orchestrator::retention::start();
     // Market: catalogue from the dumps, store opened here alone, demo

@@ -14,6 +14,7 @@ pub mod daemon_close;
 pub mod daemon_commands;
 pub mod daemon_conn;
 pub mod daemon_watch;
+pub mod daemon_reopen;
 pub mod supervise;
 pub mod push_hub;
 pub mod frame_check;
