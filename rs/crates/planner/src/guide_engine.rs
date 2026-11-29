@@ -566,25 +566,32 @@ impl<'a> Engine<'a> {
         walk(&steps, units, Side::Buy, quote.traded.then(|| traded_basis(&quote)), quote.traded.then(|| quote.price.max(1.0)))
     }
 
-    /// `sale_at` on the player market alone, never a shop (alchemy,
-    /// user 2026-11-28: alching takes objects off the market and makes
-    /// coins, a shop's price says nothing of it): the bids and the
-    /// current price's volume, the rest worth nothing; `priced` false
-    /// when the market prices nothing (never traded, no bid).
-    pub fn market_sale_at(&self, item: &str, units: f64) -> Priced {
+    /// What one unit of owned stock a row consumes is worth (D5, user
+    /// 2026-11-29: « pourquoi rune scimitar a un prix de 36.8 alors que
+    /// sur le marché il vaut bien plus cher ») : the market's current
+    /// price (D12) for EVERY unit, never a volume walk (1 887 scimitars a
+    /// window against one fill valued the rest at nothing) and never a
+    /// shop. A never-traded object: its best bid, else its best ask;
+    /// nothing on the market: not priced (the row then claims no profit).
+    pub fn stock_value(&self, item: &str) -> Priced {
         if item == "coins" {
             return Priced::own();
         }
         let quote = self.quote_shared(item);
-        let steps = sale_steps(&quote, None);
-        if steps.is_empty() {
-            return Priced { price: 0.0, outlet: Outlet::Market, traded: false, basis: PriceBasis::Nothing, available: false, priced: false, need: ShopNeed::default() };
+        let market = |price: f64, basis: PriceBasis| Priced { price, outlet: Outlet::Market, traded: basis.weakness() == 0, basis, available: true, priced: true, need: ShopNeed::default() };
+        if quote.traded && quote.price >= 1.0 {
+            return market(quote.price, traded_basis(&quote));
         }
-        walk(&steps, units, Side::Sell, quote.traded.then(|| traded_basis(&quote)), None)
+        let best_bid = quote.bids.iter().filter(|(price, depth)| *price >= 1.0 && *depth > 0.0).map(|(price, _)| *price).reduce(f64::max);
+        let best_ask = quote.asks.iter().filter(|(price, depth)| *price >= 1.0 && *depth > 0.0).map(|(price, _)| *price).reduce(f64::min);
+        match best_bid.or(best_ask) {
+            Some(price) => market(price, PriceBasis::Book),
+            None => Priced { price: 0.0, outlet: Outlet::Market, traded: false, basis: PriceBasis::Nothing, available: false, priced: false, need: ShopNeed::default() },
+        }
     }
 
-    /// `buy_at` on the player market alone, never a shop (alchemy, as
-    /// `market_sale_at`): the asks, past them the current price (D22).
+    /// `buy_at` on the player market alone, never a shop (alchemy): the
+    /// asks, past them the current price (D22).
     pub fn market_buy_at(&self, item: &str, units: f64) -> Priced {
         if item == "coins" {
             return Priced::own();
@@ -618,8 +625,8 @@ impl<'a> Engine<'a> {
     /// `flow_price`; `market_inputs` prices an outgoing `input` flow on
     /// the player market alone (`market_only_inputs`).
     pub fn flow_price_on(&self, item: &str, cause: &str, qty: f64, pricing: InputPricing, market_inputs: bool) -> Priced {
-        if market_inputs && qty < 0.0 && cause == "input" {
-            return if pricing == InputPricing::Bought { self.market_buy_at(item, -qty) } else { self.market_sale_at(item, -qty) };
+        if market_inputs && qty < 0.0 && cause == "input" && pricing == InputPricing::Bought {
+            return self.market_buy_at(item, -qty);
         }
         if qty >= 0.0 {
             return self.sale_at(item, qty);
@@ -627,7 +634,7 @@ impl<'a> Engine<'a> {
         if bought(cause, pricing) {
             self.buy_at(item, -qty)
         } else {
-            self.sale_at(item, -qty)
+            self.stock_value(item)
         }
     }
 }
@@ -679,9 +686,10 @@ pub struct PricedFlows {
 /// covers), rare pickups folded (`guide_flows`), `skip`ped items left
 /// out (farmed upstream, priced by the chain); every flow priced at the
 /// volume it moves per 6000 ticks of the row.
-/// `market_inputs` (`market_only_inputs`): the `input` flows on the
-/// player market alone, the row unpriced when the market prices one of
-/// them nothing.
+/// `market_inputs` (`market_only_inputs`): the bought `input` flows on
+/// the player market alone. Owned stock is worth its market price per
+/// unit (`Engine::stock_value`); an input the market prices nothing
+/// leaves the row unpriced.
 pub fn price_flows(engine: &Engine, answer: &RateAnswer, own: Option<&str>, pricing: InputPricing, scale: f64, market_inputs: bool, skip: &dyn Fn(&str, &str) -> bool) -> PricedFlows {
     let kept_flows: Vec<(String, String, f64)> = answer.flows.iter().filter(|(item, cause, _)| !skip(item, cause)).cloned().collect();
     let (kept, mut other) = fold_negligible_drops(&kept_flows, &|item| own == Some(item), &|item| engine.sale_at(item, 1.0).price);
@@ -692,7 +700,9 @@ pub fn price_flows(engine: &Engine, answer: &RateAnswer, own: Option<&str>, pric
     for (item, cause, qty) in kept {
         let per_6000 = qty * scale;
         let priced = engine.flow_price_on(&item, &cause, per_6000, pricing, market_inputs);
-        if market_inputs && per_6000 < 0.0 && cause == "input" {
+        // An input the market prices nothing claims no profit (bought:
+        // below; owned stock: `stock_value`).
+        if per_6000 < 0.0 && item != "coins" && (cause == "input" || !bought(&cause, pricing)) {
             out.priced &= priced.priced;
         }
         if per_6000 < 0.0 && item != "coins" && bought(&cause, pricing) {

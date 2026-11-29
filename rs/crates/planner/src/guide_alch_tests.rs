@@ -87,3 +87,28 @@ fn alched_object_the_market_never_priced_leaves_the_row_unpriced() {
         }
     });
 }
+
+/// Live 2026-11-29 (user: « pourquoi rune scimitar a un prix de 36.8 »):
+/// 1 887 scimitars of owned stock against a current price that one fill
+/// backs were valued at that price for one unit and nothing for the
+/// rest. Owned stock is worth the current price for every unit.
+#[test]
+fn owned_stock_is_worth_the_current_price_for_every_unit() {
+    let rate = |_: &RateAsk| Err("unused".to_string());
+    let price = |item: &str| match item {
+        "rune_scimitar" => Quote { price: 69_000.0, traded: true, median: 69_000.0, fills: 5, fill_units: 1.0, asks: vec![(40_085.0, 4.0)], ..Quote::default() },
+        "orphan" => Quote { price: 1.0, traded: false, asks: vec![(500.0, 2.0)], ..Quote::default() },
+        _ => Quote { price: 1.0, traded: false, ..Quote::default() },
+    };
+    let npc = |_: &str| None;
+    let shop = |_: &str| Vec::new();
+    let quest = |_: &str| None;
+    let world = GuideWorld { rate: &rate, price: &price, npc_sale: &npc, shop_buy: &shop, market_wait_ticks: None, quest_ticks: &quest, measured: &[] };
+    let engine = Engine::new(&world);
+    let flows = price_flows(&engine, &alch_answer("rune_scimitar"), Some("coins"), InputPricing::Stock, 1.0, true, &|_, _| false);
+    assert!((input_line(&flows).unit_price - 69_000.0).abs() < 1e-9, "{}", input_line(&flows).unit_price);
+    // A never-traded object with only an ask: that ask.
+    let flows = price_flows(&engine, &alch_answer("orphan"), Some("coins"), InputPricing::Stock, 1.0, false, &|_, _| false);
+    assert!((input_line(&flows).unit_price - 500.0).abs() < 1e-9, "{}", input_line(&flows).unit_price);
+    assert_eq!(input_line(&flows).basis, PriceBasis::Book);
+}
