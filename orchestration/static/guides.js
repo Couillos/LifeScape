@@ -659,15 +659,22 @@ var GuidesView = (function () {
       if (row.site && sites.indexOf(row.site) < 0) sites.push(row.site);
     });
     var severalMethods = Object.keys(methods).length > 1;
+    // A style or tool every line shares tells nothing apart: leave it out.
+    var styles = {}, tools = {};
+    rows.forEach(function (row) { styles[styleText(row)] = true; if (row.tool) tools[row.tool] = true; });
+    var severalStyles = Object.keys(styles).length > 1, severalTools = Object.keys(tools).length > 1;
+    // A line with no site is the average over every spot: name it once another line has one.
+    var anySpot = rows.some(function (row) { return !row.site; });
+    var spotWords = sites.length > 1 || (sites.length === 1 && anySpot);
     var seen = {};
     rows.forEach(function (row) {
       var parts = [];
       if (severalMethods) parts.push(activityName(row.method));
       var style = styleText(row);
-      if (style) parts.push(style);
-      if (row.tool) parts.push(plain(row.tool));
+      if (style && severalStyles) parts.push(style);
+      if (row.tool && severalTools) parts.push(plain(row.tool));
       if (row.site_name) parts.push(row.site_name);
-      else if (sites.length > 1) parts.push(row.site ? 'spot ' + (sites.indexOf(row.site) + 1) : 'any spot');
+      else if (spotWords) parts.push(!row.site ? 'any spot' : sites.length > 1 ? 'spot ' + (sites.indexOf(row.site) + 1) : 'one spot');
       var label = parts.join(' · ') || 'Standard';
       seen[label] = (seen[label] || 0) + 1;
       row._vlabel = seen[label] > 1 ? label + ' #' + seen[label] : label;
@@ -769,6 +776,7 @@ var GuidesView = (function () {
 
   function qtyText(value) {
     var abs = Math.abs(value);
+    if (abs > 0 && abs < 0.005) return '<0.01';
     if (abs >= 100) return grouped(Math.round(abs));
     return grouped(abs, abs >= 10 ? 1 : 2).replace(/\.?0+$/, '');
   }
@@ -803,36 +811,73 @@ var GuidesView = (function () {
       entries.map(function (entry) { return itemLine(entry, sign); }).join('') + '</tbody></table>';
   }
 
-  function realFlows(row) {
-    return (row.flows || []).filter(function (flow) { return Math.abs(flow.per_6000 || 0) >= 0.05 || Math.abs(flow.value_6000 || 0) >= 0.5; });
+  // A line too small to read: a coin or less per hour and under 0.05 units.
+  function isTrace(entry) {
+    return Math.abs(entry.per_6000 || 0) < 0.05 && Math.round(Math.abs(entry.value_6000 || 0)) <= 1;
   }
 
-  // {spend, get, minor, spendTotal, getTotal}: the detail's numbers.
+  function isSpendFlow(flow) {
+    return flow.value_6000 < 0 || (!flow.value_6000 && flow.per_6000 < 0);
+  }
+
+  function sumValues(entries) {
+    return entries.reduce(function (sum, entry) { return sum + Math.abs(entry.value_6000 || 0); }, 0);
+  }
+
+  // One line per item, step and side: the engine splits an item by cause
+  // (input, loss on death, loot…), the reader wants one total.
+  function mergeFlows(flows) {
+    var order = [], byKey = {};
+    flows.forEach(function (flow) {
+      var key = (flow.item || flow.display || '') + '|' + (flow.stage || '') + '|' + (isSpendFlow(flow) ? '-' : '+');
+      var line = byKey[key];
+      if (!line) { byKey[key] = line = Object.assign({}, flow); order.push(line); return; }
+      line.per_6000 = (line.per_6000 || 0) + (flow.per_6000 || 0);
+      line.value_6000 = (line.value_6000 || 0) + (flow.value_6000 || 0);
+      line.uncertain = line.uncertain || flow.uncertain;
+      if (isMissing(line.unit_price) || !(line.unit_price > 0)) line.unit_price = flow.unit_price;
+      else if (line.per_6000 && line.value_6000) line.unit_price = Math.abs(line.value_6000 / line.per_6000);
+    });
+    return order;
+  }
+
+  // {spend, get, minorSpend, minorGet, spendTotal, getTotal}: the detail's
+  // numbers. Every flow and named drop lands in exactly one list, so the lists
+  // add up to the profit; the minor ones are too small for the main tables.
   function moneyBreakdown(row) {
-    var flows = realFlows(row);
-    var spend = flows.filter(function (flow) { return flow.value_6000 < 0 || (!flow.value_6000 && flow.per_6000 < 0); });
-    var get = flows.filter(function (flow) { return !(flow.value_6000 < 0 || (!flow.value_6000 && flow.per_6000 < 0)); });
     var byValue = function (left, right) { return Math.abs(right.value_6000 || 0) - Math.abs(left.value_6000 || 0); };
-    spend.sort(byValue);
-    get.sort(byValue);
+    var spend = [], minorSpend = [], getFlows = [];
+    mergeFlows(row.flows || []).forEach(function (flow) {
+      if (isSpendFlow(flow)) (isTrace(flow) ? minorSpend : spend).push(flow);
+      else getFlows.push(flow);
+    });
     var drops = row.other_drops && row.other_drops.items > 0 ? row.other_drops : null;
-    var list = drops && drops.list && drops.list.length ? drops.list.filter(function (entry) { return Math.abs(entry.per_6000 || 0) >= 0.0005 || Math.abs(entry.value_6000 || 0) >= 0.5; }) : null;
-    var folded = null;
-    var minor = [];
-    var spendTotal = spend.reduce(function (sum, flow) { return sum + Math.abs(flow.value_6000 || 0); }, 0);
-    var getTotal = get.reduce(function (sum, flow) { return sum + (flow.value_6000 || 0); }, 0);
+    var list = drops && drops.list && drops.list.length ? drops.list : null;
+    var gross = getFlows.reduce(function (sum, flow) { return sum + (flow.value_6000 || 0); }, 0) + (drops ? drops.value_6000 || 0 : 0);
+    var bar = Math.max(0.015 * gross, 1.5);
+    var get = [], minorGet = [];
+    // A rare product (a few units a day) worth little stays out of the main table.
+    getFlows.forEach(function (flow) {
+      var rare = Math.abs(flow.per_6000 || 0) < 0.01 && Math.abs(flow.value_6000 || 0) < bar;
+      (isTrace(flow) || rare ? minorGet : get).push(flow);
+    });
     if (list) {
-      var dropsTotal = list.reduce(function (sum, entry) { return sum + (entry.value_6000 || 0); }, 0);
-      var bar = Math.max(0.015 * (getTotal + dropsTotal), 1);
-      list.slice().sort(byValue).forEach(function (entry, index) { (index < 3 || Math.abs(entry.value_6000 || 0) >= bar ? get : minor).push(entry); });
-      getTotal += dropsTotal;
-      if (get.length) get.sort(byValue);
+      list.slice().sort(byValue).forEach(function (entry, index) {
+        (!isTrace(entry) && (index < 3 || Math.abs(entry.value_6000 || 0) >= bar) ? get : minorGet).push(entry);
+      });
     } else if (drops) {
-      folded = { display: 'Other drops (' + drops.items + ' object' + (drops.items > 1 ? 's' : '') + ')', item: '', per_6000: drops.units_6000, unit_price: drops.units_6000 > 0 ? drops.value_6000 / drops.units_6000 : null, value_6000: drops.value_6000 };
-      get.push(folded);
-      getTotal += drops.value_6000 || 0;
+      get.push({ display: 'Other drops (' + drops.items + ' object' + (drops.items > 1 ? 's' : '') + ')', item: '', per_6000: drops.units_6000, unit_price: drops.units_6000 > 0 ? drops.value_6000 / drops.units_6000 : null, value_6000: drops.value_6000 });
     }
-    return { spend: spend, get: get, minor: minor, spendTotal: spendTotal, getTotal: getTotal };
+    [spend, minorSpend, get, minorGet].forEach(function (entries) { entries.sort(byValue); });
+    var getTotal = get.concat(minorGet).reduce(function (sum, entry) { return sum + (entry.value_6000 || 0); }, 0);
+    return { spend: spend, get: get, minorSpend: minorSpend, minorGet: minorGet, spendTotal: sumValues(spend) + sumValues(minorSpend), getTotal: getTotal };
+  }
+
+  // Folded list of the small lines under a table.
+  function minorHtml(entries, sign) {
+    if (!entries.length) return '';
+    var total = sumValues(entries);
+    return '<details class="minor"><summary>' + entries.length + ' small item' + (entries.length > 1 ? 's' : '') + ' <span class="muted">· ' + (sign < 0 ? '−' : '+') + grouped(Math.round(total)) + '</span></summary>' + itemTable(entries, sign) + '</details>';
   }
 
   function requirementItems(row) {
@@ -872,12 +917,8 @@ var GuidesView = (function () {
       html += '<p class="muted">Nothing prices this line yet, so there is no profit figure.</p>';
     } else {
       var parts = moneyBreakdown(row);
-      html += '<h3>You spend <span class="muted">per hour</span></h3>' + (parts.spend.length ? itemTable(parts.spend, -1) : '<div class="muted">Nothing: this costs no coins.</div>');
-      html += '<h3>You get <span class="muted">per hour</span></h3>' + (parts.get.length ? itemTable(parts.get, 1) : '<div class="muted">Nothing priced.</div>');
-      if (parts.minor.length) {
-        var minorTotal = parts.minor.reduce(function (sum, entry) { return sum + (entry.value_6000 || 0); }, 0);
-        html += '<details class="minor"><summary>' + parts.minor.length + ' minor drop' + (parts.minor.length > 1 ? 's' : '') + ' <span class="muted">· +' + grouped(Math.round(minorTotal)) + '</span></summary>' + itemTable(parts.minor, 1) + '</details>';
-      }
+      html += '<h3>You spend <span class="muted">per hour</span></h3>' + (parts.spend.length ? itemTable(parts.spend, -1) : parts.minorSpend.length ? '' : '<div class="muted">Nothing: this costs no coins.</div>') + minorHtml(parts.minorSpend, -1);
+      html += '<h3>You get <span class="muted">per hour</span></h3>' + (parts.get.length ? itemTable(parts.get, 1) : parts.minorGet.length ? '' : '<div class="muted">Nothing priced.</div>') + minorHtml(parts.minorGet, 1);
       var profit = row.profit_6000;
       html += '<div class="total"><span>Profit / hour = get − spend</span><span class="eq">' + coinsHtml(profit, row) + ' <span class="muted">= ' + grouped(Math.round(parts.getTotal)) + ' − ' + grouped(Math.round(parts.spendTotal)) + '</span></span></div>';
       if (Math.abs(parts.getTotal - parts.spendTotal - profit) > 2) {
