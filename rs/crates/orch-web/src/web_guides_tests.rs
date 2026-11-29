@@ -114,22 +114,21 @@ fn never_traded_quote_carries_its_book_depth() -> Result<(), lifescape_store::Er
 }
 
 /// The shops' window the engine reads (§2): the base stock and the
-/// restock of one window, cheapest first, never an unlimited shop.
+/// restock of one window, cheapest first, never an unlimited shop; only
+/// for an object a shop alone yields in F2P (user 2026-11-28: the market
+/// prices everything else, feathers and rune armour included).
 #[test]
 fn shop_window_is_finite_and_cheapest_first() {
-    let steps = super::shop_window("feather");
+    let steps = super::shop_window("fishing_rod");
     let units: f64 = steps.iter().map(|(_, units, _)| units).sum();
-    assert!(units.is_finite() && units >= 7000.0, "{steps:?}");
+    assert!(units.is_finite() && units > 0.0, "{steps:?}");
     assert!(steps.windows(2).all(|pair| pair[0].0 <= pair[1].0));
-    assert!(steps.iter().all(|(_, _, need)| need.is_open()), "feathers: no condition");
+    assert!(steps.iter().all(|(_, _, need)| need.is_open()), "fishing rods: no condition");
     assert!(super::shop_window("no_such_object").is_empty());
-    // Q7: Oziach's rune platebody after Dragon Slayer (planner key), the
-    // Champions' Guild's rune longsword behind 32 quest points.
-    assert!(super::shop_window("rune_platebody").iter().all(|(_, _, need)| *need == ShopNeed { quest: Some("dragon"), quest_points: 0 }));
-    assert!(!super::shop_window("rune_longsword").is_empty());
-    assert!(super::shop_window("rune_longsword").iter().all(|(_, _, need)| *need == ShopNeed { quest: None, quest_points: 32 }));
-    let (_, need) = super::npc_volume_value("rune_platebody").expect("a shop buys rune platebodies");
-    assert!(need.quest == Some("dragon") || need.is_open(), "{need:?}");
+    for marketed in ["feather", "rune_platebody", "rune_longsword"] {
+        assert!(super::shop_window(marketed).is_empty(), "{marketed}: priced by the market alone");
+        assert!(super::npc_volume_value(marketed).is_none(), "{marketed}: no shop sale price");
+    }
 }
 
 /// Object id of a debug name in the game data.

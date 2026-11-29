@@ -692,6 +692,17 @@ pub fn merchant_buy_allowed(item: &str) -> bool {
     crate::objs_by_name(item).into_iter().next().is_some_and(|obj| obj.members == Some(false))
 }
 
+/// True when an NPC shop (or an NPC's dialogue sale) is the ONLY F2P
+/// way to get `item`: nothing makes, gathers, drops or spawns it. The
+/// guides price an object at a shop only then (user 2026-11-28: « je
+/// veux les prix du marché pour tout, sauf les items qui se trouvent
+/// uniquement en magasin en f2p »).
+pub fn shop_only_f2p(item: &str) -> bool {
+    let found = ways(item);
+    found.iter().any(|way| matches!(way.kind, WayKind::Shop | WayKind::Dialogue))
+        && found.iter().all(|way| matches!(way.kind, WayKind::Shop | WayKind::Dialogue | WayKind::Note))
+}
+
 /// Why an F2P tradeable object has no F2P way at all (rev 274 truth):
 /// `None` when some way exists.
 pub fn unobtainable_reason(item: &str) -> Option<&'static str> {

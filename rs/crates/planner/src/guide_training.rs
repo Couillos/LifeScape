@@ -121,7 +121,7 @@ fn autonomous(engine: &Engine, place: &Place) -> Balance {
     }
     let scale = WINDOW_TICKS / (WINDOW_TICKS + extra);
     // Farmed and unsourced flows are never priced as purchases.
-    let priced = price_flows(engine, answer, own.as_deref(), InputPricing::Bought, scale, &|item, cause| farmed.iter().any(|(known, why)| known == item && why == cause));
+    let priced = price_flows(engine, answer, own.as_deref(), InputPricing::Bought, scale, crate::guide_engine::market_only_inputs(&place.ask.method), &|item, cause| farmed.iter().any(|(known, why)| known == item && why == cause));
     crate::guide_prereq::require_shop(&mut prereqs, priced.need);
     prereqs.market.extend(priced.market);
     // Upstream purchases: their lot is the window (they stack: runes...).

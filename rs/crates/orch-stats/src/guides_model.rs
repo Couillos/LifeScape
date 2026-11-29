@@ -55,8 +55,13 @@ pub fn shop_need(quest: Option<&str>, quest_points: i64) -> ShopNeed {
 /// What the best reachable F2P shop pays per unit for a guide line's
 /// volume (Q3), with its condition (Q7: a shop behind a quest or quest
 /// points buys too, the row then needs them; an open shop first at an
-/// equal value).
+/// equal value). Only for an object a shop alone yields in F2P
+/// (`obtain::shop_only_f2p`, user 2026-11-28): everything else is priced
+/// by the player market alone.
 pub fn npc_volume_value(item: &str) -> Option<(f64, ShopNeed)> {
+    if !lifescape_gamedata::obtain::shop_only_f2p(item) {
+        return None;
+    }
     lifescape_gamedata::shop_sale::npc_sale_shops_reachable(item)
         .iter()
         .filter_map(|shop| lifescape_gamedata::shop_sale::unit_value_floor(&shop.shop, item, NPC_SALE_VOLUME).map(|value| (value, shop.open(), shop_need(shop.quest.as_deref(), shop.quest_points))))
@@ -67,8 +72,12 @@ pub fn npc_volume_value(item: &str) -> Option<(f64, ShopNeed)> {
 
 /// What the reachable F2P shops sell of `item` in one window
 /// (`WINDOW_TICKS`): (unit price, units, condition) steps cheapest first
-/// (Q7, finite stock §2, a conditioned shop with its condition).
+/// (Q7, finite stock §2, a conditioned shop with its condition). Empty
+/// unless a shop alone yields the object in F2P (`npc_volume_value`).
 pub fn shop_window(item: &str) -> Vec<(f64, f64, ShopNeed)> {
+    if !lifescape_gamedata::obtain::shop_only_f2p(item) {
+        return Vec::new();
+    }
     lifescape_gamedata::shop_buy::purchase_steps(item, lifescape_planner::guide_model::WINDOW_TICKS as i64).into_iter().map(|step| (step.price as f64, step.units as f64, shop_need(step.quest.as_deref(), step.quest_points))).collect()
 }
 

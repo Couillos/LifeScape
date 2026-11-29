@@ -163,7 +163,7 @@ fn own_row(engine: &Engine, place: &Place, family: Family, band: i64, held: &[(S
         }
     }
     let scale = share * coverage;
-    apply_flows(&mut row, price_flows(engine, &place.answer, own.as_deref(), InputPricing::Stock, scale, &|_, _| false));
+    apply_flows(&mut row, price_flows(engine, &place.answer, own.as_deref(), InputPricing::Stock, scale, crate::guide_engine::market_only_inputs(&place.ask.method), &|_, _| false));
     row.xp_6000 = xp_scaled(&place.ask.method, &place.ask.style, &place.answer, place.ask.level, scale);
     row.extra_ticks_per_6000 = extra;
     row
@@ -185,8 +185,9 @@ pub fn market_row(engine: &Engine, place: &Place, band: i64) -> MoneyRow {
 /// once, at the square: its line pays the round trip only, never the
 /// measured wait (the delivery of a fill that comes later; 44 568 raw
 /// chicken asked at 1 coin paid it like a scarce fish).
-fn purchase_waits(engine: &Engine, answer: &crate::guide_model::RateAnswer, purchases: f64) -> bool {
-    purchases > 0.0 && crate::guide_engine::stock_inputs(answer).iter().any(|(item, units)| !engine.buy_at(item, units / purchases).available)
+fn purchase_waits(engine: &Engine, answer: &crate::guide_model::RateAnswer, purchases: f64, market_inputs: bool) -> bool {
+    let buy = |item: &str, units: f64| if market_inputs { engine.market_buy_at(item, units) } else { engine.buy_at(item, units) };
+    purchases > 0.0 && crate::guide_engine::stock_inputs(answer).iter().any(|(item, units)| !buy(item, units / purchases).available)
 }
 
 /// `market_row` whose purchases carry `per_purchase` slots of inputs each
@@ -203,11 +204,11 @@ pub fn market_row_with(engine: &Engine, place: &Place, band: i64, per_purchase: 
         _ => lots,
     };
     let trip = workshop(place).and_then(|site| round_trip_ticks(VARROCK_SQUARE, site)).unwrap_or(0.0);
-    let wait = if purchase_waits(engine, answer, purchases) { engine.world.market_wait_ticks.unwrap_or(0.0) } else { 0.0 };
+    let wait = if purchase_waits(engine, answer, purchases, crate::guide_engine::market_only_inputs(&place.ask.method)) { engine.world.market_wait_ticks.unwrap_or(0.0) } else { 0.0 };
     let extra = answer.pause_per_6000.max(0.0) + purchases * (trip + wait);
     let scale = work_share(extra);
     let own = crate::guide_methods::own_product(&place.ask.method);
-    let priced = price_flows(engine, answer, own.as_deref(), InputPricing::Bought, scale, &|_, _| false);
+    let priced = price_flows(engine, answer, own.as_deref(), InputPricing::Bought, scale, crate::guide_engine::market_only_inputs(&place.ask.method), &|_, _| false);
     let mut row = base_row(crate::guide_model::Family::Market, place, band);
     // One lot ties up its inputs: a pack of them (all stackable: the
     // inputs of one window of work).

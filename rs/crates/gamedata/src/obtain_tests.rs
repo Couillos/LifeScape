@@ -420,3 +420,23 @@ fn lowe_sells_iron_arrows() {
     assert_eq!(window, 1500 + 6000 / 15, "base stock plus the restock of one window");
     assert!(!producible_f2p("iron_arrow"), "no F2P recipe makes arrows");
 }
+
+/// User 2026-11-28: the guides price an object at a shop only when a
+/// shop is its only F2P way. Runes, rune armour, feathers and moulds
+/// all come from somewhere else (drops, smithing, chickens…).
+#[test]
+fn shop_only_objects_are_those_nothing_else_yields() {
+    for made in ["rune_platebody", "rune_longsword", "feather", "naturerune", "firerune", "iron_bar", "cow_hide"] {
+        assert!(!super::shop_only_f2p(made), "{made} has a non-shop F2P way");
+    }
+    assert!(!super::shop_only_f2p("no_such_object"));
+}
+
+#[test]
+#[ignore]
+fn list_shop_only_objects() {
+    let mut found: Vec<String> = crate::all_objs().into_iter().filter(|obj| obj.members == Some(false)).filter_map(|obj| obj.name.map(str::to_string)).filter(|name| super::shop_only_f2p(name)).collect();
+    found.sort();
+    found.dedup();
+    println!("{} shop-only: {}", found.len(), found.join(" "));
+}

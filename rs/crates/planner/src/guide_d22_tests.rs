@@ -10,7 +10,9 @@ use crate::guide_money::money_guide;
 
 /// The alchemy world: iron platebodies alched with nature runes (traded,
 /// absorbed by bids: no ask rests) and fire runes (offered). The
-/// platebody itself was never traded and nobody offers one.
+/// platebody itself was never traded and nobody offers one; a bid takes
+/// plates at 300 (an alched object is priced on the market alone, user
+/// 2026-11-28: the shop's price never counts).
 fn alchemy_world() -> Fixture {
     let mut fixture = Fixture::new();
     fixture.yields.insert(
@@ -19,7 +21,7 @@ fn alchemy_world() -> Fixture {
     );
     fixture.quotes.insert("naturerune", Quote { price: 200.0, traded: true, median: 200.0, fills: 5, fill_units: 40.0, ..Quote::default() });
     fixture.prices.insert("firerune", 5.0);
-    fixture.npc.insert("iron_platebody", 300.0);
+    fixture.books.insert("iron_platebody", (vec![(300.0, 1e9)], Vec::new()));
     fixture
 }
 
@@ -36,7 +38,7 @@ fn no_row_is_blocked_globally() {
     let fixture = alchemy_world();
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(60)));
     let recipe = row(&rows, "alch:iron_platebody", Family::Recipe);
-    // 600 000 coins − 1000 plates at the shop's 300 − 1000 natures at 200
+    // 600 000 coins − 1000 plates at the bid's 300 − 1000 natures at 200
     // − 5000 fires at 5: the window's economy at the current prices.
     assert!(recipe.priced && (recipe.profit_6000 - 75_000.0).abs() < 1e-6, "{recipe:?}");
     let nature = recipe.prereqs.market.iter().find(|need| need.item == "naturerune").expect("nature rune condition");
@@ -77,17 +79,18 @@ fn alchemy_is_feasible_for_the_bot_holding_runes_and_objects() {
 }
 
 /// Live 2026-11-19 (`alch:rune_platebody`, 36.2 M a window, 21 mages in
-/// the D3 review replay): the recipe row values 1 887 plates of HELD stock
-/// at the shop's 6 500 (D5) and alchs them for 26 000 each, though no
-/// plate rests on the asks nor in any F2P shop. The row keeps that economy
-/// (D22: never blocked), but what can really be bought bounds the gain a
-/// reader takes from it (`supplied_share`: asks + shops over the window's
-/// units, for its stock inputs and every object it buys): 0 here, 3/1 887
-/// with three plates offered.
+/// the D3 review replay): the recipe row valued 1 887 plates of HELD
+/// stock at the shop's 6 500 and alched them for 26 000 each, though no
+/// plate ever traded. Since 2026-11-28 (user: alching removes objects
+/// from the market) an alched object is priced on the market alone: no
+/// fill and no bid leaves the row unpriced, a bid prices the stock. What
+/// can really be bought still bounds the gain a reader takes from it
+/// (`supplied_share`: asks + shops over the window's units): 0 here,
+/// 3/1 887 with three plates offered.
 #[test]
 fn a_recipe_gain_is_bounded_by_the_stock_really_offered() {
     let casts = 1887.6;
-    let plates = |asks: Vec<(f64, f64)>| {
+    let plates = |bids: Vec<(f64, f64)>, asks: Vec<(f64, f64)>| {
         let mut fixture = Fixture::new();
         fixture.yields.insert(
             "alch:rune_platebody",
@@ -96,9 +99,7 @@ fn a_recipe_gain_is_bounded_by_the_stock_really_offered() {
         fixture.quotes.insert("naturerune", Quote { price: 311.8, traded: true, median: 311.8, fills: 5, fill_units: 400.0, asks: vec![(320.0, 100_000.0)], ..Quote::default() });
         fixture.quotes.insert("firerune", Quote { price: 1.0, traded: true, median: 1.0, fills: 5, fill_units: 400.0, asks: vec![(1.0, 100_000.0)], ..Quote::default() });
         fixture.npc.insert("rune_platebody", 6500.0);
-        if !asks.is_empty() {
-            fixture.books.insert("rune_platebody", (Vec::new(), asks));
-        }
+        fixture.books.insert("rune_platebody", (bids, asks));
         fixture.run(|engine| {
             let (rows, _) = money_guide(engine, &level(60));
             let recipe = row(&rows, "alch:rune_platebody", Family::Recipe).clone();
@@ -106,11 +107,14 @@ fn a_recipe_gain_is_bounded_by_the_stock_really_offered() {
             (recipe, share)
         })
     };
-    let (recipe, share) = plates(Vec::new());
-    assert!(recipe.priced && recipe.profit_6000 > 30_000_000.0, "D22: the row keeps its window economy: {}", recipe.profit_6000);
+    let (recipe, share) = plates(Vec::new(), Vec::new());
+    assert!(!recipe.priced && recipe.profit_6000 == 0.0, "the shop's 6 500 never prices an alched plate: {}", recipe.profit_6000);
     assert_eq!(share, 0.0, "no plate offered anywhere: no real gain");
-    let (_, share) = plates(vec![(30_000.0, 3.0)]);
+    let (_, share) = plates(Vec::new(), vec![(30_000.0, 3.0)]);
     assert!((share - 3.0 / casts).abs() < 1e-9, "three plates offered: {share}");
+    let (recipe, _) = plates(vec![(20_000.0, 1e9)], Vec::new());
+    let plate = recipe.flows.iter().find(|line| line.item == "rune_platebody").expect("plate line");
+    assert!(recipe.priced && (plate.unit_price - 20_000.0).abs() < 1e-9, "the bid prices the stock: {}", plate.unit_price);
 }
 
 /// smith:rune_axe as a chain: the runite is mined in the Wilderness,
