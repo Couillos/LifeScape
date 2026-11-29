@@ -656,10 +656,12 @@ pub fn pick_site_weighed(
 /// not rate (dark wizards cast: no melee exchange) never fits.
 pub fn rung_fit(spot: &str, ctx: &crate::expand::ReadyCtx) -> bool {
     use lifescape_gamedata::melee_ladder::{rate, rung_by_key, Holdings, DEFAULT_HEAL, MAX_FOOD};
-    if rung_by_key(spot).is_none() {
-        return false;
-    }
     let level = |skill: &str| ctx.levels.iter().find(|(name, _)| name == skill).map(|(_, level)| i64::from(*level));
+    // A caster camp (mage robes): rated on the spell's max hit, never the
+    // melee exchange.
+    if rung_by_key(spot).is_none() {
+        return lifescape_gamedata::caster_camps::is_caster_camp(spot) && level("hitpoints").is_none_or(|hp| lifescape_gamedata::caster_camps::survives(spot, hp));
+    }
     let (Some(attack), Some(strength), Some(defence)) = (level("attack"), level("strength"), level("defence")) else { return true };
     let fighter = lifescape_gamedata::melee_math::Fighter::naked(attack, strength, defence, level("hitpoints").unwrap_or(10).max(10), i64::from(ctx.combat));
     let holdings = Holdings { food_count: MAX_FOOD, best_heal: DEFAULT_HEAL, coins: u32::MAX, brass_key: true, east_of_toll: true };
@@ -687,6 +689,10 @@ mod toll_tests;
 #[cfg(test)]
 #[path = "combat_access_tests.rs"]
 mod access_tests;
+
+#[cfg(test)]
+#[path = "robe_farm_tests.rs"]
+mod robe_farm_tests;
 
 #[cfg(test)]
 mod tests {

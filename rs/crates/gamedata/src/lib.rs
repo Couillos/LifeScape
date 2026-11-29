@@ -10,6 +10,7 @@ pub mod access;
 pub mod action_odds;
 pub mod bank_stands;
 pub mod banks;
+pub mod caster_camps;
 pub mod combat_spots;
 pub mod danger;
 pub mod dialogue_shops;

@@ -203,8 +203,8 @@ fn essence_without_the_quest_waits_on_the_quest_not_a_resting_bid() {
 
 /// Talismans past air drop only (server drop tables): earth from men and
 /// body from guards farm on combat rungs; mind (imps, wizards), water and
-/// fire (wizards, dark wizards, sewer skeletons) have no rung, so the
-/// runecraft tranches skip their tiers (`tranches::talisman_obtainable`).
+/// fire (wizards, dark wizards) farm on the caster camps
+/// (`gamedata::caster_camps`, 2026-11-28).
 #[test]
 fn talisman_legs_follow_the_combat_rungs() {
     for talisman in ["earth_talisman", "body_talisman"] {
@@ -212,7 +212,7 @@ fn talisman_legs_follow_the_combat_rungs() {
         assert!(legs.iter().any(|leg| leg.method == format!("farm:{talisman}")), "{talisman}: {legs:?}");
     }
     for talisman in ["mind_talisman", "water_talisman", "fire_talisman"] {
-        assert!(!crate::tranches::talisman_obtainable(talisman), "{talisman} has no rung: a new rung lifts this");
+        assert!(crate::tranches::talisman_obtainable(talisman), "{talisman} drops from a caster camp");
     }
     assert!(crate::tranches::talisman_obtainable("air_talisman"), "Rune Mysteries hands it over");
 }

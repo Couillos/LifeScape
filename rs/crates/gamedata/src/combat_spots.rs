@@ -103,7 +103,7 @@ const SPOTS: [CombatSpot; 9] = [
 /// sort where they never shadow the legacy `best_spot()` progression.
 /// No green dragons: members NPCs never spawn on this F2P world
 /// (`GameMap.ts`, `world.json` members false).
-const CATALOGUE_SPOTS: [CombatSpot; 28] = [
+const CATALOGUE_SPOTS: [CombatSpot; 29] = [
     CombatSpot { key: "chickens", npc_names: &["chicken"], min_level: 1, max_level: 9, entrance: None, access: None, danger: "safe" },
     CombatSpot { key: "monks", npc_names: &["monk"], min_level: 5, max_level: 20, entrance: None, access: None, danger: "safe" },
     CombatSpot { key: "barbarians", npc_names: &["barbarian"], min_level: 8, max_level: 25, entrance: None, access: None, danger: "safe" },
@@ -148,6 +148,9 @@ const CATALOGUE_SPOTS: [CombatSpot; 28] = [
         access: None,
         danger: "aggressive",
     },
+    // The Wizards' Tower wizards (fire strike forced to 4): the drop table
+    // of the wizards' robe and hat. A caster camp (`caster_camps`).
+    CombatSpot { key: "wizards", npc_names: &["wizard"], min_level: 20, max_level: 45, entrance: None, access: None, danger: "safe" },
     CombatSpot {
         key: "hill_giants",
         npc_names: &["giant"],
@@ -267,6 +270,17 @@ pub fn drop_spots(item: &str) -> Vec<CombatSpot> {
         .filter(|spot| !positions(spot.key).is_empty())
         .copied()
         .collect();
+    // Caster camps outside the legacy nine (the Wizards' Tower wizards):
+    // the planner admits them for a drop farm only when the bot survives
+    // the spell (`caster_camps::survives`).
+    out.extend(
+        CATALOGUE_SPOTS
+            .iter()
+            .filter(|spot| !SPOTS.iter().any(|legacy| legacy.key == spot.key))
+            .filter(|spot| crate::caster_camps::is_caster_camp(spot.key) && npcs.iter().any(|npc| spot.npc_names.contains(&npc.as_str())))
+            .filter(|spot| !positions(spot.key).is_empty())
+            .copied(),
+    );
     out.sort_by_key(|spot| (toll_gated(spot), spot.entrance.is_some()));
     out
 }

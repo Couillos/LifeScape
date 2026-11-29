@@ -429,12 +429,14 @@ pub(crate) fn is_fish(item: &str) -> bool {
 /// al_kharid_warriors across the fence and magic staffs to the moss
 /// giants. Only a spot the melee executor rates (`melee_ladder::RUNGS`):
 /// dark wizards cast, no melee exchange (bd23dqpq died there farming one
-/// cosmic rune, live 2026-11-13). None when no such F2P spot hunts a
+/// cosmic rune, live 2026-11-13): a caster camp (`caster_camps`, the
+/// only drop tables of the mage robes) is offered too, and
+/// `combat::rung_fit` keeps it to a bot that survives the spell. None when no such F2P spot hunts a
 /// dropper (the market or another way serves).
 pub(crate) fn spot_for_drop(item: &str) -> Option<String> {
     lifescape_gamedata::combat_spots::drop_spots(item)
         .into_iter()
-        .find(|spot| lifescape_gamedata::melee_ladder::rung_by_key(spot.key).is_some())
+        .find(|spot| lifescape_gamedata::melee_ladder::rung_by_key(spot.key).is_some() || lifescape_gamedata::caster_camps::is_caster_camp(spot.key))
         .map(|spot| spot.key.to_string())
 }
 

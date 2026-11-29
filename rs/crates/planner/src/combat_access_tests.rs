@@ -96,8 +96,9 @@ fn stations_are_picked_sites() {
 /// live stats survive it; otherwise the market (or another way) serves.
 #[test]
 fn drop_farms_hunt_only_rated_survivable_spots() {
-    assert_eq!(crate::mapping::spot_for_drop("blackwizhat"), None, "only dark wizards drop it");
-    assert_ne!(crate::mapping::spot_for_drop("cosmicrune").as_deref(), Some("dark_wizards"));
+    // Dark wizards are a caster camp: offered for their own drops (the
+    // mage robes), gated on the bot surviving the spell (`robe_farm_tests`).
+    assert_eq!(crate::mapping::spot_for_drop("blackwizhat").as_deref(), Some("dark_wizards"), "only dark wizards drop it");
     assert_eq!(crate::mapping::spot_for_drop("bones").as_deref(), Some("chickens"));
     let mut fresh = crate::expand::ReadyCtx::blind(0.5);
     fresh.levels = ["attack", "strength", "defence"].iter().map(|skill| (skill.to_string(), 1)).chain([("hitpoints".to_string(), 10)]).collect();
@@ -109,7 +110,8 @@ fn drop_farms_hunt_only_rated_survivable_spots() {
     strong.combat = 66;
     assert!(super::rung_fit("guards", &strong));
     assert!(super::rung_fit("guards", &crate::expand::ReadyCtx::blind(0.5)), "offline (no live levels): no stat gate");
-    assert!(!crate::tools::method_feasible("farm:blackwizhat", &strong), "no rated spot drops it");
+    assert!(crate::tools::method_feasible("farm:blackwizhat", &strong), "dark wizards (caster camp) drop it, the bot survives the spell");
+    assert!(!crate::tools::method_feasible("farm:blackwizhat", &fresh), "a fresh bot dies to the spell");
     assert!(crate::tools::method_feasible("farm:bones", &fresh));
 }
 

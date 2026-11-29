@@ -102,16 +102,17 @@ fn every_skill_owns_its_reach_tiers() {
 
 /// Runecraft tranches work the best rune whose talisman the brain can
 /// actually obtain (2026-11-14): air comes with Rune Mysteries, earth
-/// from men (1.56 %/kill), body from guards (3.12 %); mind (imps,
-/// wizards), water and fire (wizards, dark wizards, sewer skeletons) drop
-/// only from NPCs no combat rung hunts, so those tiers would block for
-/// good on their talisman. Air to 9, earth to 20, body past it.
+/// from men (1.56 %/kill), body from guards (3.12 %). Mind (imps,
+/// wizards), water and fire (wizards, dark wizards) drop only from
+/// casters; since the caster camps (2026-11-28, `gamedata::caster_camps`,
+/// the mage robes' farm) a bot that survives the spell farms them too, so
+/// every tier is open.
 #[test]
 fn runecraft_tranches_work_obtainable_talismans() {
     assert_eq!(reach_method("runecraft", 1), "runecraft:airrune");
-    assert_eq!(reach_method("runecraft", 2), "runecraft:airrune", "no mind talisman leg");
-    assert_eq!(reach_method("runecraft", 5), "runecraft:airrune", "no water talisman leg");
-    assert_eq!(reach_method("runecraft", 14), "runecraft:earthrune", "no fire talisman leg");
+    assert_eq!(reach_method("runecraft", 2), "runecraft:mindrune", "mind talisman from the wizards");
+    assert_eq!(reach_method("runecraft", 5), "runecraft:waterrune", "water talisman from the dark wizards");
+    assert_eq!(reach_method("runecraft", 14), "runecraft:firerune");
     assert_eq!(reach_method("runecraft", 20), "runecraft:bodyrune");
     for level in 1..=98u8 {
         let method = reach_method("runecraft", level);
