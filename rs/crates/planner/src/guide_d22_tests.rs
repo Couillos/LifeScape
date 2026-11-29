@@ -38,9 +38,11 @@ fn no_row_is_blocked_globally() {
     let fixture = alchemy_world();
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(60)));
     let recipe = row(&rows, "alch:iron_platebody", Family::Recipe);
-    // 600 000 coins − 1000 plates at the bid's 300 − 1000 natures at 200
-    // − 5000 fires at 5: the window's economy at the current prices.
-    assert!(recipe.priced && (recipe.profit_6000 - 75_000.0).abs() < 1e-6, "{recipe:?}");
+    // Listed and priced at the current prices, but at the volume the
+    // market really supplies (2026-11-29: no plate and no nature rune is
+    // offered, so none of the window's 75 000 coins can be earned).
+    assert!(recipe.priced && recipe.supply_share == 0.0 && recipe.profit_6000 == 0.0, "{recipe:?}");
+    assert!(recipe.flows.iter().all(|line| line.unit_price > 0.0 || line.cause == "product"), "{recipe:?}");
     let nature = recipe.prereqs.market.iter().find(|need| need.item == "naturerune").expect("nature rune condition");
     assert_eq!((nature.asks, nature.recent, nature.shops, nature.per_lot, nature.priced), (0.0, 40.0, 0.0, 28.0, true), "{nature:?}");
     let market = row(&rows, "alch:iron_platebody", Family::Market);
@@ -103,7 +105,7 @@ fn a_recipe_gain_is_bounded_by_the_stock_really_offered() {
         fixture.run(|engine| {
             let (rows, _) = money_guide(engine, &level(60));
             let recipe = row(&rows, "alch:rune_platebody", Family::Recipe).clone();
-            let share = crate::guide_money::supplied_share(&recipe, &|item: &str| engine.supply_units(item));
+            let share = crate::guide_money::supplied_share(&recipe);
             (recipe, share)
         })
     };

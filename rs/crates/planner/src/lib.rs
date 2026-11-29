@@ -47,6 +47,7 @@ pub mod gear_smith;
 pub mod gear_target;
 pub mod gear_weapon;
 pub mod guide_chain;
+pub mod guide_chain_row;
 pub mod guide_cost;
 pub mod guide_engine;
 pub mod guide_feasible;

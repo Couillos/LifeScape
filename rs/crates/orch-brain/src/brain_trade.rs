@@ -149,7 +149,7 @@ mod tests {
     use lifescape_planner::{Node, NodeKind};
 
     fn line(item: &str, cause: &str, per_6000: f64, price: f64) -> FlowLine {
-        FlowLine { item: item.to_string(), cause: cause.to_string(), per_6000, unit_price: price, value_6000: per_6000 * price, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded }
+        FlowLine { item: item.to_string(), cause: cause.to_string(), per_6000, unit_price: price, value_6000: per_6000 * price, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded, stage: String::new(), uncertain: false }
     }
 
     fn bronze_row(family: Family) -> MoneyRow {
@@ -173,6 +173,8 @@ mod tests {
             confidence: Confidence::default(),
             price_confidence: "traded",
             priced: true,
+            uncertain: false,
+            supply_share: 1.0,
         }
     }
 

@@ -60,7 +60,7 @@ fn claims_take_the_bids_of_a_never_traded_object() {
 }
 
 fn line(item: &str, cause: &str, per_6000: f64, price: f64) -> FlowLine {
-    FlowLine { item: item.to_string(), cause: cause.to_string(), per_6000, unit_price: price, value_6000: per_6000 * price, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded }
+    FlowLine { item: item.to_string(), cause: cause.to_string(), per_6000, unit_price: price, value_6000: per_6000 * price, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded, stage: String::new(), uncertain: false }
 }
 
 /// The guide's row of mithril bars: 50 a window at 1 301, 100 mithril
@@ -89,6 +89,8 @@ fn mithril_row() -> MoneyRow {
         confidence: Confidence::default(),
         price_confidence: "traded",
         priced: true,
+        uncertain: false,
+        supply_share: 1.0,
     }
 }
 

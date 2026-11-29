@@ -121,6 +121,7 @@ pub fn quote_of(store: &Store, item: &str) -> Quote {
         asks: levels(asks),
         // The order board is read by the guides' build (`guides_store`).
         claimed: 0.0,
+        last_fill_age_secs: newest.map(|clock| (crate::market_service::MarketService::now_clock() - clock).max(0)),
     }
 }
 
@@ -404,7 +405,19 @@ fn flow_value(line: &FlowLine) -> Value {
         ("outlet", str_value(line.outlet.as_str())),
         ("traded", Value::Bool(line.traded)),
         ("basis", str_value(line.basis.as_str())),
+        ("stage", str_value(&line.stage)),
+        ("uncertain", Value::Bool(line.uncertain)),
     ])
+}
+
+/// The folded rare drops of a row, named (best value first).
+fn other_drops_value(other: &lifescape_planner::guide_flows::OtherDrops) -> Value {
+    let list = other
+        .list
+        .iter()
+        .map(|drop| object(vec![("item", str_value(&drop.item)), ("display", str_value(&crate::rates_names::display_of(&drop.item))), ("per_6000", Value::Float(drop.per_6000)), ("unit_price", Value::Float(drop.unit_price)), ("value_6000", Value::Float(drop.value_6000)), ("uncertain", Value::Bool(drop.uncertain))]))
+        .collect();
+    object(vec![("items", Value::Int(other.items as i64)), ("units_6000", Value::Float(other.units_per_6000)), ("value_6000", Value::Float(other.value_per_6000)), ("list", Value::Arr(list))])
 }
 
 fn optional(value: Option<f64>) -> Value {
@@ -448,10 +461,7 @@ pub fn money_value(row: &MoneyRow, bot: Option<&BotState>) -> Value {
         ("conditions", conditions_value(&row.prereqs)),
         ("feasibility", judged_value(row, bot)),
         ("flows", Value::Arr(row.flows.iter().map(flow_value).collect())),
-        (
-            "other_drops",
-            object(vec![("items", Value::Int(row.other_drops.items as i64)), ("units_6000", Value::Float(row.other_drops.units_per_6000)), ("value_6000", Value::Float(row.other_drops.value_per_6000))]),
-        ),
+        ("other_drops", other_drops_value(&row.other_drops)),
         (
             "stages",
             Value::Arr(
@@ -464,6 +474,11 @@ pub fn money_value(row: &MoneyRow, bot: Option<&BotState>) -> Value {
         ("routes", Value::Arr(row.routes.iter().map(route_value).collect())),
         ("confidence", confidence_value(&row.confidence)),
         ("price_confidence", str_value(row.price_confidence)),
+        ("uncertain", Value::Bool(row.uncertain)),
+        ("supply_share", Value::Float(row.supply_share)),
+        ("supply_limited", Value::Bool(row.supply_limited())),
+        ("stock_lot", Value::Bool(row.stock_lot())),
+        ("variant_key", str_value(&row.variant_key())),
     ])
 }
 

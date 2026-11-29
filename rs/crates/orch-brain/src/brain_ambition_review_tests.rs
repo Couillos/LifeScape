@@ -203,14 +203,13 @@ fn live_fleet_review_distribution() {
     let reference = |item: &str| crate::rates_service::price_estimate(&store, &display_of(item)).0;
     let set = crate::guides_store::build_set(&store, &crate::rates_service::live_snapshot(), &crate::guides_model::StoreWaits::default());
     let all_profits = crate::brain_d17::kind_profits(&set);
-    let supply = |item: &str| lifescape_planner::guide_engine::supply_of(set.quotes.get(item), &crate::guides_model::shop_window(item));
     for (kind, profit) in &all_profits {
         let best = set
             .money_catalog
             .rows
             .iter()
             .filter(|row| row.priced && row.profit_6000.is_finite())
-            .filter(|row| (row.profit_6000 * lifescape_planner::guide_money::supplied_share(row, &supply) - profit).abs() < 1e-6)
+            .filter(|row| (row.profit_6000 - profit).abs() < 1e-6)
             .find(|row| lifescape_planner::activity::band_skill(&row.method, &row.style).and_then(|skill| lifescape_planner::ambition_catalog::kind_for_skill(&skill)) == Some(kind.as_str()))
             .map(|row| format!("{} ({:?}, window {:.0})", row.method, row.family, row.profit_6000))
             .unwrap_or_default();

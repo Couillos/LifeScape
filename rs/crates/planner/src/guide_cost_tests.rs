@@ -5,7 +5,7 @@ use super::*;
 use crate::guide_model::{Confidence, FlowLine, Outlet, PriceBasis, Prereqs};
 
 fn line(item: &str, cause: &str, per_6000: f64, price: f64) -> FlowLine {
-    FlowLine { item: item.to_string(), cause: cause.to_string(), per_6000, unit_price: price, value_6000: per_6000 * price, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded }
+    FlowLine { item: item.to_string(), cause: cause.to_string(), per_6000, unit_price: price, value_6000: per_6000 * price, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded, stage: String::new(), uncertain: false }
 }
 
 /// A bronze bar line: `bars` per 6000 ticks from as many copper (10) and
@@ -31,6 +31,8 @@ fn bronze(family: Family, bars: f64, cost: f64, priced: bool) -> MoneyRow {
         confidence: Confidence::default(),
         price_confidence: "traded",
         priced,
+        uncertain: false,
+        supply_share: 1.0,
     }
 }
 

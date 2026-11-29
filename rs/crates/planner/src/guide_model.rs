@@ -94,7 +94,17 @@ pub struct Quote {
     /// pick the claims of the others. They sell before a new producer
     /// (`guide_engine::ahead_units`).
     pub claimed: f64,
+    /// Seconds since the newest fill (`None`: no fill, or not known):
+    /// a price resting on a fill older than `UNCERTAIN_FILL_SECS` with
+    /// no live order on its side is flagged uncertain (user 2026-11-29).
+    pub last_fill_age_secs: Option<i64>,
 }
+
+/// Age (wall seconds, 6 h) past which a last fill no longer backs a
+/// price alone: with no live order on the flow's side the flow is
+/// `uncertain` (the price is kept, never capped, user 2026-11-29: hard
+/// leather priced 1 279 from a 2-day-old fill, empty book).
+pub const UNCERTAIN_FILL_SECS: i64 = 6 * 3600;
 
 /// Fills a current price needs to rest on to be called "traded" rather
 /// than "thin" (D12 reads the last five). A confidence flag only: the
@@ -314,6 +324,12 @@ pub struct FlowLine {
     /// never-traded object, or no price at all).
     pub traded: bool,
     pub basis: PriceBasis,
+    /// Chain rows: the upstream method that makes or spends the flow
+    /// (`"buy"` for a purchase), empty for the row's own step.
+    pub stage: String,
+    /// The price rests on no live order and a last fill older than
+    /// `UNCERTAIN_FILL_SECS`, or on a thin price (`Engine::uncertain_price`).
+    pub uncertain: bool,
 }
 
 /// Availability of one object a row buys (D22): what the market and the
@@ -427,7 +443,9 @@ pub struct Stage {
     pub product: String,
     /// Ticks to make one unit of this stage's product, upstream included.
     pub ticks_per_unit: f64,
-    /// Profit per 6000 ticks when selling this stage's product.
+    /// Chain rows: this stage's share of the row's profit per 6000
+    /// ticks (Σ of the flows labelled with the stage, user 2026-11-29: a
+    /// farm feeding several inputs is credited once, never per input).
     pub profit_6000: f64,
 }
 
@@ -462,6 +480,46 @@ pub struct MoneyRow {
     /// then 0 and mean nothing, the row ranks after the priced ones (D22:
     /// never "blocked", its conditions say why).
     pub priced: bool,
+    /// Some flow resting on an uncertain price weighs over
+    /// `UNCERTAIN_ROW_SHARE` of the revenue or the cost: ranked after the
+    /// certain rows.
+    pub uncertain: bool,
+    /// 0..1 (1: unlimited): share of the hour's volume the market
+    /// supplies (inputs) and absorbs (products); flows, revenue, cost and
+    /// profit are already scaled to it.
+    pub supply_share: f64,
+}
+
+/// Share of a row's revenue or cost one uncertain flow must weigh to make
+/// the row uncertain.
+pub const UNCERTAIN_ROW_SHARE: f64 = 0.10;
+
+impl MoneyRow {
+    /// A recipe on owned stock: only a bot holding it works the row (the
+    /// front lists these apart, out of the hourly ranking).
+    pub fn stock_lot(&self) -> bool {
+        self.family == Family::Recipe && !self.prereqs.stock.is_empty()
+    }
+
+    /// Below 0.999 the market limits the row's volume.
+    pub fn supply_limited(&self) -> bool {
+        self.supply_share < 0.999
+    }
+
+    /// Rows of the same activity differing only by site, tool or style
+    /// share it (method, family, band).
+    pub fn variant_key(&self) -> String {
+        format!("{}|{}|{}", self.method, self.family.as_str(), self.band)
+    }
+
+    /// Sets `uncertain` from the flows (`UNCERTAIN_ROW_SHARE`).
+    pub fn judge_uncertain(&mut self) {
+        let (revenue, cost) = (self.revenue_6000, self.cost_6000);
+        let weighs = |value: f64| (value > 0.0 && value > UNCERTAIN_ROW_SHARE * revenue) || (value < 0.0 && -value > UNCERTAIN_ROW_SHARE * cost);
+        // The folded drops count too, the uncertain ones together.
+        let folded: f64 = self.other_drops.list.iter().filter(|drop| drop.uncertain).map(|drop| drop.value_6000).sum();
+        self.uncertain = self.flows.iter().any(|line| line.uncertain && weighs(line.value_6000)) || weighs(folded);
+    }
 }
 
 /// How a training row comes by its inputs (§2).

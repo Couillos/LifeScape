@@ -102,7 +102,10 @@ pub fn finish_money(view: &MoneyView, filter: &GuideFilter, replaced: &HashMap<u
         }
         rows.push(replaced.get(&index).unwrap_or(stored).clone());
     }
-    priced_first(&mut rows, |row| row.priced, |row| row.profit_6000);
+    // Certain priced rows, then the uncertain ones, then the unpriced
+    // (user 2026-11-29); each by profit, ties in activity order.
+    let rank = |row: &MoneyRow| if !row.priced { 2 } else if row.uncertain { 1 } else { 0 };
+    rows.sort_by(|left, right| rank(left).cmp(&rank(right)).then(right.profit_6000.total_cmp(&left.profit_6000)));
     let unrated = unrated_of(view.gaps.iter().filter(|gap| !gated_out(&gap.method, filter) && !money_skill_out(&gap.method, &gap.style, filter)));
     (rows, unrated)
 }

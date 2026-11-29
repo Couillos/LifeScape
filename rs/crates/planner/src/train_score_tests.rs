@@ -213,6 +213,8 @@ fn flow(item: &str, cause: &str, value_6000: f64) -> crate::guide_model::FlowLin
         outlet: crate::guide_model::Outlet::Market,
         traded: true,
         basis: crate::guide_model::PriceBasis::Traded,
+        stage: String::new(),
+        uncertain: false,
     }
 }
 

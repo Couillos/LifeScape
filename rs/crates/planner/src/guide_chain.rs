@@ -79,6 +79,67 @@ pub fn sourceable(item: &str, cause: &str, qty: f64) -> bool {
 /// legs (a by-product, a drop).
 const YIELD_CAUSES: [&str; 2] = ["byproduct", "loot"];
 
+/// One activity's work inside a chain, per unit of the chain's final
+/// product (user 2026-11-29: a farm feeding several inputs of a chain is
+/// one run, its time charged once and its loot shared, never one run per
+/// input). The row's flows are read from the runs (`guide_chain_row`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    pub method: String,
+    pub style: String,
+    /// The object this run was sourced for (the chain's product for the
+    /// last run).
+    pub product: String,
+    /// The yield of one window of the activity (item, cause, units).
+    pub flows: Vec<(String, String, f64)>,
+    /// Ticks one window of the yield lasts (work + pauses).
+    pub window_ticks: f64,
+    /// Ticks this run works per unit of the final product.
+    pub ticks: f64,
+    /// Units per unit of the final product of what it hands to a later
+    /// stage (consumed there: neither sold nor priced).
+    pub fed: Vec<(String, f64)>,
+    /// Sourced flows of the run that are bought (item, cause), the rest
+    /// of its sourced flows are fed by an upstream run.
+    pub bought: Vec<(String, String)>,
+    /// XP (skill, per window of the yield).
+    pub xp: Vec<(String, f64)>,
+}
+
+impl Run {
+    fn scaled(mut self, need: f64) -> Run {
+        self.ticks *= need;
+        for fed in &mut self.fed {
+            fed.1 *= need;
+        }
+        self
+    }
+}
+
+/// Adds `runs` to `into`: a run of an activity already there is the same
+/// work (it lasts as long as the longest need, what it feeds adds up).
+fn merge_runs(into: &mut Vec<Run>, runs: Vec<Run>) {
+    for run in runs {
+        match into.iter_mut().find(|known| known.method == run.method && known.style == run.style) {
+            Some(known) => {
+                known.ticks = known.ticks.max(run.ticks);
+                for (item, units) in run.fed {
+                    match known.fed.iter_mut().find(|(name, _)| *name == item) {
+                        Some(found) => found.1 += units,
+                        None => known.fed.push((item, units)),
+                    }
+                }
+                for bought in run.bought {
+                    if !known.bought.contains(&bought) {
+                        known.bought.push(bought);
+                    }
+                }
+            }
+            None => into.push(run),
+        }
+    }
+}
+
 /// One unit of a chain node's product.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChainUnit {
@@ -105,6 +166,9 @@ pub struct ChainUnit {
     /// The way each sourced input and consumable came by, upstream
     /// included (per unit of the consuming stage's product).
     pub routes: Vec<InputRoute>,
+    /// The activities the unit runs, upstream first, this stage last
+    /// (same activity merged: `merge_runs`).
+    pub runs: Vec<Run>,
 }
 
 impl ChainUnit {
@@ -278,6 +342,8 @@ pub fn chain_unit(engine: &Engine, method: &str, style: &str, product: &str, lev
     let mut bought: Vec<(String, String, f64)> = Vec::new();
     let mut gaps: Vec<SourceGap> = Vec::new();
     let mut routes: Vec<InputRoute> = Vec::new();
+    let mut runs: Vec<Run> = Vec::new();
+    let mut own_bought: Vec<(String, String)> = Vec::new();
     let mut downstream: Vec<String> = path.to_vec();
     downstream.push(product.to_string());
     for (item, cause, qty) in &answer.flows {
@@ -305,6 +371,11 @@ pub fn chain_unit(engine: &Engine, method: &str, style: &str, product: &str, lev
                     measured |= source.measured;
                     bought.extend(source.bought.iter().map(|(name, why, count)| (name.clone(), why.clone(), count * need)));
                     routes.extend(source.routes.iter().map(|upstream| InputRoute { units: upstream.units * need, ..upstream.clone() }));
+                    let mut upstream: Vec<Run> = source.runs.iter().cloned().map(|run| run.scaled(need)).collect();
+                    if let Some(last) = upstream.last_mut() {
+                        last.fed.push((item.clone(), need));
+                    }
+                    merge_runs(&mut runs, upstream);
                 }
                 Choice::Buy(priced) => {
                     value -= need * priced.price;
@@ -312,6 +383,7 @@ pub fn chain_unit(engine: &Engine, method: &str, style: &str, product: &str, lev
                     // An input rides the chain line as a bought flow, a
                     // consumable in the value only; both are conditions.
                     bought.push((item.clone(), cause.clone(), need));
+                    own_bought.push((item.clone(), cause.clone()));
                 }
                 Choice::Missing(reason) => gaps.push(SourceGap { item: item.clone(), reason }),
             }
@@ -328,10 +400,24 @@ pub fn chain_unit(engine: &Engine, method: &str, style: &str, product: &str, lev
         value += per_unit * priced.price;
     }
     let level_xp = crate::unit_xp::derived_xp(method, style, &answer.units, level);
-    for (skill, gained) in level_xp {
-        add_xp(&mut xp, &skill, gained / rate);
+    for (skill, gained) in &level_xp {
+        add_xp(&mut xp, skill, gained / rate);
     }
-    let unit = ChainUnit { method: method.to_string(), product: product.to_string(), ticks_per_unit: ticks, value_consumed: value, xp_per_unit: xp, stages: Vec::new(), prereqs, measured, bought, gaps, routes };
+    merge_runs(
+        &mut runs,
+        vec![Run {
+            method: method.to_string(),
+            style: style.to_string(),
+            product: product.to_string(),
+            flows: answer.flows.clone(),
+            window_ticks: crate::guide_model::WINDOW_TICKS + answer.pause_per_6000.max(0.0),
+            ticks: own_ticks,
+            fed: Vec::new(),
+            bought: own_bought,
+            xp: level_xp,
+        }],
+    );
+    let unit = ChainUnit { method: method.to_string(), product: product.to_string(), ticks_per_unit: ticks, value_consumed: value, xp_per_unit: xp, stages: Vec::new(), prereqs, measured, bought, gaps, routes, runs };
     let sold = unit.value_sold_at(engine, crate::guide_model::WINDOW_TICKS / ticks);
     stages.push(Stage { method: method.to_string(), product: product.to_string(), ticks_per_unit: ticks, profit_6000: sold / ticks * crate::guide_model::WINDOW_TICKS });
     Ok(ChainUnit { stages, ..unit })

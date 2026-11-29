@@ -34,6 +34,8 @@ fn row(family: Family, method: &str, profit: f64) -> MoneyRow {
         confidence: Confidence { runs: 4, ..Confidence::default() },
         price_confidence: "traded",
         priced: true,
+        uncertain: false,
+        supply_share: 1.0,
     }
 }
 
@@ -218,6 +220,8 @@ fn coal_row() -> MoneyRow {
         outlet: lifescape_planner::guide_model::Outlet::Market,
         traded: true,
         basis: lifescape_planner::guide_model::PriceBasis::Traded,
+        stage: String::new(),
+        uncertain: false,
     };
     MoneyRow { flows: vec![flow], ..row(Family::Farm, "gather:mining/coal", 1500.0) }
 }

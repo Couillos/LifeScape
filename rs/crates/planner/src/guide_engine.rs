@@ -46,7 +46,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::guide_flows::{fold_negligible_drops, OtherDrops};
+use crate::guide_flows::{fold_negligible_drops_judged, OtherDrops};
 use crate::guide_model::{FlowLine, GuideWorld, MarketNeed, Outlet, PriceBasis, Quote, RateAnswer, RateAsk, ShopNeed, WINDOW_TICKS};
 
 /// Causes of the consumables a run buys.
@@ -77,11 +77,20 @@ pub struct Priced {
     /// Conditions of the shops the volume trades with (Q7): the row's
     /// prerequisite (`guide_prereq::require_shop`).
     pub need: ShopNeed,
+    /// A sale whose units come mostly from resting bids above the
+    /// fill-based price (or from the book of a never-traded object), or a
+    /// current price a book clamp raised over the median of the fills:
+    /// the price is a finite stock of demand, not an hourly rate.
+    pub lifted: bool,
 }
+
+/// A current price this far over the median of its fills is a book clamp
+/// raising it (`Priced::lifted`).
+pub const LIFT_RATIO: f64 = 1.10;
 
 impl Priced {
     fn own() -> Self {
-        Priced { price: 1.0, outlet: Outlet::Market, traded: true, basis: PriceBasis::Own, available: true, priced: true, need: ShopNeed::default() }
+        Priced { price: 1.0, outlet: Outlet::Market, traded: true, basis: PriceBasis::Own, available: true, priced: true, need: ShopNeed::default(), lifted: false }
     }
 }
 
@@ -136,6 +145,7 @@ fn walk(steps: &[Step], units: f64, side: Side, traded: Option<PriceBasis>, curr
     let mut last_price: Option<f64> = None;
     // A sale ran past its current price's volume (the price is thin).
     let mut past_current = false;
+    let (mut current_seen, mut at_lift) = (false, 0.0);
     for step in steps {
         if remaining <= 0.0 {
             break;
@@ -150,10 +160,17 @@ fn walk(steps: &[Step], units: f64, side: Side, traded: Option<PriceBasis>, curr
         need = need.and(step.need);
         match step.tier {
             Tier::Current => {
+                current_seen = true;
                 at_current += taken;
                 past_current |= side == Side::Sell && remaining > 1e-9;
             }
-            Tier::Book => at_book += taken,
+            Tier::Book => {
+                at_book += taken;
+                // Bids above the fills' price, or the only price there is.
+                if side == Side::Sell && (traded.is_none() || !current_seen) {
+                    at_lift += taken;
+                }
+            }
             Tier::Shop => at_shop += taken,
         }
     }
@@ -183,7 +200,7 @@ fn walk(steps: &[Step], units: f64, side: Side, traded: Option<PriceBasis>, curr
     };
     let outlet = if at_shop > at_book + at_current { Outlet::Shop } else { Outlet::Market };
     let price = if priced { value / units } else { 0.0 };
-    Priced { price, outlet, traded: basis.weakness() == 0, basis, available, priced, need }
+    Priced { price, outlet, traded: basis.weakness() == 0, basis, available, priced, need, lifted: at_lift * 2.0 > units }
 }
 
 /// A traded object's median (its price when the quote carries none).
@@ -578,7 +595,7 @@ impl<'a> Engine<'a> {
             return Priced::own();
         }
         let quote = self.quote_shared(item);
-        let market = |price: f64, basis: PriceBasis| Priced { price, outlet: Outlet::Market, traded: basis.weakness() == 0, basis, available: true, priced: true, need: ShopNeed::default() };
+        let market = |price: f64, basis: PriceBasis| Priced { price, outlet: Outlet::Market, traded: basis.weakness() == 0, basis, available: true, priced: true, need: ShopNeed::default(), lifted: basis == PriceBasis::Book || (quote.median >= 1.0 && price > quote.median * LIFT_RATIO) };
         if quote.traded && quote.price >= 1.0 {
             return market(quote.price, traded_basis(&quote));
         }
@@ -586,7 +603,7 @@ impl<'a> Engine<'a> {
         let best_ask = quote.asks.iter().filter(|(price, depth)| *price >= 1.0 && *depth > 0.0).map(|(price, _)| *price).reduce(f64::min);
         match best_bid.or(best_ask) {
             Some(price) => market(price, PriceBasis::Book),
-            None => Priced { price: 0.0, outlet: Outlet::Market, traded: false, basis: PriceBasis::Nothing, available: false, priced: false, need: ShopNeed::default() },
+            None => Priced { price: 0.0, outlet: Outlet::Market, traded: false, basis: PriceBasis::Nothing, available: false, priced: false, need: ShopNeed::default(), lifted: false },
         }
     }
 
@@ -598,6 +615,34 @@ impl<'a> Engine<'a> {
         }
         let quote = self.quote_shared(item);
         walk(&purchase_steps(&quote, &[]), units, Side::Buy, quote.traded.then(|| traded_basis(&quote)), quote.traded.then(|| quote.price.max(1.0)))
+    }
+
+    /// True when a flow's price is uncertain (user 2026-11-29): it rests
+    /// on a thin price (fewer fills than a full median, a volume past the
+    /// fills' units, or nothing priced it), or on the current price of a
+    /// traded object whose last fill is older than `UNCERTAIN_FILL_SECS`
+    /// while no live order rests on the flow's side (`selling`: the bids,
+    /// else the asks). A shop's price, coins and a never-traded object's
+    /// resting book are live. The price itself is never changed.
+    pub fn uncertain_price(&self, item: &str, selling: bool, priced: &Priced) -> bool {
+        if item == "coins" {
+            return false;
+        }
+        // Thin or never traded (a lone resting order is no price: live
+        // 2026-11-29, a black robe at 310 112 from one bid): uncertain.
+        if priced.basis.weakness() >= 1 || priced.lifted {
+            return true;
+        }
+        if priced.basis != PriceBasis::Traded {
+            return false;
+        }
+        if priced.outlet == Outlet::Shop {
+            return false;
+        }
+        let quote = self.quote_shared(item);
+        let side = if selling { &quote.bids } else { &quote.asks };
+        let live = side.iter().any(|(price, depth)| *price >= 1.0 && *depth > 0.0);
+        !live && quote.last_fill_age_secs.is_some_and(|age| age > crate::guide_model::UNCERTAIN_FILL_SECS)
     }
 
     /// Units of `item` a bot can really buy now (`supply_of`).
@@ -692,28 +737,30 @@ pub struct PricedFlows {
 /// leaves the row unpriced.
 pub fn price_flows(engine: &Engine, answer: &RateAnswer, own: Option<&str>, pricing: InputPricing, scale: f64, market_inputs: bool, skip: &dyn Fn(&str, &str) -> bool) -> PricedFlows {
     let kept_flows: Vec<(String, String, f64)> = answer.flows.iter().filter(|(item, cause, _)| !skip(item, cause)).cloned().collect();
-    let (kept, mut other) = fold_negligible_drops(&kept_flows, &|item| own == Some(item), &|item| engine.sale_at(item, 1.0).price);
-    other.units_per_6000 *= scale;
-    other.value_per_6000 *= scale;
+    let (kept, other) = fold_negligible_drops_judged(&kept_flows, &|item| own == Some(item), &|item| engine.sale_at(item, 1.0).price, &|item| engine.uncertain_price(item, true, &engine.sale_at(item, 1.0)));
+    let other = other.scaled(scale);
     let mut out = PricedFlows { revenue: other.value_per_6000.max(0.0), cost: (-other.value_per_6000).max(0.0), other, priced: true, ..PricedFlows::default() };
     let lots = need_lots(answer);
     for (item, cause, qty) in kept {
-        let per_6000 = qty * scale;
-        let priced = engine.flow_price_on(&item, &cause, per_6000, pricing, market_inputs);
+        let per_6000 = qty * scale + 0.0;
+        // A row with no volume (nothing supplied) still prices on the
+        // side of its flow, at the first unit.
+        let volume = qty * scale.max(1e-9);
+        let priced = engine.flow_price_on(&item, &cause, volume, pricing, market_inputs);
         // An input the market prices nothing claims no profit (bought:
         // below; owned stock: `stock_value`).
-        if per_6000 < 0.0 && item != "coins" && (cause == "input" || !bought(&cause, pricing)) {
+        if qty < 0.0 && item != "coins" && (cause == "input" || !bought(&cause, pricing)) {
             out.priced &= priced.priced;
         }
-        if per_6000 < 0.0 && item != "coins" && bought(&cause, pricing) {
+        if qty < 0.0 && item != "coins" && bought(&cause, pricing) {
             out.priced &= priced.priced;
-            let mut need = engine.market_need(&item, &cause, -per_6000, whole_units(-qty / lots), priced.priced);
+            let mut need = engine.market_need(&item, &cause, 0.0 - per_6000, whole_units(-qty / lots), priced.priced);
             if market_inputs && cause == "input" {
                 need.shops = 0.0;
             }
             out.market.push(need);
         }
-        if per_6000 >= 0.0 || bought(&cause, pricing) {
+        if qty >= 0.0 || bought(&cause, pricing) {
             out.need = out.need.and(priced.need);
         }
         let value = per_6000 * priced.price;
@@ -722,9 +769,40 @@ pub fn price_flows(engine: &Engine, answer: &RateAnswer, own: Option<&str>, pric
         } else {
             out.cost -= value;
         }
-        out.lines.push(FlowLine { item, cause, per_6000, unit_price: priced.price, value_6000: value, outlet: priced.outlet, traded: priced.traded, basis: priced.basis });
+        let selling = qty >= 0.0 || !bought(&cause, pricing);
+        let uncertain = engine.uncertain_price(&item, selling, &priced);
+        out.lines.push(FlowLine { item, cause, per_6000, unit_price: priced.price, value_6000: value, outlet: priced.outlet, traded: priced.traded, basis: priced.basis, stage: String::new(), uncertain });
     }
     out
+}
+
+/// Share (0..1) of a row's window the market really supplies of what the
+/// row consumes (user 2026-11-29: a row assumed unlimited volume, 87
+/// runite ore an hour with none offered): per object, the units the asks
+/// and the F2P shops hold (`Engine::supply_units`; asks alone for the
+/// `market_inputs` of an alchemy) over the units a window of `scale`
+/// consumes, the smallest of them. Counted: the consumables a run buys
+/// (`BOUGHT_CAUSES`, coins excepted), the `input` flows when bought
+/// (`pricing`) or when `stock` (a recipe on stock in the general guide:
+/// nothing held, nothing to work with but what exists). A row then
+/// prices ITS flows at that scaled volume, so what it sells is walked at
+/// the volume it can really make: the products' absorption is never
+/// applied twice (`Engine::sale_at` values the units past the bids at 0).
+pub fn input_supply_share(engine: &Engine, answer: &RateAnswer, pricing: InputPricing, scale: f64, market_inputs: bool, stock: bool) -> f64 {
+    let mut needs: Vec<(&str, bool, f64)> = Vec::new();
+    for (item, cause, qty) in answer.flows.iter().filter(|(item, cause, qty)| *qty < 0.0 && item != "coins" && (bought(cause, pricing) || (stock && cause == "input"))) {
+        let market_only = market_inputs && cause == "input";
+        match needs.iter_mut().find(|(known, only, _)| known == item && *only == market_only) {
+            Some(known) => known.2 -= qty * scale,
+            None => needs.push((item.as_str(), market_only, -qty * scale)),
+        }
+    }
+    let mut share: f64 = 1.0;
+    for (item, market_only, units) in needs.into_iter().filter(|(_, _, units)| *units > 0.0) {
+        let supply = if market_only { supply_of(Some(&engine.quote(item)), &[]) } else { engine.supply_units(item) };
+        share = share.min(supply.max(0.0) / units);
+    }
+    share.clamp(0.0, 1.0)
 }
 
 /// Work share of a row whose 6000 work ticks carry `extra` more ticks.

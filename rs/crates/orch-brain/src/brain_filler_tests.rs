@@ -186,13 +186,15 @@ fn guide_row(family: Family, method: &str, profit: f64) -> MoneyRow {
         confidence: Confidence { runs: 4, ..Confidence::default() },
         price_confidence: "traded",
         priced: true,
+        uncertain: false,
+        supply_share: 1.0,
     }
 }
 
 /// Yew logs cut 250 a window, sold at 20 on the market: the guide's
 /// best row (5000 per 6000 ticks).
 fn yew_row() -> MoneyRow {
-    let flow = FlowLine { item: "yew_logs".to_string(), cause: "product".to_string(), per_6000: 250.0, unit_price: 20.0, value_6000: 5000.0, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded };
+    let flow = FlowLine { item: "yew_logs".to_string(), cause: "product".to_string(), per_6000: 250.0, unit_price: 20.0, value_6000: 5000.0, outlet: Outlet::Market, traded: true, basis: PriceBasis::Traded, stage: String::new(), uncertain: false };
     MoneyRow { flows: vec![flow], ..guide_row(Family::Farm, "gather:woodcut/yew_logs", 5000.0) }
 }
 

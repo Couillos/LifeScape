@@ -30,6 +30,32 @@ pub struct OtherDrops {
     pub items: usize,
     pub units_per_6000: f64,
     pub value_per_6000: f64,
+    /// The folded objects, best value first.
+    pub list: Vec<DropLine>,
+}
+
+/// One folded pickup.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DropLine {
+    pub item: String,
+    pub per_6000: f64,
+    pub unit_price: f64,
+    pub value_6000: f64,
+    /// Its price is uncertain (`Engine::uncertain_price`).
+    pub uncertain: bool,
+}
+
+impl OtherDrops {
+    /// The folded drops of `scale` times the work.
+    pub fn scaled(mut self, scale: f64) -> Self {
+        self.units_per_6000 *= scale;
+        self.value_per_6000 *= scale;
+        for drop in &mut self.list {
+            drop.per_6000 *= scale;
+            drop.value_6000 *= scale;
+        }
+        self
+    }
 }
 
 /// True for a pickup line under the threshold that is not the activity's
@@ -41,6 +67,12 @@ pub fn negligible(item: &str, cause: &str, per_6000: f64, own: &dyn Fn(&str) -> 
 /// Splits `flows` (item, cause, per 6000) into the lines kept and the
 /// folded "other drops", valued with `price` (coins per unit).
 pub fn fold_negligible_drops(flows: &[(String, String, f64)], own: &dyn Fn(&str) -> bool, price: &dyn Fn(&str) -> f64) -> (Vec<(String, String, f64)>, OtherDrops) {
+    fold_negligible_drops_judged(flows, own, price, &|_| false)
+}
+
+/// `fold_negligible_drops` naming which folded drops rest on an uncertain
+/// price (`uncertain`, by item).
+pub fn fold_negligible_drops_judged(flows: &[(String, String, f64)], own: &dyn Fn(&str) -> bool, price: &dyn Fn(&str) -> f64, uncertain: &dyn Fn(&str) -> bool) -> (Vec<(String, String, f64)>, OtherDrops) {
     let mut kept = Vec::new();
     let mut other = OtherDrops::default();
     for (item, cause, rate) in flows {
@@ -48,10 +80,12 @@ pub fn fold_negligible_drops(flows: &[(String, String, f64)], own: &dyn Fn(&str)
             other.items += 1;
             other.units_per_6000 += rate;
             other.value_per_6000 += rate * price(item);
+            other.list.push(DropLine { item: item.clone(), per_6000: *rate, unit_price: price(item), value_6000: rate * price(item), uncertain: uncertain(item) });
         } else {
             kept.push((item.clone(), cause.clone(), *rate));
         }
     }
+    other.list.sort_by(|left, right| right.value_6000.total_cmp(&left.value_6000));
     (kept, other)
 }
 

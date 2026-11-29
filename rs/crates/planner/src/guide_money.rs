@@ -44,8 +44,8 @@
 //! ticks is a bonus column (derived from the units).
 
 use crate::guide_chain::{Sourcing, TimePrice};
-use crate::guide_engine::{lots_per_6000, price_flows, round_trip_ticks, stock_inputs, stock_lot, work_share, Engine, InputPricing, PricedFlows};
-use crate::guide_model::{band_of, price_confidence, Confidence, Family, GuideFilter, MoneyRow, RateAnswer, RateAsk, Unrated, VARROCK_SQUARE, WINDOW_TICKS};
+use crate::guide_engine::{input_supply_share, lots_per_6000, price_flows, round_trip_ticks, stock_inputs, stock_lot, work_share, Engine, InputPricing, PricedFlows};
+use crate::guide_model::{band_of, price_confidence, Confidence, Family, GuideFilter, MoneyRow, RateAnswer, RateAsk, Unrated, VARROCK_SQUARE};
 
 /// One evaluated place of an activity: the ask and its yield.
 pub struct Place {
@@ -121,6 +121,8 @@ fn base_row(family: Family, place: &Place, band: i64) -> MoneyRow {
         confidence: place.answer.confidence.clone(),
         price_confidence: "traded",
         priced: true,
+        uncertain: false,
+        supply_share: 1.0,
     }
 }
 
@@ -139,6 +141,7 @@ fn apply_flows(row: &mut MoneyRow, priced: PricedFlows) {
         row.cost_6000 = priced.cost;
         row.profit_6000 = priced.revenue - priced.cost;
     }
+    row.judge_uncertain();
 }
 
 /// Units of `item` a bot holds.
@@ -162,8 +165,16 @@ fn own_row(engine: &Engine, place: &Place, family: Family, band: i64, held: &[(S
             coverage = stock_inputs(&place.answer).iter().map(|(item, units)| (held_of(held, item) / (units * share)).min(1.0)).fold(1.0, f64::min);
         }
     }
-    let scale = share * coverage;
-    apply_flows(&mut row, price_flows(engine, &place.answer, own.as_deref(), InputPricing::Stock, scale, crate::guide_engine::market_only_inputs(&place.ask.method), &|_, _| false));
+    // What the market supplies bounds the volume (user 2026-11-29): the
+    // consumables a run buys and, in the general guide (nothing held), a
+    // recipe's stock; a bot's own stock is `coverage`.
+    let market_inputs = crate::guide_engine::market_only_inputs(&place.ask.method);
+    // A bot holding stock (`held`) is judged on what it holds, never on
+    // what the market offers: its own view keeps the window's volume.
+    let supply = if held.is_empty() { input_supply_share(engine, &place.answer, InputPricing::Stock, share * coverage, market_inputs, family == Family::Recipe) } else { 1.0 };
+    row.supply_share = supply;
+    let scale = share * coverage * supply;
+    apply_flows(&mut row, price_flows(engine, &place.answer, own.as_deref(), InputPricing::Stock, scale, market_inputs, &|_, _| false));
     row.xp_6000 = xp_scaled(&place.ask.method, &place.ask.style, &place.answer, place.ask.level, scale);
     row.extra_ticks_per_6000 = extra;
     row
@@ -175,7 +186,7 @@ fn own_row(engine: &Engine, place: &Place, family: Family, band: i64, held: &[(S
 /// live 2026-11-20). What the asks
 /// and the shops hold of each input is a condition (D22), never a block.
 pub fn market_row(engine: &Engine, place: &Place, band: i64) -> MoneyRow {
-    market_row_with(engine, place, band, None)
+    market_row_inner(engine, place, band, None, true)
 }
 
 /// True when one purchase of a market line waits for a seller (live
@@ -197,6 +208,13 @@ fn purchase_waits(engine: &Engine, answer: &crate::guide_model::RateAnswer, purc
 /// between packs already in the yield); `None` or under one pack: one
 /// purchase per pack (D15's lot). The capital stays one pack's.
 pub fn market_row_with(engine: &Engine, place: &Place, band: i64, per_purchase: Option<f64>) -> MoneyRow {
+    market_row_inner(engine, place, band, per_purchase, false)
+}
+
+/// `limit_supply`: the money guide's line, its volume bounded by what the
+/// asks and the shops supply (`input_supply_share`); the training market
+/// line buys per tranche and keeps its own economy.
+fn market_row_inner(engine: &Engine, place: &Place, band: i64, per_purchase: Option<f64>, limit_supply: bool) -> MoneyRow {
     let answer = &place.answer;
     let lots = lots_per_6000(answer);
     let purchases = match per_purchase {
@@ -206,13 +224,17 @@ pub fn market_row_with(engine: &Engine, place: &Place, band: i64, per_purchase: 
     let trip = workshop(place).and_then(|site| round_trip_ticks(VARROCK_SQUARE, site)).unwrap_or(0.0);
     let wait = if purchase_waits(engine, answer, purchases, crate::guide_engine::market_only_inputs(&place.ask.method)) { engine.world.market_wait_ticks.unwrap_or(0.0) } else { 0.0 };
     let extra = answer.pause_per_6000.max(0.0) + purchases * (trip + wait);
-    let scale = work_share(extra);
+    let work = work_share(extra);
+    let market_inputs = crate::guide_engine::market_only_inputs(&place.ask.method);
+    let supply = if limit_supply { input_supply_share(engine, answer, InputPricing::Bought, work, market_inputs, false) } else { 1.0 };
+    let scale = work * supply;
     let own = crate::guide_methods::own_product(&place.ask.method);
-    let priced = price_flows(engine, answer, own.as_deref(), InputPricing::Bought, scale, crate::guide_engine::market_only_inputs(&place.ask.method), &|_, _| false);
+    let priced = price_flows(engine, answer, own.as_deref(), InputPricing::Bought, scale, market_inputs, &|_, _| false);
     let mut row = base_row(crate::guide_model::Family::Market, place, band);
+    row.supply_share = supply;
     // One lot ties up its inputs: a pack of them (all stackable: the
     // inputs of one window of work).
-    let inputs_per_6000: f64 = priced.lines.iter().filter(|line| line.cause == "input" && line.per_6000 < 0.0).map(|line| -line.value_6000).sum::<f64>() / scale;
+    let inputs_per_6000: f64 = priced.lines.iter().filter(|line| line.cause == "input" && line.per_6000 < 0.0).map(|line| -line.value_6000).sum::<f64>() / scale.max(f64::MIN_POSITIVE);
     row.prereqs.capital = if lots > 0.0 { inputs_per_6000 / lots } else { inputs_per_6000 };
     row.prereqs.purchase_ticks = trip + wait;
     row.prereqs.purchases_per_6000 = purchases * scale;
@@ -228,6 +250,10 @@ pub fn market_row_with(engine: &Engine, place: &Place, band: i64, per_purchase: 
 
 /// Chain line (D16 revised) of an activity at the prior's place, its
 /// inputs sourced the cheaper way for a bot whose time is worth `time`.
+/// Its flows are read from the chain's runs (`guide_chain_row`): every
+/// item of every stage, an upstream farm's time charged once, profit =
+/// Σ flows; the volume is bounded by what the market supplies of the
+/// purchases (`supply_share`).
 fn chain_row(engine: &Engine, place: &Place, band: i64, time: TimePrice) -> Option<MoneyRow> {
     let product = crate::guide_methods::own_product(&place.ask.method)?;
     let unit = crate::guide_chain::chain_unit(engine, &place.ask.method, &place.ask.style, &product, place.ask.level, 0, &[], Sourcing::Cheapest(time)).ok()?;
@@ -235,48 +261,38 @@ fn chain_row(engine: &Engine, place: &Place, band: i64, time: TimePrice) -> Opti
     if unit.stages.len() < 2 {
         return None;
     }
-    let units_per_6000 = WINDOW_TICKS / unit.ticks_per_unit;
+    let flows = crate::guide_chain_row::chain_flows(engine, &unit, &product);
+    let units_per_6000 = flows.units_per_6000;
     let mut row = base_row(Family::Chain, place, band);
     row.prereqs = unit.prereqs.clone();
-    let priced = engine.sale_at(&product, units_per_6000);
-    crate::guide_prereq::require_shop(&mut row.prereqs, priced.need);
-    row.flows = vec![crate::guide_model::FlowLine {
-        item: product.clone(),
-        cause: "product".to_string(),
-        per_6000: units_per_6000,
-        unit_price: priced.price,
-        value_6000: units_per_6000 * priced.price,
-        outlet: priced.outlet,
-        traded: priced.traded,
-        basis: priced.basis,
-    }];
+    let sold = engine.sale_at(&product, units_per_6000.max(1e-9));
+    crate::guide_prereq::require_shop(&mut row.prereqs, sold.need);
     row.prereqs.sources.extend(unit.gaps.iter().cloned());
-    row.priced = unit.gaps.is_empty();
+    row.priced = unit.gaps.is_empty() && flows.priced;
     // One lot: a pack of the non-stackable inputs bought, else the window.
-    let slots: f64 = unit.bought.iter().filter(|(item, cause, _)| cause == "input" && !crate::guide_engine::stackable(item)).map(|(_, _, per_unit)| per_unit * units_per_6000).sum();
+    let slots: f64 = flows.buys.iter().filter(|(item, cause, _)| cause == "input" && !crate::guide_engine::stackable(item)).map(|(_, _, units)| units).sum();
     let lots = if slots > 0.0 { slots / crate::guide_model::LOT_SLOTS } else { 1.0 };
-    for (item, cause, per_unit) in &unit.bought {
-        let units = per_unit * units_per_6000;
-        let bought = engine.buy_at(item, units);
-        row.priced &= bought.priced;
+    for (item, cause, units) in &flows.buys {
+        let bought = engine.buy_at(item, *units);
         crate::guide_prereq::require_shop(&mut row.prereqs, bought.need);
-        row.prereqs.market.push(engine.market_need(item, cause, units, crate::guide_engine::whole_units(units / lots), bought.priced));
-        // A consumable's purchase rides the unit's value only.
-        if cause == "input" {
-            row.flows.push(crate::guide_model::FlowLine { item: item.clone(), cause: cause.clone(), per_6000: -units, unit_price: bought.price, value_6000: -units * bought.price, outlet: bought.outlet, traded: bought.traded, basis: bought.basis });
-        }
+        row.prereqs.market.push(engine.market_need(item, cause, *units, crate::guide_engine::whole_units(units / lots), bought.priced));
     }
+    row.flows = flows.lines;
+    row.other_drops = flows.other;
     row.price_confidence = price_confidence(&row.flows);
     if row.priced {
-        row.profit_6000 = (unit.value_consumed + priced.price) * units_per_6000;
-        row.revenue_6000 = units_per_6000 * priced.price;
-        row.cost_6000 = row.revenue_6000 - row.profit_6000;
+        let values: f64 = row.flows.iter().map(|line| line.value_6000).sum::<f64>() + row.other_drops.value_per_6000;
+        row.revenue_6000 = row.flows.iter().map(|line| line.value_6000.max(0.0)).sum::<f64>() + row.other_drops.value_per_6000.max(0.0);
+        row.cost_6000 = row.flows.iter().map(|line| (-line.value_6000).max(0.0)).sum::<f64>() + (-row.other_drops.value_per_6000).max(0.0);
+        row.profit_6000 = values;
     }
-    row.xp_6000 = unit.xp_per_unit.iter().map(|(skill, xp)| (skill.clone(), xp * units_per_6000)).collect();
-    row.extra_ticks_per_6000 = unit.ticks_per_unit * units_per_6000 - WINDOW_TICKS;
-    row.stages = unit.stages;
+    row.supply_share = flows.supply_share;
+    row.xp_6000 = flows.xp;
+    row.extra_ticks_per_6000 = 0.0;
+    row.stages = flows.stages;
     row.routes = unit.routes;
     row.confidence.measured = unit.measured;
+    row.judge_uncertain();
     Some(row)
 }
 
@@ -313,28 +329,16 @@ pub fn method_rows(engine: &Engine, method: &str, style: &str, level: u8, held: 
     (rows, None)
 }
 
-/// Share (0..1) of a row's window that what can really be bought now
-/// supplies (coordinator 2026-11-19; live: `alch:rune_platebody` priced
+/// Share (0..1) of a row's window the market really supplies and
+/// absorbs (coordinator 2026-11-19; live: `alch:rune_platebody` priced
 /// 1 887 plates of HELD stock a window, 36.2 M, with none offered
-/// anywhere). The row keeps its window economy (D5, D22: never blocked);
-/// a reader taking it as a real gain (`brain_d17::kind_profits`)
-/// multiplies by this share: for a recipe, each stock input's `supply`
-/// (asks + F2P shops, `guide_engine::supply_of`) over its units a
-/// window; for every row, each object it buys (`prereqs.market`: asks +
-/// shops over `per_6000`). What a row sells is already bounded by the
-/// bids and the shops' walk (`Engine::sale_at`). Farms and chains gather
-/// their stock: only their purchases count.
-pub fn supplied_share(row: &MoneyRow, supply: &dyn Fn(&str) -> f64) -> f64 {
-    let mut share: f64 = 1.0;
-    for need in row.prereqs.market.iter().filter(|need| need.per_6000 > 0.0) {
-        share = share.min((need.asks + need.shops).max(0.0) / need.per_6000);
-    }
-    if row.family == Family::Recipe {
-        for line in row.flows.iter().filter(|line| line.cause == "input" && line.per_6000 < 0.0 && line.item != "coins") {
-            share = share.min(supply(&line.item).max(0.0) / -line.per_6000);
-        }
-    }
-    share.clamp(0.0, 1.0)
+/// anywhere). Since 2026-11-29 the rows are BUILT at that volume
+/// (`guide_engine::input_supply_share`, `guide_chain_row`: flows, revenue,
+/// cost and profit already scaled, D22 kept: the row stays listed, with
+/// its real volume); this only reads it back, a reader never multiplies
+/// the profit by it again.
+pub fn supplied_share(row: &MoneyRow) -> f64 {
+    row.supply_share.clamp(0.0, 1.0)
 }
 
 /// The recipe row of a place re-evaluated on a bot's stock `held` (R7:

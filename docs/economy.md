@@ -1118,6 +1118,48 @@ asks 0, recent 40, shops 0", "impossible": false, "item": "naturerune",
   sur l'argent (décision 2026-11-17 : pas tant que la mesure live ne
   montre pas de manque) : `merit_money` = profit × affinité marché seule.
 
+### Chiffres du guide money : flux, volume, prix âgés (audit 2026-11-29)
+
+Quatre règles (utilisateur, 2026-11-29), `guide_chain_row`,
+`guide_engine::input_supply_share`, `Engine::uncertain_price` :
+
+- **Flux = profit.** Pour toute ligne cotée, Σ `flows.value_6000` +
+  `other_drops.value_6000` = `profit_6000` (±1 pièce) ; revenue = Σ des
+  valeurs positives, cost = Σ des négatives (test
+  `guide_truth_tests`). Une ligne chain liste TOUS les objets de TOUTES
+  ses étapes (`stage` = méthode amont, `buy` pour un achat, vide pour son
+  étape propre) ; ce qu'une étape amont fabrique et que la suivante
+  consomme (minerai farmé) s'annule : ni ligne ni coût, seul le SURPLUS se
+  vend. Une activité amont qui nourrit plusieurs intrants est UN run
+  (`guide_chain::Run`) : son temps est compté une fois (le plus long des
+  besoins), son butin partagé, jamais recompté par intrant ;
+  `stages[].profit_6000` = part du profit portée par l'étape (somme des
+  flux de l'étape), `ticks_per_unit` = ses ticks par unité du produit
+  final.
+- **Volume réel.** Chaque ligne cotée est construite au volume que le
+  marché fournit (intrants : annonces + boutiques F2P ; consommables
+  achetés ; stock d'une recette dans le guide général) : `supply_share`
+  (0..1), flux, revenue, cost, profit et xp déjà mis à l'échelle ; les
+  produits sont ensuite vendus à CE volume (la marche de vente valorise
+  déjà à 0 les unités sans preneur : jamais appliqué deux fois). D22 :
+  une ligne limitée reste listée, jamais cachée ; pas de plafond ni de
+  plancher de prix. Un bot qui détient du stock (`held`) garde le volume
+  de la fenêtre (jugé sur ce qu'il a, `feasible_for`). La lecture du
+  cerveau (`kind_profits`) ne multiplie plus par `supplied_share` : le
+  profit est déjà le gain réel.
+- **Prix âgés.** `Quote::last_fill_age_secs` : un flux est `uncertain`
+  quand son prix repose sur un prix mince (moins de 5 fills, volume
+  au-delà des fills, carnet d'un objet jamais échangé, rien) ou sur le prix courant d'un objet dont le
+  dernier fill a plus de `UNCERTAIN_FILL_SECS` (6 h) sans ordre vivant du
+  côté du flux (bids pour une vente / un stock, asks pour un achat) ; le
+  prix n'est pas modifié. La ligne est `uncertain` si un tel flux pèse
+  plus de 10 % du revenue ou du cost. Tri : lignes certaines, incertaines,
+  non cotées (chacune par profit).
+- **Lots de stock et variantes.** `stock_lot` = recette sur stock détenu
+  (le front les sépare) ; `variant_key` = méthode + famille + bande ;
+  `other_drops.list` nomme les drops repliés ; chaque flux porte
+  `display`.
+
 ### Exécution 100 % market (R5, 2026-11-17)
 
 Le guide money dit QUOI faire, `trade:craft/<recette>` le fait

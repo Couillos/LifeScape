@@ -375,7 +375,7 @@ var GuidesView = (function () {
     row.s_cpx = priced ? row.coins_per_xp : null;
     row.s_xp = (xpEntries(xp)[0] || [0, null])[1];
     row.s_rank = stateRank(row);
-    row.search_text = [row.method, row.style, row.site, row.tool, row.family, row.skill, row.supply, SUPPLY_LABELS[row.supply],
+    row.search_text = [row.method, plain(row.method), row.style, row.site, row.tool, row.family, row.skill, row.supply, SUPPLY_LABELS[row.supply],
       (row.flows || []).map(function (flow) { return flow.item + ' ' + (flow.display || ''); }).join(' ')].filter(Boolean).join(' ');
     return row;
   }
@@ -437,7 +437,8 @@ var GuidesView = (function () {
     money: {
       title: 'Money making guide',
       hasFamily: true,
-      intro: 'The money guide ranks the ways of earning coins by profit per game hour. The bots use it to pick what to do when they need money; each line also lists what it requires (levels, tools, quests, items to buy).',
+      intro: 'The ways of earning coins, best first. Open a line to see what you spend, what you get and what you need.',
+      note: 'Figures are per hour of play at current market prices. Activities with several variants (sites, tools, combat styles) are grouped: click one to list them.',
       columns: moneyColumns,
     },
     training: {
@@ -534,6 +535,7 @@ var GuidesView = (function () {
   }
 
   function detailHtml(row, kind) {
+    if (kind === 'money') return moneyDetailHtml(row);
     var confidence = row.confidence;
     var feasibility = row.feasibility;
     var otherXp = xpEntries(row.other_xp_6000);
@@ -567,6 +569,338 @@ var GuidesView = (function () {
     }
     html += flowsHtml(row) + stagesHtml(row);
     if (row.routes && row.routes.length) html += '<h3>How to get the inputs</h3><ul>' + row.routes.map(routeHtml).join('') + '</ul>';
+    return html;
+  }
+
+  // ---- Money guide: grouped list and 3-block detail -----------------------------------
+
+  var VERB_NAMES = { ground: 'Pick up', alch: 'High alch', fire: 'Light', pick: 'Pick', fill: 'Fill' };
+  var FAMILY_TAGS = { recipe: 'recipe', chain: 'full chain', market: 'inputs bought' };
+  var STAGE_NAMES = { buy: 'bought on the market' };
+  var UNCERTAIN_TIP = 'price from an old trade, no live offer';
+
+  function plain(text) {
+    return String(text === null || text === undefined ? '' : text).replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function upperFirst(text) {
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  }
+
+  // "smelt:runite_bar" -> {verb: 'smelt', kind: '', target: 'runite_bar'};
+  // "fight:melee/dark_wizards" -> kind 'melee', target 'dark_wizards'.
+  function methodParts(method) {
+    var text = String(method || '');
+    var colon = text.indexOf(':');
+    var verb = colon >= 0 ? text.slice(0, colon) : text;
+    var rest = colon >= 0 ? text.slice(colon + 1) : '';
+    var slash = rest.lastIndexOf('/');
+    return { verb: verb, kind: slash >= 0 ? rest.slice(0, slash) : '', target: slash >= 0 ? rest.slice(slash + 1) : rest };
+  }
+
+  // "Smelt runite bar", "Fight dark wizards": the plain name of a method.
+  function activityName(method) {
+    var parts = methodParts(method);
+    var verb = VERB_NAMES[parts.verb] || upperFirst(plain(parts.verb));
+    return (verb + ' ' + plain(parts.target)).trim() || 'Unknown activity';
+  }
+
+  function styleText(row) {
+    var text = plain(row.style || '').replace(/:/g, ', ');
+    if (text) return text;
+    var parts = methodParts(row.method);
+    return parts.verb === 'fight' ? plain(parts.kind) : '';
+  }
+
+  // Name of one line: "Fight dark wizards (melee, defence)".
+  function rowName(row) {
+    var style = styleText(row);
+    return activityName(row.method) + (style ? ' (' + style + ')' : '');
+  }
+
+  function isStockLot(row) {
+    if (row.stock_lot === true || row.stock_lot === false) return row.stock_lot;
+    return (row.conditions || []).some(function (condition) { return condition.kind === 'stock'; });
+  }
+
+  function supplyShare(row) {
+    return typeof row.supply_share === 'number' && isFinite(row.supply_share) ? Math.max(0, Math.min(1, row.supply_share)) : 1;
+  }
+
+  function isLimited(row) {
+    return supplyShare(row) < 0.999;
+  }
+
+  function groupKeyOf(row) {
+    return row.variant_key || [row.method, row.family, row.band].join('|');
+  }
+
+  // Lines sharing an activity in one entry {key, rows, head}; the head is the
+  // first (best) line, entries keep the order of their best line.
+  function groupRows(rows) {
+    var order = [];
+    var byKey = {};
+    rows.forEach(function (row) {
+      var key = groupKeyOf(row);
+      if (!byKey[key]) { byKey[key] = { key: key, rows: [], head: row }; order.push(byKey[key]); }
+      byKey[key].rows.push(row);
+    });
+    order.forEach(labelVariants);
+    return order;
+  }
+
+  // What tells the lines of a group apart: method, style, tool, spot (the sites
+  // are coordinates, so named "spot 1, 2…").
+  function labelVariants(group) {
+    var rows = group.rows;
+    var methods = {}, sites = [];
+    rows.forEach(function (row) {
+      methods[row.method] = true;
+      if (row.site && sites.indexOf(row.site) < 0) sites.push(row.site);
+    });
+    var severalMethods = Object.keys(methods).length > 1;
+    var seen = {};
+    rows.forEach(function (row) {
+      var parts = [];
+      if (severalMethods) parts.push(activityName(row.method));
+      var style = styleText(row);
+      if (style) parts.push(style);
+      if (row.tool) parts.push(plain(row.tool));
+      if (row.site_name) parts.push(row.site_name);
+      else if (sites.length > 1) parts.push(row.site ? 'spot ' + (sites.indexOf(row.site) + 1) : 'any spot');
+      var label = parts.join(' · ') || 'Standard';
+      seen[label] = (seen[label] || 0) + 1;
+      row._vlabel = seen[label] > 1 ? label + ' #' + seen[label] : label;
+      row._vcount = rows.length;
+    });
+  }
+
+  function levelNeeds(row) {
+    return (row.conditions || []).filter(function (condition) { return condition.kind === 'level' && condition.level > 1; })
+      .sort(function (left, right) { return right.level - left.level; });
+  }
+
+  function needChips(row) {
+    var chips = [];
+    var levels = levelNeeds(row);
+    levels.slice(0, 3).forEach(function (condition) {
+      chips.push('<span class="chip">' + skillIcon(condition.skill) + escapeHtml(condition.skill + ' ' + condition.level) + '</span>');
+    });
+    if (levels.length > 3) {
+      chips.push('<span class="chip" title="' + escapeHtml(levels.slice(3).map(function (condition) { return condition.skill + ' ' + condition.level; }).join(', ')) + '">+' + (levels.length - 3) + '</span>');
+    }
+    (row.conditions || []).forEach(function (condition) {
+      if (condition.kind === 'combat' && condition.level > 3) chips.push(chipHtml('combat ' + condition.level));
+      if (condition.kind === 'tool') chips.push('<span class="chip info" title="' + escapeHtml(condition.shop ? 'sold in shops' : 'not sold in shops') + '">' + escapeHtml(plain(condition.tool)) + '</span>');
+      if (condition.kind === 'quest') chips.push(chipHtml('quest ' + plain(condition.quest), 'warn'));
+    });
+    return chips.join('') || '<span class="muted">nothing special</span>';
+  }
+
+  function shorten(text, max) {
+    return text.length > max ? text.slice(0, max - 1) + '…' : text;
+  }
+
+  // Status chip: judged for a profile, else what the price says.
+  function statusChip(row) {
+    var feasibility = row.feasibility;
+    if (feasibility && feasibility.state) {
+      if (feasibility.state === 'feasible') return chipHtml('feasible', 'pos');
+      if (feasibility.state === 'after_prereqs') {
+        var first = (feasibility.pending || [])[0] || 'prerequisites';
+        return '<span class="chip warn" title="' + escapeHtml((feasibility.pending || []).join('; ')) + '">' + escapeHtml('needs ' + shorten(plain(first), 26)) + '</span>';
+      }
+      return '<span class="chip neg" title="' + escapeHtml((feasibility.reasons || []).join('; ')) + '">blocked</span>';
+    }
+    if (row.priced === false) return '<span class="chip" title="Nothing prices this line">no price</span>';
+    var chips = [];
+    if (row.uncertain) chips.push('<span class="chip warn" title="' + escapeHtml(UNCERTAIN_TIP) + '">uncertain price</span>');
+    if (isLimited(row)) chips.push('<span class="chip warn" title="The market cannot supply or absorb a full hour">limited supply</span>');
+    return chips.join(' ');
+  }
+
+  function coinsCell(row) {
+    if (row.priced === false) return unpricedHtml();
+    return (row.uncertain ? '<span class="approx" title="' + escapeHtml(UNCERTAIN_TIP) + '">≈ </span>' : '') + coinsHtml(row.profit_6000, row);
+  }
+
+  function bestXpCell(row) {
+    var entries = xpEntries(row.xp_6000);
+    if (!entries.length) return '<span class="muted">-</span>';
+    var more = entries.length > 1 ? ' <span class="muted">+' + (entries.length - 1) + '</span>' : '';
+    return '<span title="' + escapeHtml(xpText(row.xp_6000)) + '">' + skillWithIcon(entries[0][0], entries[0][0] + ' ' + number(entries[0][1])) + more + '</span>';
+  }
+
+  function activityCell(row, group, sub) {
+    var tag = FAMILY_TAGS[row.family];
+    if (sub) return '<span class="vlabel">' + escapeHtml(row._vlabel || 'Standard') + '</span>';
+    var name = group && group.rows.length > 1 ? activityName(row.method) : rowName(row);
+    return '<b>' + escapeHtml(name) + '</b>' + (tag ? ' <span class="muted tag">' + escapeHtml(tag) + '</span>' : '');
+  }
+
+  function lineCells(row, left) {
+    return left + '<td class="needs" data-label="Needs">' + needChips(row) + '</td>' +
+      '<td class="coins" data-label="Coins / hour">' + coinsCell(row) + '</td>' +
+      '<td class="xp" data-label="XP / hour">' + bestXpCell(row) + '</td>' +
+      '<td class="stat">' + statusChip(row) + '</td>';
+  }
+
+  function moneyHeader() {
+    return '<thead><tr><th class="left">Activity</th><th class="left">Needs</th><th title="Coins earned per hour of play, costs deducted">Coins / hour</th><th title="XP per hour in the best skill">XP / hour</th><th class="left">Status</th></tr></thead>';
+  }
+
+  function groupLineHtml(group, open, picked) {
+    var head = group.head;
+    var key = escapeHtml(group.key);
+    if (group.rows.length === 1) {
+      return '<tr class="line' + (picked === head._key ? ' picked' : '') + '" tabindex="0" data-key="' + escapeHtml(head._key) + '">' + lineCells(head, '<td class="act left">' + activityCell(head, group) + '</td>') + '</tr>';
+    }
+    return '<tr class="line group" tabindex="0" aria-expanded="' + open + '" data-group="' + key + '">' +
+      lineCells(head, '<td class="act left"><span class="caret">' + (open ? '▾' : '▸') + '</span>' + activityCell(head, group) +
+        ' <span class="chip">×' + group.rows.length + ' variants</span></td>') + '</tr>';
+  }
+
+  function variantLineHtml(row, group, picked) {
+    return '<tr class="line variant' + (picked === row._key ? ' picked' : '') + '" tabindex="0" data-key="' + escapeHtml(row._key) + '">' +
+      lineCells(row, '<td class="act left">' + activityCell(row, group, true) + '</td>') + '</tr>';
+  }
+
+  // ---- Detail blocks
+
+  function qtyText(value) {
+    var abs = Math.abs(value);
+    if (abs >= 100) return grouped(Math.round(abs));
+    return grouped(abs, abs >= 10 ? 1 : 2).replace(/\.?0+$/, '');
+  }
+
+  function priceText(value) {
+    if (isMissing(value)) return '-';
+    return value >= 100 ? grouped(Math.round(value)) : grouped(value, 1).replace(/\.0$/, '');
+  }
+
+  function itemName(entry) {
+    return plain(entry.display || entry.item || '?');
+  }
+
+  function stageNote(stage) {
+    if (!stage) return '';
+    return 'from: ' + (STAGE_NAMES[stage] || activityName(stage));
+  }
+
+  // One line of an item table from a flow or a named drop.
+  function itemLine(entry, sign) {
+    var value = Math.abs(entry.value_6000 || 0);
+    var priced = !isMissing(entry.unit_price) && entry.unit_price > 0;
+    return '<tr><td class="it left"><span class="nm" title="' + escapeHtml(entry.item || '') + '">' + escapeHtml(itemName(entry)) + '</span>' +
+      (entry.stage ? '<span class="note">' + escapeHtml(stageNote(entry.stage)) + '</span>' : '') + '</td>' +
+      '<td class="q" data-label="per hour">' + qtyText(entry.per_6000 || 0) + '</td>' +
+      '<td class="p" data-label="each">' + (priced ? (entry.uncertain ? '<span class="approx" title="' + escapeHtml(UNCERTAIN_TIP) + '">≈ </span>' : '') + priceText(entry.unit_price) : '<span class="muted">no price</span>') + '</td>' +
+      '<td class="t ' + (sign < 0 ? 'down' : 'up') + '" data-label="total">' + (sign < 0 ? '−' : '+') + grouped(Math.round(value)) + '</td></tr>';
+  }
+
+  function itemTable(entries, sign) {
+    return '<table class="items"><thead><tr><th class="left">Item</th><th>Per hour</th><th>Price each</th><th>Total</th></tr></thead><tbody>' +
+      entries.map(function (entry) { return itemLine(entry, sign); }).join('') + '</tbody></table>';
+  }
+
+  function realFlows(row) {
+    return (row.flows || []).filter(function (flow) { return Math.abs(flow.per_6000 || 0) >= 0.05 || Math.abs(flow.value_6000 || 0) >= 0.5; });
+  }
+
+  // {spend, get, minor, spendTotal, getTotal}: the detail's numbers.
+  function moneyBreakdown(row) {
+    var flows = realFlows(row);
+    var spend = flows.filter(function (flow) { return flow.value_6000 < 0 || (!flow.value_6000 && flow.per_6000 < 0); });
+    var get = flows.filter(function (flow) { return !(flow.value_6000 < 0 || (!flow.value_6000 && flow.per_6000 < 0)); });
+    var byValue = function (left, right) { return Math.abs(right.value_6000 || 0) - Math.abs(left.value_6000 || 0); };
+    spend.sort(byValue);
+    get.sort(byValue);
+    var drops = row.other_drops && row.other_drops.items > 0 ? row.other_drops : null;
+    var list = drops && drops.list && drops.list.length ? drops.list.filter(function (entry) { return Math.abs(entry.per_6000 || 0) >= 0.0005 || Math.abs(entry.value_6000 || 0) >= 0.5; }) : null;
+    var folded = null;
+    var minor = [];
+    var spendTotal = spend.reduce(function (sum, flow) { return sum + Math.abs(flow.value_6000 || 0); }, 0);
+    var getTotal = get.reduce(function (sum, flow) { return sum + (flow.value_6000 || 0); }, 0);
+    if (list) {
+      var dropsTotal = list.reduce(function (sum, entry) { return sum + (entry.value_6000 || 0); }, 0);
+      var bar = Math.max(0.015 * (getTotal + dropsTotal), 1);
+      list.slice().sort(byValue).forEach(function (entry, index) { (index < 3 || Math.abs(entry.value_6000 || 0) >= bar ? get : minor).push(entry); });
+      getTotal += dropsTotal;
+      if (get.length) get.sort(byValue);
+    } else if (drops) {
+      folded = { display: 'Other drops (' + drops.items + ' object' + (drops.items > 1 ? 's' : '') + ')', item: '', per_6000: drops.units_6000, unit_price: drops.units_6000 > 0 ? drops.value_6000 / drops.units_6000 : null, value_6000: drops.value_6000 };
+      get.push(folded);
+      getTotal += drops.value_6000 || 0;
+    }
+    return { spend: spend, get: get, minor: minor, spendTotal: spendTotal, getTotal: getTotal };
+  }
+
+  function requirementItems(row) {
+    var items = [];
+    levelNeeds(row).forEach(function (condition) { items.push(skillWithIcon(condition.skill, condition.skill + ' level ' + condition.level)); });
+    (row.conditions || []).forEach(function (condition) {
+      if (condition.kind === 'level' || condition.kind === 'market' || condition.kind === 'stock') return;
+      if (condition.kind === 'combat' && condition.level <= 3) return;
+      if (condition.kind === 'tool') items.push(escapeHtml('Tool: ' + plain(condition.tool)) + ' <span class="muted">(' + (condition.shop ? 'sold in shops' : 'not sold in shops') + ')</span>');
+      else items.push((condition.impossible ? chipHtml('impossible', 'neg') + ' ' : '') + conditionHtml(condition));
+    });
+    return items;
+  }
+
+  function stepsHtml(row) {
+    var stages = row.stages || [];
+    if (!stages.length) return '';
+    var seen = {};
+    var steps = [];
+    stages.forEach(function (stage) {
+      var text = activityName(stage.method) + (stage.product ? ' → ' + plain(stage.product) : '');
+      if (!seen[text]) { seen[text] = true; steps.push(escapeHtml(text)); }
+    });
+    steps.push('<b>' + escapeHtml(rowName(row)) + '</b>');
+    return '<details class="steps"><summary>Steps (' + steps.length + ')</summary><ol>' + steps.map(function (step) { return '<li>' + step + '</li>'; }).join('') + '</ol></details>';
+  }
+
+  function moneyDetailHtml(row) {
+    var feasibility = row.feasibility;
+    var chips = [];
+    if (row._vcount > 1 && row._vlabel) chips.push(chipHtml(row._vlabel, 'info'));
+    if (FAMILY_TAGS[row.family]) chips.push(chipHtml(FAMILY_TAGS[row.family]));
+    chips.push(statusChip(row));
+    var html = '<div class="dhead"><div><h2><span class="m">' + escapeHtml(activityName(row.method)) + '</span></h2><div class="chips">' + chips.join('') + '</div></div>' +
+      '<button class="toggle" type="button" data-act="close" title="Close the detail" aria-label="Close the detail">&times; Close</button></div>';
+    if (row.priced === false) {
+      html += '<p class="muted">Nothing prices this line yet, so there is no profit figure.</p>';
+    } else {
+      var parts = moneyBreakdown(row);
+      html += '<h3>You spend <span class="muted">per hour</span></h3>' + (parts.spend.length ? itemTable(parts.spend, -1) : '<div class="muted">Nothing: this costs no coins.</div>');
+      html += '<h3>You get <span class="muted">per hour</span></h3>' + (parts.get.length ? itemTable(parts.get, 1) : '<div class="muted">Nothing priced.</div>');
+      if (parts.minor.length) {
+        var minorTotal = parts.minor.reduce(function (sum, entry) { return sum + (entry.value_6000 || 0); }, 0);
+        html += '<details class="minor"><summary>' + parts.minor.length + ' minor drop' + (parts.minor.length > 1 ? 's' : '') + ' <span class="muted">· +' + grouped(Math.round(minorTotal)) + '</span></summary>' + itemTable(parts.minor, 1) + '</details>';
+      }
+      var profit = row.profit_6000;
+      html += '<div class="total"><span>Profit / hour = get − spend</span><span class="eq">' + coinsHtml(profit, row) + ' <span class="muted">= ' + grouped(Math.round(parts.getTotal)) + ' − ' + grouped(Math.round(parts.spendTotal)) + '</span></span></div>';
+      if (Math.abs(parts.getTotal - parts.spendTotal - profit) > 2) {
+        html += '<div class="muted small">The lines above do not add up to the profit: this guide version does not list every step of the chain.</div>';
+      }
+      if (isLimited(row)) {
+        var share = supplyShare(row) * 100;
+        html += '<div class="warnline">Limited by market supply: ' + (share < 1 ? '<1' : String(Math.round(share))) + ' % of an hour\'s volume.</div>';
+      }
+      if (row.uncertain) html += '<div class="muted small">≈ marks a price taken from an old trade, with no live offer.</div>';
+    }
+    var xp = xpEntries(row.xp_6000);
+    if (xp.length) html += '<div class="xpline"><span class="muted">XP / hour</span> ' + xpHtml(row.xp_6000) + '</div>';
+    html += '<h3>Requirements</h3>';
+    var needs = requirementItems(row);
+    html += needs.length ? '<ul class="reqs">' + needs.map(function (item) { return '<li>' + item + '</li>'; }).join('') + '</ul>' : '<div class="muted">Nothing special.</div>';
+    if (feasibility && ((feasibility.pending || []).length || (feasibility.reasons || []).length)) {
+      html += '<div class="small">' + ((feasibility.pending || []).length ? '<span class="muted">To do first:</span> ' + iconizeLevels(feasibility.pending.join('; ')) : '') +
+        ((feasibility.reasons || []).length ? ' <span class="muted">Blocked by:</span> ' + iconizeLevels(feasibility.reasons.join('; ')) : '') + '</div>';
+    }
+    html += stepsHtml(row);
+    var confidence = row.confidence;
+    html += '<div class="muted small foot">' + (confidence && confidence.measured && confidence.runs > 0 ? 'Measured from ' + confidence.runs + ' run' + (confidence.runs === 1 ? '' : 's') + '.' : 'Estimated from game data, not measured yet.') + '</div>';
     return html;
   }
 
@@ -652,13 +986,39 @@ var GuidesView = (function () {
     '#unrated ul { margin: 4px 0; padding-left: 18px; } #unrated li { margin: 3px 0; overflow-wrap: anywhere; }',
     // Columns give way by the width of the results box (a detail panel narrows it): 2 under 520 px, 3 under 760 px.
     '@container (max-width: 760px) {',
-    '  #guide.money td:nth-child(n+5):nth-child(-n+9), #guide.money th:nth-child(n+5):nth-child(-n+9),',
     '  #guide.training td:nth-child(n+6):nth-child(-n+8), #guide.training th:nth-child(n+6):nth-child(-n+8) { display: none; }',
     '}',
     '@container (max-width: 520px) {',
-    '  #guide.money td:nth-child(2), #guide.money th:nth-child(2), #guide.money td:nth-child(3), #guide.money th:nth-child(3), #guide.money td:nth-child(10), #guide.money th:nth-child(10),',
     '  #guide.training td:nth-child(3), #guide.training th:nth-child(3), #guide.training td:nth-child(5), #guide.training th:nth-child(5), #guide.training td:nth-child(9), #guide.training th:nth-child(9) { display: none; }',
     '}',
+    // Money guide: tabs, grouped list, 3-block detail.
+    '#tabs { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid #333; }',
+    '#tabs .tab { background: #1b1b1b; color: #ccc; border: 1px solid #444; border-radius: 3px; padding: 4px 12px; cursor: pointer; font: inherit; }',
+    '#tabs .tab:hover { background: #262626; } #tabs .tab.on { color: #ff0; border-color: #ff0; }',
+    '#tabs .tabnote { flex: 1 1 200px; font-size: 12px; }',
+    '#guide.money { width: 100%; }',
+    '#guide.money th, #guide.money td { white-space: normal; text-align: left; padding: 6px 8px; font-size: 13px; vertical-align: top; }',
+    '#guide.money th { color: #aaa; } #guide.money td.coins, #guide.money th:nth-child(3), #guide.money td.xp, #guide.money th:nth-child(4) { text-align: right; }',
+    '#guide.money td.coins, #guide.money td.xp { white-space: nowrap; }',
+    '#guide.money td.needs { max-width: 280px; } #guide.money td.needs .chip { margin: 0 4px 3px 0; white-space: normal; }',
+    '#guide.money td.act b { font-weight: normal; color: #eee; } #guide.money .tag { font-size: 11px; margin-left: 4px; }',
+    '#guide.money .caret { display: inline-block; width: 14px; color: #888; }',
+    '#guide.money tr.variant td { background: #0f0f0f; } #guide.money tr.variant td.act { padding-left: 28px; }',
+    '#guide.money .vlabel { color: #ccc; } #guide.money .approx, #detail .approx, .inlinedetail .approx { color: #e0a030; cursor: help; }',
+    '#guide.money tr.group:hover td { background: #1a1a1a; } #guide.money tr.group[aria-expanded="true"] td { border-bottom-color: #555; }',
+    '#guide.money tr.detailrow > td { padding: 0; background: #0a0a0a; } .inlinedetail { padding: 8px 12px; border-left: 3px solid #ff0; }',
+    '#app table.items { width: 100%; border-collapse: collapse; margin: 2px 0; }',
+    '#app table.items th, #app table.items td { border: 0; border-bottom: 1px solid #222; padding: 4px 6px; text-align: right; white-space: normal; font-size: 12px; font-variant-numeric: tabular-nums; vertical-align: top; }',
+    '#app table.items th { color: #888; font-weight: normal; border-bottom-color: #333; } #app table.items .left { text-align: left; }',
+    '#app table.items td.it .nm { overflow-wrap: anywhere; } #app table.items td.it .note { display: block; color: #888; font-size: 11px; }',
+    '#app table.items td.t { white-space: nowrap; }',
+    '.total { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid #555; margin-top: 8px; padding-top: 6px; font-size: 13px; }',
+    '.total .eq { text-align: right; font-variant-numeric: tabular-nums; }',
+    '.warnline { color: #e0a030; margin: 4px 0; } .small { font-size: 12px; margin: 4px 0; } .foot { margin-top: 10px; }',
+    '.xpline { margin: 8px 0 0; } .xpline .xps { display: inline-flex; margin-left: 6px; justify-content: flex-start; }',
+    'details.minor, details.steps { margin: 6px 0; } details.minor summary, details.steps summary { cursor: pointer; color: #ccc; padding: 2px 0; }',
+    'details.steps ol { margin: 4px 0; padding-left: 22px; } details.steps li { margin: 3px 0; overflow-wrap: anywhere; }',
+    '.reqs { list-style: none; padding-left: 0 !important; } .reqs li { margin: 3px 0; }',
     '@media (max-width: 1100px) {',
     '  #layout.has-detail { grid-template-columns: minmax(0, 1fr); }',
     '  #layout.has-detail #detail { order: -1; position: static; max-height: none; overflow: visible; }',
@@ -671,6 +1031,21 @@ var GuidesView = (function () {
     '  #filters select, #filters input { width: 100%; box-sizing: border-box; }',
     '  .note.long { display: none; }',
     '  #guide .m { min-width: 120px; }',
+    '  #guide.money { display: block; } #guide.money thead { display: none; } #guide.money tbody { display: block; }',
+    '  #guide.money tr.line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 8px 10px; border-bottom: 1px solid #333; }',
+    '  #guide.money tr.line td { display: block; border: 0; padding: 0; }',
+    '  #guide.money td.act { flex: 1 1 100%; } #guide.money td.needs { flex: 1 1 100%; max-width: none; }',
+    '  #guide.money td.coins::before, #guide.money td.xp::before { content: attr(data-label) " "; color: #888; font-size: 11px; }',
+    '  #guide.money td.stat { margin-left: auto; } #guide.money td.stat:empty { display: none; }',
+    '  #guide.money tr.variant td.act { padding-left: 14px; }',
+    '  #guide.money tr.detailrow { display: block; padding: 0; } #guide.money tr.detailrow > td { display: block; }',
+    '  #app table.items { display: block; } #app table.items thead { display: none; } #app table.items tbody { display: block; }',
+    '  #app table.items tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding: 5px 0; border-bottom: 1px solid #222; }',
+    '  #app table.items td { display: block; border: 0; padding: 0; font-size: 13px; }',
+    '  #app table.items td.it { flex: 1 1 100%; text-align: left; }',
+    '  #app table.items td.q::after { content: " ×"; color: #888; } #app table.items td.p::after { content: " ="; color: #888; }',
+    '  #app table.items td.t { margin-left: auto; }',
+    '  .total { flex-direction: column; } .total .eq { text-align: left; }',
     '}',
     '@media (pointer: coarse) { button.toggle { min-height: 34px; padding: 4px 12px; } }',
   ].join('\n');
@@ -697,13 +1072,14 @@ var GuidesView = (function () {
     document.title = guide.title + ' — LifeScape bots';
 
     var initial = stateFromQuery(window.location.search, guide.hasFamily);
-    var state = { f: initial.f, line: initial.line, page: initial.page, profileOpen: PROFILE_KEYS.some(function (key) { return present(initial.f[key]); }),
+    var money = kind === 'money';
+    var state = { tab: new URLSearchParams(window.location.search).get('tab') === 'stock' ? 'stock' : 'hour', open: {}, groups: [], f: initial.f, line: initial.line, page: initial.page, profileOpen: PROFILE_KEYS.some(function (key) { return present(initial.f[key]); }),
       payload: null, rows: [], pending: false, error: null, loading: true };
     var f = state.f;
 
     app.innerHTML =
       '<section class="card" id="intro"><p class="note">' + escapeHtml(guide.intro) + '</p>' +
-      '<p class="note long">Figures are per game hour (6,000 ticks) at current market prices. Click a line for its detail.</p></section>' +
+      '<p class="note long">' + escapeHtml(guide.note || 'Figures are per game hour (6,000 ticks) at current market prices. Click a line for its detail.') + '</p></section>' +
       '<div class="card" id="filters">' +
       field('Search', '<input id="q" type="search" placeholder="Search a method, item, site…" autocomplete="off" value="' + escapeHtml(f.q) + '">') +
       field('Skill', '<span class="pick"><span id="skill-ic">' + (f.skill ? skillIcon(f.skill) : '') + '</span><select id="skill">' + optionsHtml(SKILLS, f.skill, 'All skills') + '</select></span>') +
@@ -725,7 +1101,7 @@ var GuidesView = (function () {
       field('Free coins', '<input id="coins" type="number" min="0" placeholder="empty: capital not judged" value="' + escapeHtml(f.coins) + '">') +
       '</div></div>' +
       '<div id="status"></div>' +
-      '<div id="layout"><section class="card" id="results"><div class="wrap"><table class="grid ' + kind + '" id="guide"></table></div><div id="pager"></div></section>' +
+      '<div id="layout"><section class="card" id="results">' + (money ? '<div id="tabs" role="tablist"></div>' : '') + '<div class="wrap"><table class="grid ' + kind + '" id="guide"></table></div><div id="pager"></div></section>' +
       '<aside id="detail" aria-label="Line detail" hidden></aside></div>' +
       '<details class="card" id="unrated" hidden></details>';
 
@@ -738,11 +1114,13 @@ var GuidesView = (function () {
     function columns() { return guide.columns(judged()); }
 
     function shownRows() {
-      return visibleRows(state.rows, { search: f.q, feasibility: judged() ? f.feas : '', feasibleFirst: judged() });
+      var all = visibleRows(state.rows, { search: f.q, feasibility: judged() ? f.feas : '', feasibleFirst: judged() });
+      return money ? all.filter(function (row) { return isStockLot(row) === (state.tab === 'stock'); }) : all;
     }
 
     function syncUrl() {
-      var query = stateToQuery(f, state.line, state.page);
+      var query = stateToQuery(f, state.line, state.page) + (money && state.tab === 'stock' ? '&tab=stock' : '');
+      query = query.replace(/^&/, '');
       try { history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '')); } catch (error) { /* file:// or sandboxed */ }
     }
 
@@ -756,9 +1134,9 @@ var GuidesView = (function () {
         box.innerHTML = '';
       } else {
         var payload = state.payload;
-        box.innerHTML = '<div><strong>' + grouped(shown) + ' line' + (shown === 1 ? '' : 's') + '</strong> <span class="muted">of ' + grouped(state.rows.length) + '</span>' +
+        box.innerHTML = '<div><strong>' + grouped(shown) + (money ? ' activit' + (shown === 1 ? 'y' : 'ies') : ' line' + (shown === 1 ? '' : 's')) + '</strong>' + (money ? '' : ' <span class="muted">of ' + grouped(state.rows.length) + '</span>') +
           (state.loading ? ' <span class="muted">updating…</span>' : '') + (state.error ? ' <span class="err">' + escapeHtml(state.error) + '</span>' : '') + '</div>' +
-          '<div class="muted">' + escapeHtml(freshnessText(payload)) + '</div>' +
+          '<div class="muted">' + escapeHtml(money ? 'Guide updated ' + (Math.round((payload.age_ms || 0) / 1000) < 5 ? 'just now' : durationText(Math.round((payload.age_ms || 0) / 1000)) + ' ago') : freshnessText(payload)) + '</div>' +
           (payload.approximate || []).map(function (note) { return '<div class="approx">Approximation: ' + escapeHtml(note) + '</div>'; }).join('');
       }
     }
@@ -782,7 +1160,17 @@ var GuidesView = (function () {
         gaps.map(function (gap) { return '<li><b>' + escapeHtml(gap.method) + '</b> <span class="muted">' + escapeHtml(gap.reason) + '</span></li>'; }).join('') + '</ul></div>';
     }
 
+    function narrow() { return window.matchMedia('(max-width: 1100px)').matches; }
+
     function renderDetail() {
+      if (money) {
+        var picked = state.line ? state.rows.filter(function (candidate) { return candidate._key === state.line; })[0] : null;
+        var side = !!picked && !narrow();
+        el('layout').classList.toggle('has-detail', side);
+        el('detail').hidden = !side;
+        el('detail').innerHTML = side ? detailHtml(picked, kind) : '';
+        return;
+      }
       var row = state.line ? state.rows.filter(function (candidate) { return candidate._key === state.line; })[0] : null;
       el('layout').classList.toggle('has-detail', !!row);
       el('detail').hidden = !row;
@@ -792,7 +1180,49 @@ var GuidesView = (function () {
       });
     }
 
+    function renderTabs() {
+      var counts = { hour: 0, stock: 0 };
+      var rows = visibleRows(state.rows, { search: f.q, feasibility: judged() ? f.feas : '', feasibleFirst: false });
+      rows.forEach(function (row) { counts[isStockLot(row) ? 'stock' : 'hour']++; });
+      el('tabs').innerHTML = [['hour', 'Per hour'], ['stock', 'Use your stock']].map(function (tab) {
+        return '<button type="button" role="tab" class="tab' + (state.tab === tab[0] ? ' on' : '') + '" aria-selected="' + (state.tab === tab[0]) + '" data-tab="' + tab[0] + '">' + tab[1] +
+          ' <span class="muted">' + grouped(counts[tab[0]]) + '</span></button>';
+      }).join('') + (state.tab === 'stock' ? '<span class="tabnote muted">Recipes for items the bots already hold, not ranked per hour.</span>' : '');
+    }
+
+    function renderMoneyTable() {
+      var rows = shownRows();
+      var groups = groupRows(rows);
+      state.groups = groups;
+      var info = paginate(groups, state.page, PAGE_SIZE);
+      state.page = info.page;
+      var inline = narrow();
+      var html = moneyHeader() + '<tbody>';
+      var detailRow = function (row) {
+        return state.line === row._key && inline ? '<tr class="detailrow"><td colspan="5"><div class="inlinedetail">' + detailHtml(row, kind) + '</div></td></tr>' : '';
+      };
+      info.rows.forEach(function (group) {
+        var open = group.rows.length > 1 && (!!state.open[group.key] || group.rows.some(function (row) { return row._key === state.line; }));
+        html += groupLineHtml(group, open, state.line);
+        if (group.rows.length === 1) html += detailRow(group.head);
+        else if (open) group.rows.forEach(function (row) { html += variantLineHtml(row, group, state.line) + detailRow(row); });
+      });
+      if (!info.rows.length) {
+        var skeleton = [0, 1, 2, 3, 4, 5].map(function () { return '<tr><td class="left" colspan="5"><div class="skel"></div></td></tr>'; }).join('');
+        html += state.payload ? '<tr><td class="left muted" colspan="5">' + (state.rows.length ? 'Nothing matches the filters here.' : 'No activity') + '</td></tr>' : (state.pending ? '' : skeleton);
+      }
+      el('guide').innerHTML = html + '</tbody>';
+      renderTabs();
+      renderPager(info);
+      renderStatus(groups.length);
+      el('results').classList.toggle('stale', state.loading && !!state.payload);
+      el('feas').disabled = !judged();
+      var count = PROFILE_KEYS.filter(function (key) { return present(f[key]); }).length;
+      el('badge').textContent = count ? String(count) : '';
+    }
+
     function renderTable() {
+      if (money) return renderMoneyTable();
       var rows = shownRows();
       var cols = columns();
       var sorted = sorter ? sorter.sortedRows('guide', cols, rows) : rows;
@@ -829,6 +1259,14 @@ var GuidesView = (function () {
     // Page of the selected line in the current order (jump to it).
     function revealLine() {
       if (!state.line) return;
+      if (money) {
+        var line = state.rows.filter(function (row) { return row._key === state.line; })[0];
+        if (line) state.tab = isStockLot(line) ? 'stock' : 'hour';
+        var groups = groupRows(shownRows());
+        var at = groups.map(function (group) { return group.rows.some(function (row) { return row._key === state.line; }); }).indexOf(true);
+        if (at >= 0) state.page = Math.floor(at / PAGE_SIZE);
+        return;
+      }
       var index = currentSorted.map(function (row) { return row._key; }).indexOf(state.line);
       if (index >= 0) state.page = Math.floor(index / PAGE_SIZE);
     }
@@ -877,6 +1315,15 @@ var GuidesView = (function () {
     function select(key) {
       state.line = state.line === key ? null : key;
       syncUrl();
+      if (money) {
+        renderTable();
+        renderDetail();
+        if (state.line && narrow()) {
+          var open = document.querySelector('#guide tr.picked');
+          if (open && open.scrollIntoView) open.scrollIntoView({ block: 'nearest' });
+        } else if (state.line) el('detail').scrollTop = 0;
+        return;
+      }
       renderDetail();
       if (state.line) {
         var detail = el('detail');
@@ -912,13 +1359,42 @@ var GuidesView = (function () {
       syncUrl();
       load();
     };
+    function activate(line) {
+      var group = line.getAttribute('data-group');
+      if (group !== null) {
+        var expanded = line.getAttribute('aria-expanded') === 'true';
+        state.open[group] = !expanded;
+        if (expanded && state.line) {
+          var inside = state.groups.filter(function (entry) { return entry.key === group; })[0];
+          if (inside && inside.rows.some(function (row) { return row._key === state.line; })) { state.line = null; syncUrl(); }
+        }
+        renderTable();
+        renderDetail();
+      } else select(line.getAttribute('data-key'));
+    }
+    if (money) {
+      el('tabs').onclick = function (event) {
+        var button = event.target.closest ? event.target.closest('[data-tab]') : null;
+        if (!button) return;
+        state.tab = button.getAttribute('data-tab');
+        state.page = 0;
+        state.line = null;
+        syncUrl();
+        renderTable();
+        renderDetail();
+      };
+      var wide = window.matchMedia('(max-width: 1100px)');
+      var relayout = function () { if (state.payload) { renderTable(); renderDetail(); } };
+      if (wide.addEventListener) wide.addEventListener('change', relayout);
+    }
     el('guide').onclick = function (event) {
+      if (event.target.closest && event.target.closest('[data-act="close"]')) { select(state.line); return; }
       var line = event.target.closest ? event.target.closest('tr.line') : null;
-      if (line) select(line.getAttribute('data-key'));
+      if (line) activate(line);
     };
     el('guide').onkeydown = function (event) {
       var line = event.target.closest ? event.target.closest('tr.line') : null;
-      if (line && event.target === line && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); select(line.getAttribute('data-key')); }
+      if (line && event.target === line && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); activate(line); }
     };
     el('detail').onclick = function (event) {
       if (event.target.closest && event.target.closest('[data-act="close"]')) select(state.line);
@@ -943,7 +1419,7 @@ var GuidesView = (function () {
     feasibilityText: feasibilityText, xpText: xpText, number: number, routeText: routeText, routeHtml: routeHtml, freshnessText: freshnessText,
     retryDelay: retryDelay, paginate: paginate, stateFromQuery: stateFromQuery, stateToQuery: stateToQuery, decorate: decorate,
     grouped: grouped, spanText: spanText, coinsHtml: coinsHtml, amountHtml: amountHtml, columns: function (name, judgedNow) { return GUIDES[name].columns(judgedNow); },
-    detailHtml: detailHtml,
+    detailHtml: detailHtml, activityName: activityName, groupRows: groupRows, isStockLot: isStockLot, moneyBreakdown: moneyBreakdown,
   };
 })();
 

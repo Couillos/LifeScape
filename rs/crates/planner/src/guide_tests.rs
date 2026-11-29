@@ -180,13 +180,16 @@ fn full_market_counts_trips_waits_and_capital() {
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let covered = row(&rows, "smelt:steel_bar", Family::Market).extra_ticks_per_6000;
     assert!((covered - lots * trip).abs() < 1e-6, "covered: {covered} vs {}", lots * trip);
-    fixture.quotes.insert("iron_ore", Quote { price: 10.0, traded: true, median: 10.0, fills: 5, fill_units: 1e9, bids: Vec::new(), asks: vec![(10.0, 5.0)], claimed: 0.0 });
+    fixture.quotes.insert("iron_ore", Quote { price: 10.0, traded: true, median: 10.0, fills: 5, fill_units: 1e9, bids: Vec::new(), asks: vec![(10.0, 5.0)], claimed: 0.0, last_fill_age_secs: None });
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let market = row(&rows, "smelt:steel_bar", Family::Market);
     let extra = lots * (trip + 100.0);
     assert!((market.extra_ticks_per_6000 - extra).abs() < 1e-6, "{} vs {extra}", market.extra_ticks_per_6000);
     let raw = 5000.0 - 1000.0 - 200.0 * 12.0;
-    assert!((market.profit_6000 - raw * 6000.0 / (6000.0 + extra)).abs() < 1e-6, "{}", market.profit_6000);
+    // Only 5 iron ore rest on the asks: the row's volume is what they
+    // supply of its 200 (2026-11-29, `supply_share`).
+    assert!((market.profit_6000 - raw * 5.0 / 100.0).abs() < 1e-6, "{}", market.profit_6000);
+    assert!((market.supply_share - 5.0 / (100.0 * 6000.0 / (6000.0 + extra))).abs() < 1e-9, "{}", market.supply_share);
     assert!((market.prereqs.capital - (1000.0 + 2400.0) / lots).abs() < 1e-6, "one lot: {}", market.prereqs.capital);
     assert!(!market.prereqs.ironman);
 }
@@ -198,16 +201,17 @@ fn full_market_counts_trips_waits_and_capital() {
 fn chain_sums_upstream_ticks_and_compares_every_stage() {
     let mut fixture = Fixture::new();
     for (item, price) in [("iron_ore", 10.0), ("coal", 15.0)] {
-        fixture.quotes.insert(item, Quote { price, traded: true, median: price, fills: 5, fill_units: 500.0, bids: Vec::new(), asks: vec![(100.0, 1e9)], claimed: 0.0 });
+        fixture.quotes.insert(item, Quote { price, traded: true, median: price, fills: 5, fill_units: 500.0, bids: Vec::new(), asks: vec![(100.0, 1e9)], claimed: 0.0, last_fill_age_secs: None });
     }
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let chain = row(&rows, "smelt:steel_bar", Family::Chain);
     let ticks = 60.0 + 50.0 + 2.0 * 60.0;
     assert!((chain.profit_6000 - 50.0 * 6000.0 / ticks).abs() < 1e-6, "{}", chain.profit_6000);
-    let stage = |product: &str| chain.stages.iter().find(|stage| stage.product == product).unwrap_or_else(|| panic!("{product} stage"));
-    assert!((stage("iron_ore").profit_6000 - 1200.0).abs() < 1e-6);
-    assert!((stage("coal").profit_6000 - 1500.0).abs() < 1e-6);
-    assert!((stage("steel_bar").ticks_per_unit - ticks).abs() < 1e-6);
+    // Every stage carries its share of the profit and its time, once:
+    // the shares and the flows add up to the row's profit.
+    let staged: f64 = chain.stages.iter().map(|stage| stage.profit_6000).sum();
+    assert!((staged - chain.profit_6000).abs() < 1e-6, "stages {staged} vs {}", chain.profit_6000);
+    assert!((chain.stages.iter().map(|stage| stage.ticks_per_unit).sum::<f64>() - ticks).abs() < 1e-6);
     assert_eq!(chain.stages.last().map(|stage| stage.product.as_str()), Some("steel_bar"), "final stage last");
     let mining = chain.xp_6000.iter().find(|(skill, _)| skill == "mining").map(|(_, xp)| *xp).unwrap_or(0.0);
     assert!(mining > 0.0, "upstream XP rides the chain");
@@ -382,7 +386,7 @@ fn a_book_clamp_moves_the_price_of_its_own_units_only() {
     let mut fixture = Fixture::new();
     fixture.yields.insert("smith:iron_2h_sword", answer(&[("iron_2h_sword", "product", 100.0), ("iron_bar", "input", -300.0)], &[("product", "iron_2h_sword", 100.0)]));
     fixture.prices.insert("iron_bar", 20.0);
-    fixture.quotes.insert("iron_2h_sword", Quote { price: 5000.0, traded: true, median: 500.0, fills: 5, fill_units: 500.0, bids: vec![(5000.0, 1.0)], asks: Vec::new(), claimed: 0.0 });
+    fixture.quotes.insert("iron_2h_sword", Quote { price: 5000.0, traded: true, median: 500.0, fills: 5, fill_units: 500.0, bids: vec![(5000.0, 1.0)], asks: Vec::new(), claimed: 0.0, last_fill_age_secs: None });
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let sword = row(&rows, "smith:iron_2h_sword", Family::Recipe);
     let line = sword.flows.iter().find(|line| line.item == "iron_2h_sword").expect("sword line");
@@ -395,7 +399,7 @@ fn a_book_clamp_moves_the_price_of_its_own_units_only() {
     assert_eq!(sword.price_confidence, "thin");
     // Purchase: coal's median 15, cut to 5 by an ask for one unit: that
     // unit at 5, the rest up the asks (2026-11-16: never under an ask).
-    fixture.quotes.insert("coal", Quote { price: 5.0, traded: true, median: 15.0, fills: 5, fill_units: 500.0, bids: Vec::new(), asks: vec![(5.0, 1.0), (20.0, 1000.0)], claimed: 0.0 });
+    fixture.quotes.insert("coal", Quote { price: 5.0, traded: true, median: 15.0, fills: 5, fill_units: 500.0, bids: Vec::new(), asks: vec![(5.0, 1.0), (20.0, 1000.0)], claimed: 0.0, last_fill_age_secs: None });
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let market = row(&rows, "smelt:steel_bar", Family::Market);
     let coal = market.flows.iter().find(|line| line.item == "coal").expect("coal line");
@@ -412,7 +416,7 @@ fn a_book_clamp_moves_the_price_of_its_own_units_only() {
 #[test]
 fn thin_price_holds_for_the_traded_volume_only() {
     let mut fixture = Fixture::new();
-    fixture.quotes.insert("leather_chaps", Quote { price: 15411.0, traded: true, median: 15411.0, fills: 1, fill_units: 1.0, bids: vec![(400.0, 20.0)], asks: Vec::new(), claimed: 0.0 });
+    fixture.quotes.insert("leather_chaps", Quote { price: 15411.0, traded: true, median: 15411.0, fills: 1, fill_units: 1.0, bids: vec![(400.0, 20.0)], asks: Vec::new(), claimed: 0.0, last_fill_age_secs: None });
     fixture.npc.insert("leather_chaps", 50.0);
     let (one, many) = fixture.run(|engine| (engine.sale_at("leather_chaps", 1.0), engine.sale_at("leather_chaps", 300.0)));
     assert!((one.price - 15411.0).abs() < 1e-9, "the traded unit: {}", one.price);
@@ -442,7 +446,7 @@ fn thin_price_holds_for_the_traded_volume_only() {
 #[test]
 fn purchase_costs_at_least_the_best_ask() {
     let mut fixture = Fixture::new();
-    fixture.quotes.insert("coal", Quote { price: 7.0, traded: true, median: 7.0, fills: 5, fill_units: 50.0, bids: Vec::new(), asks: vec![(35.0, 1000.0)], claimed: 0.0 });
+    fixture.quotes.insert("coal", Quote { price: 7.0, traded: true, median: 7.0, fills: 5, fill_units: 50.0, bids: Vec::new(), asks: vec![(35.0, 1000.0)], claimed: 0.0, last_fill_age_secs: None });
     let bought = fixture.run(|engine| engine.buy_at("coal", 200.0));
     assert!((bought.price - 35.0).abs() < 1e-9 && bought.available, "{bought:?}");
     assert_eq!(bought.basis, crate::guide_model::PriceBasis::Book);
@@ -451,12 +455,12 @@ fn purchase_costs_at_least_the_best_ask() {
     let coal = market.flows.iter().find(|line| line.item == "coal").expect("coal line");
     assert!((coal.unit_price - 35.0).abs() < 1e-9, "the market row buys at the ask: {}", coal.unit_price);
     // Asks under the current price cost the current price.
-    fixture.quotes.insert("coal", Quote { price: 7.0, traded: true, median: 7.0, fills: 5, fill_units: 50.0, bids: Vec::new(), asks: vec![(5.0, 1000.0)], claimed: 0.0 });
+    fixture.quotes.insert("coal", Quote { price: 7.0, traded: true, median: 7.0, fills: 5, fill_units: 50.0, bids: Vec::new(), asks: vec![(5.0, 1000.0)], claimed: 0.0, last_fill_age_secs: None });
     let bought = fixture.run(|engine| engine.buy_at("coal", 200.0));
     assert!((bought.price - 7.0).abs() < 1e-9 && bought.basis == crate::guide_model::PriceBasis::Traded, "{bought:?}");
     // Past the asks' depth: the shop, else the current price (at least
     // the last ask walked), the availability a condition.
-    fixture.quotes.insert("coal", Quote { price: 7.0, traded: true, median: 7.0, fills: 5, fill_units: 50.0, bids: Vec::new(), asks: vec![(35.0, 10.0)], claimed: 0.0 });
+    fixture.quotes.insert("coal", Quote { price: 7.0, traded: true, median: 7.0, fills: 5, fill_units: 50.0, bids: Vec::new(), asks: vec![(35.0, 10.0)], claimed: 0.0, last_fill_age_secs: None });
     let bought = fixture.run(|engine| engine.buy_at("coal", 200.0));
     assert!(!bought.available && bought.priced && (bought.price - 35.0).abs() < 1e-9, "{bought:?}");
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
@@ -484,7 +488,9 @@ fn purchase_beyond_the_ask_depth_is_a_condition_not_a_block() {
     let market = row(&rows, "smelt:steel_bar", Family::Market);
     assert!(market.priced && market.profit_6000 != 0.0, "{market:?}");
     let coal = market.flows.iter().find(|line| line.item == "coal").expect("coal line");
-    assert!((coal.unit_price - 10.0).abs() < 1e-9 && coal.basis == crate::guide_model::PriceBasis::BookNone, "{coal:?}");
+    // The row's volume is what the single ask supplies (2026-11-29): its
+    // unit is bought at the ask, no price past the book is needed.
+    assert!((coal.unit_price - 10.0).abs() < 1e-9 && coal.basis == crate::guide_model::PriceBasis::Book && market.supply_limited(), "{coal:?}");
     assert!(why_not(market, &level(30)).contains("coal"), "one ask holds no lot");
     let mut holder = level(30);
     holder.held = vec![("coal".to_string(), 19.0), ("iron_ore".to_string(), 10.0)];
@@ -619,3 +625,7 @@ mod market_lot;
 
 #[path = "guide_magic_tests.rs"]
 mod magic;
+
+#[cfg(test)]
+#[path = "guide_truth_tests.rs"]
+mod truth;

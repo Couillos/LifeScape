@@ -63,6 +63,8 @@ pub(crate) fn money_line() -> MoneyRow {
         confidence: Confidence::default(),
         price_confidence: "traded",
         priced: true,
+        uncertain: false,
+        supply_share: 1.0,
     }
 }
 

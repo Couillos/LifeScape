@@ -17,7 +17,7 @@ use crate::guide_training::training_guide;
 #[test]
 fn current_price_holds_for_the_recent_fill_volume_only() {
     let mut fixture = Fixture::new();
-    fixture.quotes.insert("leather_cowl", Quote { price: 462.0, traded: true, median: 462.0, fills: 5, fill_units: 5.0, bids: vec![(30.0, 100.0)], asks: Vec::new(), claimed: 0.0 });
+    fixture.quotes.insert("leather_cowl", Quote { price: 462.0, traded: true, median: 462.0, fills: 5, fill_units: 5.0, bids: vec![(30.0, 100.0)], asks: Vec::new(), claimed: 0.0, last_fill_age_secs: None });
     fixture.npc.insert("leather_cowl", 10.0);
     let (five, eight, window) = fixture.run(|engine| (engine.sale_at("leather_cowl", 5.0), engine.sale_at("leather_cowl", 8.0), engine.sale_at("leather_cowl", 988.0)));
     assert!((five.price - 462.0).abs() < 1e-9 && five.basis == PriceBasis::Traded, "the traded volume: {five:?}");
@@ -51,7 +51,7 @@ fn current_price_holds_for_the_recent_fill_volume_only() {
 #[test]
 fn current_price_gives_no_purchase_depth() {
     let mut fixture = Fixture::new();
-    fixture.quotes.insert("coal", Quote { price: 15.0, traded: true, median: 15.0, fills: 5, fill_units: 5000.0, bids: Vec::new(), asks: vec![(10.0, 50.0)], claimed: 0.0 });
+    fixture.quotes.insert("coal", Quote { price: 15.0, traded: true, median: 15.0, fills: 5, fill_units: 5000.0, bids: Vec::new(), asks: vec![(10.0, 50.0)], claimed: 0.0, last_fill_age_secs: None });
     let (fifty, more) = fixture.run(|engine| (engine.buy_at("coal", 50.0), engine.buy_at("coal", 200.0)));
     assert!(fifty.available && (fifty.price - 15.0).abs() < 1e-9, "max(current price, ask): {fifty:?}");
     assert!(!more.available, "past the asks, no shop: not for sale: {more:?}");
