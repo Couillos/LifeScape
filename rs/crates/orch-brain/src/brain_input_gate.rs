@@ -12,8 +12,8 @@
 use lifescape_planner::method_way::method_way;
 
 /// Method families whose script consumes recipe inputs it never buys.
-const GATED_FAMILIES: [&str; 18] = [
-    "smelt", "smith", "cut", "string", "pottery", "spin", "jewelry", "curse", "teleport", "bananas", "enchant", "superheat", "telegrab", "fill", "runecraft", "craft", "fight", "cook",
+const GATED_FAMILIES: [&str; 19] = [
+    "smelt", "smith", "cut", "string", "pottery", "spin", "jewelry", "curse", "teleport", "bananas", "enchant", "superheat", "telegrab", "fill", "runecraft", "craft", "fight", "cook", "mix",
 ];
 
 /// Staves and the rune each pays (a held staff stands for its element).

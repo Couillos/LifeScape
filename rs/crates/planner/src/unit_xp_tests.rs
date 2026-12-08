@@ -60,3 +60,16 @@ fn combat_pays_by_damage_and_style() {
     assert_eq!(carrier_kinds("fight:magic/wind_strike/chickens", "magic"), &["damage", "cast"]);
     assert!(unit_xp("gather:woodcut/logs", "", "input", "logs", 1).is_empty(), "no carrier, no XP");
 }
+
+/// A dyed cape pays 2.5 Crafting (`dye_cape.rs2`), no level; mixing two
+/// dyes pays nothing (user 2026-12-07, dyeing capes).
+#[test]
+fn a_dyed_cape_pays_two_and_a_half_crafting() {
+    let cape = derived_xp("mix:blue_cape", "", &units(&[("product", "blue_cape", 4.0)]), 1);
+    assert_eq!(cape, vec![("crafting".to_string(), 10.0)]);
+    assert!(derived_xp("mix:greendye", "", &units(&[("product", "greendye", 4.0)]), 1).is_empty());
+    assert_eq!(crate::method_way::action_xp("mix:blue_cape"), Some(2.5));
+    assert_eq!(crate::method_way::action_xp("mix:greendye"), None);
+    assert_eq!(crate::ambition_catalog::method_skill("mix:blue_cape"), Some("crafting"));
+    assert_eq!(crate::ambition_catalog::method_skill("mix:greendye"), None);
+}

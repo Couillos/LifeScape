@@ -70,15 +70,38 @@ pub fn npc_volume_value(item: &str) -> Option<(f64, ShopNeed)> {
         .map(|(value, _, need)| (value as f64, need))
 }
 
+/// True when the only ways to `item` are shop sales and its dialogue
+/// seller's own service rows (Wyson's woad: the dump lists his haggle
+/// dialogue as a harvest and as scripts beside the sale itself).
+fn npc_only(item: &str, sellers: &[&lifescape_gamedata::dialogue_shops::DialogueShop]) -> bool {
+    use lifescape_gamedata::obtain::WayKind;
+    !sellers.is_empty()
+        && lifescape_gamedata::obtain::ways(item).iter().all(|way| {
+            matches!(way.kind, WayKind::Shop | WayKind::Dialogue | WayKind::Note)
+                || (matches!(way.kind, WayKind::Harvest | WayKind::Script) && sellers.iter().any(|seller| way.detail.contains(seller.npc.trim_end_matches("_the_gardener"))))
+        })
+}
+
 /// What the reachable F2P shops sell of `item` in one window
 /// (`WINDOW_TICKS`): (unit price, units, condition) steps cheapest first
 /// (Q7, finite stock §2, a conditioned shop with its condition). Empty
 /// unless a shop alone yields the object in F2P (`npc_volume_value`).
 pub fn shop_window(item: &str) -> Vec<(f64, f64, ShopNeed)> {
-    if !lifescape_gamedata::obtain::shop_only_f2p(item) {
+    let sellers = lifescape_gamedata::dialogue_shops::allowed(item);
+    if !lifescape_gamedata::obtain::shop_only_f2p(item) && !npc_only(item, &sellers) {
         return Vec::new();
     }
-    lifescape_gamedata::shop_buy::purchase_steps(item, lifescape_planner::guide_model::WINDOW_TICKS as i64).into_iter().map(|step| (step.price as f64, step.units as f64, shop_need(step.quest.as_deref(), step.quest_points))).collect()
+    let window = lifescape_planner::guide_model::WINDOW_TICKS as i64;
+    let mut steps: Vec<(f64, f64, ShopNeed)> = lifescape_gamedata::shop_buy::purchase_steps(item, window).into_iter().map(|step| (step.price as f64, step.units as f64, shop_need(step.quest.as_deref(), step.quest_points))).collect();
+    // A dialogue sale (Wyson's woad leaves, user 2026-12-07) is a shop of
+    // its own: `per_talk` units per conversation, as many conversations as
+    // one window holds, no condition.
+    for seller in sellers {
+        let talks = (window as f64 / lifescape_planner::bid_npc::TALK_TICKS).floor();
+        steps.push((seller.cost as f64 / seller.per_talk.max(1) as f64, talks * seller.per_talk.max(1) as f64, shop_need(None, 0)));
+    }
+    steps.sort_by(|left, right| left.0.total_cmp(&right.0));
+    steps
 }
 
 /// The engine's quote of the object `item` (debug name; D12,
@@ -472,6 +495,12 @@ pub fn money_value(row: &MoneyRow, bot: Option<&BotState>) -> Value {
             ),
         ),
         ("routes", Value::Arr(row.routes.iter().map(route_value).collect())),
+        (
+            "simpler",
+            row.simpler.as_ref().map_or(Value::Null, |plan| {
+                object(vec![("method", str_value(&plan.method)), ("product", str_value(&plan.product)), ("display", str_value(&crate::rates_names::display_of(&plan.product))), ("profit_6000", Value::Float(plan.profit_6000))])
+            }),
+        ),
         ("confidence", confidence_value(&row.confidence)),
         ("price_confidence", str_value(row.price_confidence)),
         ("uncertain", Value::Bool(row.uncertain)),

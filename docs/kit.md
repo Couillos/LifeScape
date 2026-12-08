@@ -551,6 +551,18 @@ l'arme du bot.
   porté, sans le reste du `--want`).
 - `produce` atelier PNJ hors de vue : marche jusqu'à son apparition la plus
   proche (dump) puis le cherche à nouveau (teinture chez Aggie).
+- `produce` service PNJ direct (2026-12-07) : Aggie dit sa réplique AVANT de
+  prendre les ingrédients ; l'attente de consommation continue la page au
+  lieu de conclure à un délai dépassé puis de recliquer sans ingrédient.
+  Avant, toutes les teintures échouaient (« dyeing consumed nothing » : 12
+  échecs et 12 blocages, aucune teinture faite depuis le 2026-11-19).
+  Mesure `admin` : 2 guèdes → 1 teinture bleue, chargement fini.
+- `mix` (2026-12-07) : teinture sur cape rouge (jamais une cape d'une autre
+  couleur que le bot garde) ou teinture sur teinture, une utilisation par
+  pièce, sans interface ; un intrant manquant bloque par son nom. Mesure
+  `admin` : « You dye the red cape blue. », chargement fini.
+- `dialogue_buy` : un achat compte en conversations (`per_talk`, Wyson 2
+  feuilles pour 20 pièces) pour la réserve de pièces.
 
 ## Transferts banque et attente d'action (2026-11-16)
 

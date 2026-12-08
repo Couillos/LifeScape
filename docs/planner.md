@@ -833,6 +833,44 @@ banque à portée), `telegrab:wine_of_zamorak` (magie 33), `superheat:`
 banque). Les voies de sort brûlent leurs runes. Achats en dialogue : jambe
 `dialogue:buy` (voir « Achats en dialogue »).
 
+Teinture des capes et mélange des teintures (2026-12-07, utilisateur « les
+bots doivent pouvoir teindre les capes s'ils en ont envie ou si ça rapporte
+de la thune ») : `mix:<produit>` pour les 9 recettes objet-sur-objet du
+dump (`config_recipes`, genres `dye_cape` et `mix`, voies `WayKind::Mix`).
+Une teinture sur une cape d'une AUTRE couleur donne la cape de sa couleur
+(2,5 XP d'artisanat, aucun niveau, `dye_cape.rs2`) ; deux primaires donnent
+la secondaire (orange, verte, violette, sans XP). Le planner compte une cape
+rouge (2 pièces chez les fripiers de Varrock) ; la ligne rouge + teinture
+rouge du dump (sans effet en jeu) n'est pas une voie. Chaque voie porte
+artisanat 1 pour que les producteurs la pèsent (`bid_response::make_cost`).
+Avant, ces voies existaient pour le plan d'équipement (cape bleue
+« obtenable ») mais aucune méthode ne les jouait : 54 bots ont tenu une
+offre sur la cape bleue pendant dix jours sans qu'aucune ne soit faite.
+La guède (teinture bleue) s'achète à Wyson, parc de Falador : 2 feuilles
+pour 20 pièces par conversation (`dialogue_shops`, champ `per_talk`) ;
+avant, aucun bot ne pouvait l'acheter.
+
+Coût des producteurs (2026-12-07, `bid_npc`) : un intrant se chiffrait
+seulement en stock, au prix demandé sur le marché ou fabriqué par une voie
+à compétence ; une cape rouge de magasin, une guède de Wyson ou une teinture
+d'Aggie (service sans niveau) n'avaient « aucun coût », et aucun bot ne
+pouvait chiffrer une cape teinte (`bid-why` : « inputs with no cost:
+red_cape,bluedye »). Un intrant se chiffre maintenant aussi à l'achat en
+magasin (prix serveur, porte de points de quête, site sûr pour son niveau
+de combat, trajet jusqu'au lieu de travail) et à l'achat en dialogue
+(conversations de `per_talk` unités, 12 ticks chacune, estimation), en
+concurrence avec le marché et la fabrication au plus petit total (règle
+« le magasin puis le marché ») ; jamais un plancher ni une fourchette de
+prix, et jamais pour l'objet vendu lui-même (revente de magasin : le teneur
+de marché s'en charge). Un service PNJ sans niveau avec intrants (`dye:`,
+`tan:`) est une voie de fabrication, frais compris (5 pièces chez Aggie).
+Mesure live (`bid-why`, 08:19 UTC) : une cape bleue = 27 pièces + 18 ticks
+(cape rouge du fripier, teinture d'Aggie, guède de Wyson), contre des
+offres à 4 267 : ~11 pièces par tick ; le lot est borné par les 4 capes
+rouges du stock du fripier. Le guide d'argent ouvre aussi une fenêtre
+d'achat en dialogue (guède à 10 pièces) quand le vendeur est la seule
+source.
+
 Achats en dialogue (2026-11-13, `gamedata::dialogue_shops`) : PNJ qui
 vendent par leur dialogue, réponses lues dans les scripts serveur (Karim
 et ses kébabs, le marchand de soie, Baraek et ses fourrures, la serveuse
@@ -1593,6 +1631,7 @@ Blocages attendus en retour (`Blocked: missing …`, compris par `record_block_f
 | `fire:<bûches>` | `firemaking` | `<bûches>` | `--level firemaking N` ; briquet porté |
 | `bury:<os>` | `bury_loot` | `<os>` (`bones`, `big_bones`) | `--level prayer N` (retire les os en banque, enterre, recommence) |
 | `dye:<teinture>` | `dye` | `<teinture>` (`yellowdye`…) | `--want`, `--site` (Aggie) |
+| `mix:<produit>` | `mix` | `<produit>` (`blue_cape`, `greendye`…) | `--want` ; cape teinte depuis une cape rouge seulement, teinture secondaire depuis deux primaires |
 | `ground:<objet>` | `ground_pickup` | `<objet>` | `--want`, `--site` (apparition choisie) (ne ramasse que cet objet) |
 | `telegrab:wine_of_zamorak` | `telegrab_wine` | — | `--want`, `--site` |
 | `pick:<champ>` / `gather:wheat/<r>` | `picking` | `<champ>` | `--want` |

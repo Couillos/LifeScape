@@ -198,3 +198,47 @@ fn a_want_carries_its_relative_uplift() {
         assert!(want.uplift > 0.0 && want.uplift <= 1.0, "{want:?}");
     }
 }
+
+/// User 2026-12-04: the rune platebody (smithing 99) is orderable once a
+/// fleet smith stands within the reach window, not before.
+#[test]
+fn a_piece_is_orderable_within_reach_of_the_fleet_best() {
+    use super::orderable;
+    let smith = |level: i64| move |skill: &str| if skill == "smithing" { level } else { 1 };
+    assert!(orderable("rune_platebody", &smith(89)), "99 is 10 above 89");
+    assert!(!orderable("rune_platebody", &smith(88)));
+    assert!(orderable("mithril_full_helm", &smith(68)), "obtainable now is orderable too");
+    assert!(!orderable("no_such_piece_anywhere", &smith(99)), "no production way");
+}
+
+const MAGE: [(&str, i64); 7] = [("attack", 83), ("defence", 83), ("strength", 83), ("hitpoints", 83), ("magic", 75), ("ranged", 1), ("prayer", 71)];
+
+/// Live 2026-12-04 (lily_north): a mage wearing the amulet of magic was
+/// planned an amulet of defence every minute (the combat model liked it)
+/// while the equip script wears, and `kept_gear` keeps, the flat style
+/// best: the plan never wants a piece the flat score ranks below the
+/// one held.
+#[test]
+fn a_mage_in_its_amulet_of_magic_wants_no_other_amulet() {
+    let owned = vec!["amulet_of_magic".to_string(), "magic_staff".to_string()];
+    let wants = plan_gear(Style::Magic, &MAGE, &[], &owned, 1_000_000, &alch_price);
+    assert!(!names(&wants).contains(&"amulet_of_defence"), "{:?}", names(&wants));
+}
+
+/// Same loop in melee (frank_shaw): holding the amulet of defence (flat
+/// best), the plan asked for an amulet of strength that the equip script
+/// would not wear and the sales pass would list.
+#[test]
+fn a_fighter_wearing_the_flat_best_amulet_wants_no_other() {
+    let owned = vec!["amulet_of_defence".to_string(), "iron_dagger".to_string()];
+    let wants = plan_gear(Style::Melee, &MAGE, &[], &owned, 1_000_000, &alch_price);
+    assert!(!names(&wants).contains(&"amulet_of_strength"), "{:?}", names(&wants));
+    // Every piece the plan wants beats the held one on the flat score the
+    // equip script and `kept_gear` use (the melee weapon excepted).
+    let held = |slot: i64| owned.iter().filter_map(|n| lifescape_gamedata::equipment::by_name(n)).find(|e| e.wearpos == slot);
+    for want in wants.iter().filter(|want| want.wearpos != WEAPON) {
+        let piece = lifescape_gamedata::equipment::by_name(&want.item).unwrap();
+        let current = held(want.wearpos).map_or(0, |h| lifescape_gamedata::gear::score(&h, Style::Melee));
+        assert!(lifescape_gamedata::gear::score(&piece, Style::Melee) > current, "{} does not beat the held piece", want.item);
+    }
+}

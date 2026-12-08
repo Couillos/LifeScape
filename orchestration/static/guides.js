@@ -738,11 +738,26 @@ var GuidesView = (function () {
     return '<span title="' + escapeHtml(xpText(row.xp_6000)) + '">' + skillWithIcon(entries[0][0], entries[0][0] + ' ' + number(entries[0][1])) + more + '</span>';
   }
 
+  // Chain rows: what the later steps add over the best simpler plan (one
+  // of the chain's own sources sold at its own stage); null when the row
+  // carries none (other families, older guide versions).
+  function simplerGain(row) {
+    var plan = row && row.simpler;
+    if (!plan || row.priced === false || isMissing(plan.profit_6000) || isMissing(row.profit_6000)) return null;
+    return row.profit_6000 - plan.profit_6000;
+  }
+
+  function simplerNote(row) {
+    var gain = simplerGain(row);
+    if (gain === null) return '';
+    return ' <span class="muted small" title="What the later steps add to the same work sold at its own stage">' + (gain >= 0 ? '+' : '-') + grouped(Math.abs(Math.round(gain))) + '/h over ' + escapeHtml(activityName(row.simpler.method)) + ' alone</span>';
+  }
+
   function activityCell(row, group, sub) {
     var tag = FAMILY_TAGS[row.family];
     if (sub) return '<span class="vlabel">' + escapeHtml(row._vlabel || 'Standard') + '</span>';
     var name = group && group.rows.length > 1 ? activityName(row.method) : rowName(row);
-    return '<b>' + escapeHtml(name) + '</b>' + (tag ? ' <span class="muted tag">' + escapeHtml(tag) + '</span>' : '');
+    return '<b>' + escapeHtml(name) + '</b>' + (tag ? ' <span class="muted tag">' + escapeHtml(tag) + '</span>' : '') + simplerNote(row);
   }
 
   function lineCells(row, left) {
@@ -921,6 +936,11 @@ var GuidesView = (function () {
       html += '<h3>You get <span class="muted">per hour</span></h3>' + (parts.get.length ? itemTable(parts.get, 1) : parts.minorGet.length ? '' : '<div class="muted">Nothing priced.</div>') + minorHtml(parts.minorGet, 1);
       var profit = row.profit_6000;
       html += '<div class="total"><span>Profit / hour = get − spend</span><span class="eq">' + coinsHtml(profit, row) + ' <span class="muted">= ' + grouped(Math.round(parts.getTotal)) + ' − ' + grouped(Math.round(parts.spendTotal)) + '</span></span></div>';
+      var gain = simplerGain(row);
+      if (gain !== null) {
+        var what = row.simpler.display || plain(row.simpler.product);
+        html += '<div class="muted small">Over ' + escapeHtml(activityName(row.simpler.method)) + ' alone, selling ' + escapeHtml(what) + ': <span class="' + (gain > 0 ? 'up' : gain < 0 ? 'down' : '') + '">' + (gain >= 0 ? '+' : '-') + grouped(Math.abs(Math.round(gain))) + '</span> / hour (what the later steps add).</div>';
+      }
       if (Math.abs(parts.getTotal - parts.spendTotal - profit) > 2) {
         html += '<div class="muted small">The lines above do not add up to the profit: this guide version does not list every step of the chain.</div>';
       }

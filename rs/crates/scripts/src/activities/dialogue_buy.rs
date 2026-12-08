@@ -59,7 +59,9 @@ pub fn run_dialogue_buy(bot: &mut Bot, args: &[String]) -> ScriptResult {
     let item_id = obj_id(bot, &item)?;
     let coins = obj_id(bot, "coins")?;
     let reserve = if bot.allow_paid { bot.fare_reserve } else { 0 };
-    let budget = shop.cost as u32 * want + reserve;
+    // One conversation hands over `per_talk` units (Wyson: 2 woad leaves).
+    let talks_for = |units: u32| lifescape_planner::dialogue_site::talks(i64::from(units), shop.per_talk) as u32;
+    let budget = shop.cost as u32 * talks_for(want) + reserve;
     let carried = pack_total(bot, coins);
     if carried < budget {
         let keep: Vec<u16> = pack_slots(bot).iter().map(|(_, (held, _))| *held).collect();
@@ -69,7 +71,7 @@ pub fn run_dialogue_buy(bot: &mut Bot, args: &[String]) -> ScriptResult {
             return Err(ScriptError::Blocked { missing: vec![format!("coins:{budget}")] });
         }
     }
-    bot.log(&format!("dialogue_buy: {want} {item} from {} at ({},{}) for {} coins each", shop.npc, spawn.0, spawn.1, shop.cost));
+    bot.log(&format!("dialogue_buy: {want} {item} from {} at ({},{}) for {} coins a talk ({} each)", shop.npc, spawn.0, spawn.1, shop.cost, shop.per_talk));
     let mut bought = 0u32;
     let mut dry = 0u32;
     // A market pause banks the coins at Varrock (`kit::site::
@@ -82,7 +84,7 @@ pub fn run_dialogue_buy(bot: &mut Bot, args: &[String]) -> ScriptResult {
         if pack_total(bot, coins) < shop.cost as u32 + reserve && crate::kit::site::reload_after_pause(pauses_at_load, bot.pauses_done, restarts) {
             restarts += 1;
             pauses_at_load = bot.pauses_done;
-            let short = (shop.cost as u32 * (want - bought) + reserve).saturating_sub(pack_total(bot, coins));
+            let short = (shop.cost as u32 * talks_for(want - bought) + reserve).saturating_sub(pack_total(bot, coins));
             bot.warn(&format!("dialogue_buy: a market pause banked the coins, fetching {short} at {}", lifescape_sdk::logline::pos_lxz(bot.position())));
             let keep: Vec<u16> = pack_slots(bot).iter().map(|(_, (held, _))| *held).collect();
             let bank = crate::kit::bank::nearest_bank(bot)?;
@@ -90,7 +92,7 @@ pub fn run_dialogue_buy(bot: &mut Bot, args: &[String]) -> ScriptResult {
         }
         if pack_total(bot, coins) < shop.cost as u32 + reserve {
             bot.warn(&format!("dialogue_buy: out of coins after {bought} {item}"));
-            return Err(ScriptError::Blocked { missing: vec![format!("coins:{}", shop.cost as u32 * (want - bought))] });
+            return Err(ScriptError::Blocked { missing: vec![format!("coins:{}", shop.cost as u32 * talks_for(want - bought))] });
         }
         if free_slots(bot) == 0 && pack_total(bot, item_id) > 0 {
             let bank = crate::kit::bank::nearest_bank(bot)?;

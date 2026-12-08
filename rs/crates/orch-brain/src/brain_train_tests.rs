@@ -89,6 +89,8 @@ fn money_line() -> MoneyRow {
         priced: true,
         uncertain: false,
         supply_share: 1.0,
+        simpler: None,
+        make_cost: None,
     }
 }
 

@@ -27,7 +27,7 @@ pub fn stock_inputs(method: &str) -> Option<Vec<(String, i64)>> {
     let (_, way) = crate::method_way::method_way(method)?;
     // A recipe, a spell or a service on an object (tanning, filling,
     // milking, dyeing); never a gather, a drop or a pickup.
-    if !matches!(way.kind, WayKind::Make | WayKind::Spell | WayKind::Harvest) {
+    if !matches!(way.kind, WayKind::Make | WayKind::Spell | WayKind::Harvest | WayKind::Mix) {
         return None;
     }
     let inputs: Vec<(String, i64)> = way.inputs.into_iter().filter(|(item, _)| crate::method_rate_units::input_cause(item) == "input").map(|(item, units)| (item, units.max(1))).collect();
@@ -76,7 +76,7 @@ mod tests {
     /// none.
     #[test]
     fn stock_methods_cover_every_transformation() {
-        for method in ["cook:trout", "smelt:iron_bar", "smith:bronze_scimitar", "spin:ball_of_wool", "craft:leather_gloves", "tan:cow_hide", "pottery:pot_unfired", "cut:sapphire", "jewelry:gold_ring", "string:unstrung_gold_amulet", "runecraft:airrune", "fill:jug_empty", "dye:reddye", "superheat:iron_bar", "enchant:strung_sapphire_amulet"] {
+        for method in ["cook:trout", "smelt:iron_bar", "smith:bronze_scimitar", "spin:ball_of_wool", "craft:leather_gloves", "tan:cow_hide", "pottery:pot_unfired", "cut:sapphire", "jewelry:gold_ring", "string:unstrung_gold_amulet", "mix:blue_cape", "runecraft:airrune", "fill:jug_empty", "dye:reddye", "superheat:iron_bar", "enchant:strung_sapphire_amulet"] {
             assert!(stock_inputs(method).is_some_and(|inputs| !inputs.is_empty()), "{method}");
         }
         assert_eq!(stock_inputs("superheat:iron_bar"), Some(vec![("iron_ore".to_string(), 1)]), "runes are no stock");

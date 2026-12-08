@@ -31,9 +31,14 @@
 //!   nothing (§3.6 credibility, C5);
 //! - an Iron (no market) plans only the pieces an NPC shop sells (D-A,
 //!   `shop_only`), priced at the shop, and files them as steps;
-//! - a market bot plans only pieces obtainable NOW (user 2026-11-18,
-//!   `obtainable_now`: a resting ask, an open shop, a way a fleet bot has
-//!   the level for), never a tier nobody sells or can make.
+//! - a market bot plans steps only for pieces obtainable NOW (user
+//!   2026-11-18, `obtainable_now`: a resting ask, an open shop, a way a
+//!   fleet bot has the level for). Exception (user 2026-12-04,
+//!   `brain_gear_orders`): a slot the plan leaves uncovered may ORDER a
+//!   better piece nobody makes yet when a fleet maker can reach its level
+//!   (`gear_plan::orderable`, same reach as a producer's buy orders): a
+//!   standing bid with the coins the plan leaves over, never a step, held
+//!   per combat style (a goal of another style keeps them wanted).
 //!
 //! Tools are the permanent kit's (`brain_tool_shop`, steps through
 //! `file_step`: same cooldown, same no-ban rule); smithed-only axe tiers
@@ -272,6 +277,14 @@ fn cancel_order(service: &crate::market_service::MarketService, account: &str, o
 /// other motives (arbitrage, stock, need: 1 818 of 2 501 live
 /// "not wanted by the gear plan" cancels were arbitrage bids the plan
 /// never owned), what the graph's own obtains want, and tools.
+/// Items of the account's resting gear bids: the book, which a daemon
+/// restart keeps (the held plans it empties).
+fn resting_gear_bids(job: &Job, deps: &crate::brain_deps::BrainDeps) -> Vec<String> {
+    let Some(service) = deps.market.clone() else { return Vec::new() };
+    let rows = service.read_store().account_orders(&job.account).unwrap_or_default();
+    rows.iter().filter(|row| cancellable(row) && row.motive == crate::market_lineage::GEAR).filter_map(|row| name_of(row.item_id)).collect()
+}
+
 fn cancel_stale_bids(job: &Job, life: &Life, wanted: &[String], deps: &crate::brain_deps::BrainDeps) {
     let Some(service) = deps.market.clone() else { return };
     let spared = crate::brain_wishlist::wanted_names(life);
@@ -479,9 +492,23 @@ pub(crate) fn gear_pass(job: &Job, life: &mut Life, live: &Value, deps: &crate::
         if gear_weapon(item) { gear_smith::weighed_price(item, smithing, market, &held, &bar_price) } else { market }
     };
     let plan = |budget: i64| gear_plan::plan_gear_from(style, &levels, &quests, &owned, budget, &weapon_price, &allowed);
-    let wants = crate::brain_gear_hold::held_wants(&job.account, budget, now_tick, &signature, &plan);
-    let wanted: Vec<String> = wants.iter().map(|want| want.item.clone()).collect();
+    let mut wants = crate::brain_gear_hold::held_wants(&job.account, budget, now_tick, &signature, &plan);
+    let order_plan = |order_budget: i64, order_allowed: &dyn Fn(&str) -> bool| gear_plan::plan_gear_from(style, &levels, &quests, &owned, order_budget, &weapon_price, order_allowed);
+    let reachable = |item: &str| gear_plan::orderable(item, &|skill| crate::brain_gear_fleet::best(skill, now));
+    let obtainable = |item: &str| obtainable_now(service.as_ref(), item, &quests, now);
+    let order_key = crate::brain_gear_orders::order_key(&job.account, style_name(style));
+    let mut orders = crate::brain_gear_orders::order_wants(&order_key, &wants, budget, now_tick, &signature, &order_plan, &obtainable, &reachable);
+    let resting = resting_gear_bids(job, deps);
+    let planned = |item: &str| gear_plan::candidates(style).iter().any(|piece| piece.item == item && !(style == Style::Ranged && piece.wearpos == lifescape_gamedata::gear::SHIELD));
+    let expected = |item: &str| expected_price(service.as_ref(), item);
+    let kept_orders = crate::brain_gear_orders::kept_orders(&resting, &orders, &planned, &obtainable, &reachable, &expected);
+    orders.extend(kept_orders);
+    // One gear budget for every piece bid (main plan, orders of every style).
+    let pot = crate::brain_gear_hold::smoothed_budget(&job.account).unwrap_or(budget);
+    crate::brain_gear_orders::one_budget(&mut wants, &mut orders, pot);
+    let wanted: Vec<String> = wants.iter().chain(orders.iter()).map(|want| want.item.clone()).collect();
     cancel_stale_bids(job, life, &wanted, deps);
+    changed |= place_orders(job, &orders, crate::brain_gear_orders::order_budget(budget, &wants), service.as_ref());
     let stepping = crate::brain_wishlist::wanted_names(life);
     for want in &wants {
         if stepping.contains(&want.item) {
@@ -522,6 +549,26 @@ pub(crate) fn gear_pass(job: &Job, life: &mut Life, live: &Value, deps: &crate::
         }
     }
     changed
+}
+
+/// Standing bids for the gear orders (`brain_gear_orders`): a bid only.
+fn place_orders(job: &Job, orders: &[gear_plan::GearWant], order_budget: i64, service: Option<&std::sync::Arc<crate::market_service::MarketService>>) -> bool {
+    let Some(service) = service else { return false };
+    for want in orders {
+        let Some(id) = obj_id(&want.item) else { continue };
+        match crate::market_reprice::keep_bid_from(service, &job.account, id, 1, want.expected, want.ceiling, crate::market_lineage::GEAR) {
+            Ok(crate::market_reprice::StandingBid::Placed { price, .. }) => crate::logln!(
+                "brain {}: gear {} ordered @ {price} (expected {}, ceiling {}, budget {order_budget}): nobody makes it yet, a fleet maker can reach its level",
+                job.account,
+                want.item,
+                want.expected,
+                want.ceiling
+            ),
+            Ok(crate::market_reprice::StandingBid::Kept { .. }) => {}
+            Err(error) => crate::logln!("brain {}: gear {} order refused: {error}", job.account, want.item),
+        }
+    }
+    false
 }
 
 #[cfg(test)]

@@ -546,6 +546,12 @@ fn way_of(item: &str, source: ItemSource) -> Option<Way> {
         }
         ItemSource::Mix { kind, inputs } => {
             let mut way = Way::new(WayKind::Mix, kind);
+            // Crafting 1 on every Mix way: the server asks no level, but the
+            // producers' scorer (`bid_response::make_cost`) only weighs
+            // skilled recipe ways, and a dyed cape pays 2.5 Crafting XP
+            // (`dye_cape.rs2` `stat_advance(crafting, 25)`; mixing two dyes
+            // pays none, `method_way::action_xp`).
+            way.skill = Some(("crafting".to_string(), 1));
             way.inputs = inputs.into_iter().map(|input| (input, 1)).collect();
             way
         }

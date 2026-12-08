@@ -2,7 +2,9 @@
 //! paliers et quotas calculés au lieu des listes écrites à la main").
 //! A ladder is derived from the game data the planner already reads:
 //! - a producer kind (woodcutter, fisher, miner, cook, crafter, smith,
-//!   runecrafter) climbs its skill by rungs of `RUNG_STEP` levels to 99;
+//!   runecrafter) climbs its skill by rungs of `RUNG_STEP` levels, rungs 10
+//!   to 90 (`rung_levels`); past 90 only a buy order raises a producer
+//!   (user rule 2026-11-19 D3);
 //!   each rung offers the products the skill opened in the last
 //!   `FRESH_WINDOW` levels (else the best ones it makes), every one a
 //!   production leg of that skill (`obtain_legs::production_legs`), and a

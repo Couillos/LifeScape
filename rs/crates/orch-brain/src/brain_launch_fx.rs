@@ -168,8 +168,8 @@ impl Fx for LiveFx<'_> {
         keep.extend(crate::brain_gear::ladder_keep(job, life, live));
         // A tool of a better line of a skill it trains (user 2026-11-24).
         keep.extend(crate::brain_line_tools::keep_for(life, live, deps));
-        // A caster's alchemy stock and runes (2026-11-15).
-        keep.extend(crate::brain_alch::alch_keep(life, live, deps));
+        // A caster's alchemy stock and its runes and staff BY NAME, whatever the quantity: the janitor never drops nor NPC-sells a rune stack (one bank slot); only the market seller releases the surplus above the reservation (user 2026-12-01).
+        keep.extend(crate::brain_alch::alch_keep_with_means(life, live, deps));
         // A quoting maker's slice is its trade (Q6): never sold nor
         // dropped by the janitor (its NPC dumps ride `--shopsell`).
         keep.extend(crate::market_maker::slice_names(life));

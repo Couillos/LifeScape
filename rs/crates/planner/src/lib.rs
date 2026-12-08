@@ -26,6 +26,7 @@ pub mod bid_release;
 pub mod ambition_reserve;
 pub mod bid_trade;
 pub mod bid_response;
+pub mod bid_npc;
 pub mod scan_memo;
 pub mod bans_scope;
 pub mod catalog;

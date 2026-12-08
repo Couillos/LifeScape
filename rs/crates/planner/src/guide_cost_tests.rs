@@ -33,6 +33,8 @@ fn bronze(family: Family, bars: f64, cost: f64, priced: bool) -> MoneyRow {
         priced,
         uncertain: false,
         supply_share: 1.0,
+        simpler: None,
+        make_cost: None,
     }
 }
 

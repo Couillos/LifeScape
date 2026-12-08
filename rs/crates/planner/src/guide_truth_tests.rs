@@ -19,9 +19,19 @@ fn assert_backed(row: &MoneyRow) {
     assert!((row.revenue_6000 - row.cost_6000 - row.profit_6000).abs() <= 1.0, "{} {:?}: revenue - cost", row.method, row.family);
 }
 
+/// A dear steel bar and coal asks at 100: smelting adds value over mining
+/// alone (the chain is a row, 2026-12-01) and the market line stays poor,
+/// so D17 keeps the mining price and the chain farms its coal.
+fn dear_bar_fixture() -> Fixture {
+    let mut fixture = Fixture::new();
+    fixture.prices.insert("steel_bar", 200.0);
+    fixture.quotes.insert("coal", Quote { price: 15.0, traded: true, median: 15.0, fills: 5, fill_units: 500.0, asks: vec![(100.0, 1e9)], ..Quote::default() });
+    fixture
+}
+
 #[test]
 fn every_priced_row_of_the_fixtures_is_backed_by_its_flows() {
-    let fixture = Fixture::new();
+    let fixture = dear_bar_fixture();
     for at in [30, 99] {
         let (rows, _) = fixture.run(|engine| money_guide(engine, &level(at)));
         assert!(rows.iter().any(|row| row.family == Family::Chain), "a chain row is checked");
@@ -30,7 +40,7 @@ fn every_priced_row_of_the_fixtures_is_backed_by_its_flows() {
         }
     }
     // A limited supply keeps the invariant (flows scaled with the row).
-    let mut limited = Fixture::new();
+    let mut limited = dear_bar_fixture();
     limited.quotes.insert("iron_ore", Quote { price: 10.0, traded: true, median: 10.0, fills: 5, fill_units: 1e9, asks: vec![(10.0, 5.0)], ..Quote::default() });
     let (rows, _) = limited.run(|engine| money_guide(engine, &level(30)));
     for row in &rows {
@@ -40,7 +50,7 @@ fn every_priced_row_of_the_fixtures_is_backed_by_its_flows() {
 
 #[test]
 fn a_chain_lists_every_stage_item_with_its_stage() {
-    let fixture = Fixture::new();
+    let fixture = dear_bar_fixture();
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let chain = row(&rows, "smelt:steel_bar", Family::Chain);
     assert!(chain.flows.iter().any(|line| line.item == "steel_bar" && line.stage.is_empty() && line.value_6000 > 0.0), "{:?}", chain.flows);
@@ -92,6 +102,8 @@ fn shared_farm_unit() -> ChainUnit {
         gaps: Vec::new(),
         routes: Vec::new(),
         runs: vec![farm, top],
+        own_ticks_per_unit: 100.0,
+        upstream: Vec::new(),
     }
 }
 

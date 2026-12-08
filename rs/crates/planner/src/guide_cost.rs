@@ -38,6 +38,11 @@ pub fn unit_cost(row: &MoneyRow, item: &str) -> Option<f64> {
     if made_by(row).as_deref() != Some(item) {
         return None;
     }
+    // A chain's cost counts its farm time (`ChainUnit::make_cost`); a
+    // free by-product (cost <= 0) is no anchor.
+    if row.family == Family::Chain {
+        return row.make_cost.filter(|cost| *cost > 0.0);
+    }
     let units = product_units(row, item);
     (units > 0.0 && row.cost_6000 > 0.0).then(|| row.cost_6000 / units)
 }

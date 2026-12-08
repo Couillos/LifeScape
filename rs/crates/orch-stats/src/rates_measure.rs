@@ -177,7 +177,7 @@ pub fn xp_gaps(contract: &ParsedContract, observed: &[(String, i64)]) -> Vec<XpG
     let method = activity.as_str();
     let magic = level_of(contract, "magic").unwrap_or(1).clamp(1, 99) as u8;
     let units: Vec<(String, String, f64)> = contract.units.iter().map(|(kind, subject, qty)| (kind.clone(), subject.clone(), *qty as f64)).collect();
-    let derived = lifescape_planner::unit_xp::derived_xp(method, &contract.combat_style, &crate::rates_names::units_in_debug(&units), magic);
+    let derived = lifescape_planner::unit_xp::derived_xp(method, &contract.combat_style, &crate::rates_names::units_in_method(method, &units), magic);
     let mut skills: Vec<String> = derived.iter().map(|(skill, _)| skill.clone()).chain(observed.iter().map(|(skill, _)| skill.clone())).collect();
     skills.sort();
     skills.dedup();

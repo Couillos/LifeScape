@@ -184,7 +184,7 @@ pub struct UnitCost {
 }
 
 impl UnitCost {
-    fn bare(coins: f64, plan: String) -> Self {
+    pub(crate) fn bare(coins: f64, plan: String) -> Self {
         UnitCost { coins, ticks: 0.0, plan: vec![plan], train: Vec::new(), fixed_coins: 0.0, fixed_ticks: 0.0, buy_trip: 0.0, start: None, seats: Vec::new(), bought: Vec::new(), bought_once: Vec::new() }
     }
 
@@ -338,6 +338,12 @@ fn cost_at_priced(item: &str, units: i64, market: &dyn Fn(&str) -> Option<BookVi
         unit.bought.push((item.to_string(), 1.0));
         unit
     });
+    // The NPC sellers compete with the market ask (shop then market: a
+    // shop that sells it is a legitimate cost, never a floor).
+    // Inputs only: the object a bid asks for is never "bought at the shop
+    // and resold" here (that is the shop arbitrage, `merchant_arbitrage`).
+    let npc = if step.depth > 0 { [crate::bid_npc::shop_cost(item, units, bot, step.dest), crate::bid_npc::dialogue_cost(item, units, bot, step.dest)] } else { [None, None] };
+    let bought = npc.into_iter().flatten().chain(bought).min_by(|left, right| left.total_for(units, bot.coin_rate).total_cmp(&right.total_for(units, bot.coin_rate)));
     let made = if step.depth < MAX_DEPTH { make_cost(item, units, market, bot, step) } else { None };
     match (bought, made) {
         (Some(buy), Some(make)) => Some(if make.total_for(units, bot.coin_rate) < buy.total_for(units, bot.coin_rate) { make } else { buy }),
@@ -350,17 +356,24 @@ fn make_cost(item: &str, units: i64, market: &dyn Fn(&str) -> Option<BookView>, 
     for leg in crate::obtain_legs::production_legs(item) {
         // Skilled or recipe ways only: combat drops and pickups need a
         // site and combat pick the scorer does not model.
-        let Some((skill, level)) = leg.skill.clone() else { continue };
-        if skill_banned(&skill, bot.avoid) {
-            continue;
-        }
-        let live = (bot.level_of)(&skill).max(1);
+        // An NPC service with inputs (Aggie's dyes, the tanner) has no
+        // level gate: its fee is part of the leg (`bid_npc::service_leg`).
         let mut training = Vec::new();
-        if i64::from(live) < level {
-            if !step.train || !TRAINABLE.contains(&skill.as_str()) {
-                continue;
+        match leg.skill.clone() {
+            Some((skill, level)) => {
+                if skill_banned(&skill, bot.avoid) {
+                    continue;
+                }
+                let live = (bot.level_of)(&skill).max(1);
+                if i64::from(live) < level {
+                    if !step.train || !TRAINABLE.contains(&skill.as_str()) {
+                        continue;
+                    }
+                    training.push((skill.clone(), live, u8::try_from(level).unwrap_or(99)));
+                }
             }
-            training.push((skill.clone(), live, u8::try_from(level).unwrap_or(99)));
+            None if crate::bid_npc::service_leg(&leg.method, &leg.inputs) => {}
+            None => continue,
         }
         if leg.quest.as_ref().is_some_and(|quest| !bot.quests_done.contains(quest)) {
             continue;
@@ -378,7 +391,7 @@ fn make_cost(item: &str, units: i64, market: &dyn Fn(&str) -> Option<BookView>, 
         let cooled_sites = crate::cooldown::cooled_sites(bot.cooled, &leg.method);
         let Some(site) = crate::scan_memo::site(&leg.method, step.dest, || leg_site_seated(&leg.method, step.dest, bot.combat, bot.free_pass, bot.seats, &cooled_sites)) else { continue };
         let mut candidate = UnitCost {
-            coins: 0.0,
+            coins: if leg.skill.is_none() { crate::bid_npc::service_fee(&leg.method) } else { 0.0 },
             ticks: 6000.0 / rate,
             plan: vec![format!("make {}", leg.method)],
             train: Vec::new(),
@@ -727,6 +740,7 @@ fn explain_make(item: &str, units: i64, market: &dyn Fn(&str) -> Option<BookView
     let step = Step { depth: 0, train: true, dest: VARROCK_FOUNTAIN };
     for leg in crate::obtain_legs::production_legs(item) {
         let reason = match leg.skill.clone() {
+            None if crate::bid_npc::service_leg(&leg.method, &leg.inputs) => None,
             None => Some("no skill (drop or pickup)".to_string()),
             Some((skill, level)) if skill_banned(&skill, bot.avoid) => Some(format!("{skill} banned (level {level})")),
             Some((skill, level)) if i64::from((bot.level_of)(&skill).max(1)) < level && !TRAINABLE.contains(&skill.as_str()) => Some(format!("{skill} {level} not trained for a bid")),

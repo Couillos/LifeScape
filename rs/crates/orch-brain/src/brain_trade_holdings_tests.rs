@@ -48,6 +48,8 @@ fn row(method: &str, product: &str, inputs: &[&str], level: u8) -> MoneyRow {
         priced: true,
         uncertain: false,
         supply_share: 1.0,
+        simpler: None,
+        make_cost: None,
     }
 }
 

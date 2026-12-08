@@ -203,10 +203,13 @@ fn chain_sums_upstream_ticks_and_compares_every_stage() {
     for (item, price) in [("iron_ore", 10.0), ("coal", 15.0)] {
         fixture.quotes.insert(item, Quote { price, traded: true, median: price, fills: 5, fill_units: 500.0, bids: Vec::new(), asks: vec![(100.0, 1e9)], claimed: 0.0, last_fill_age_secs: None });
     }
+    // The bar sells for 200: smelting adds value over mining alone, else
+    // the chain is no row (2026-12-01: a chain beats its simpler plans).
+    fixture.prices.insert("steel_bar", 200.0);
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let chain = row(&rows, "smelt:steel_bar", Family::Chain);
     let ticks = 60.0 + 50.0 + 2.0 * 60.0;
-    assert!((chain.profit_6000 - 50.0 * 6000.0 / ticks).abs() < 1e-6, "{}", chain.profit_6000);
+    assert!((chain.profit_6000 - 200.0 * 6000.0 / ticks).abs() < 1e-6, "{}", chain.profit_6000);
     // Every stage carries its share of the profit and its time, once:
     // the shares and the flows add up to the row's profit.
     let staged: f64 = chain.stages.iter().map(|stage| stage.profit_6000).sum();
@@ -329,7 +332,10 @@ fn recipe_on_stock_needs_its_stock_and_is_judged_on_it() {
     assert!(why_not(steel, &level(30)).contains("stock") && why_not(steel, &level(30)).contains("iron_ore"), "nobody holds the stock in the general guide");
     assert!(rows.iter().filter(|row| reachable(*row, &level(30))).all(|row| row.family != Family::Recipe), "no stock is assumed");
     let best = fixture.run(|engine| crate::guide_money::best_accessible_profit(engine, 30, &[]));
-    let chain = row(&rows, "smelt:steel_bar", Family::Chain).profit_6000;
+    // The steel chain (about 1034 an hour) earns less than mining its coal
+    // alone: it is no row any more (2026-12-01), the bound stays.
+    assert!(rows.iter().all(|row| row.family != Family::Chain || row.method != "smelt:steel_bar"));
+    let chain = 50.0 * 6000.0 / 230.0;
     assert!(best.is_some_and(|best| best >= chain && best < 1500.0 + 1e-9), "D17 reads the general lines: {best:?}");
     // A bot holding half a window of ore and plenty of coal: feasible,
     // half the window's work, half its profit.
@@ -616,6 +622,9 @@ mod d22;
 
 #[path = "guide_sourcing_tests.rs"]
 mod sourcing;
+
+#[path = "guide_simpler_tests.rs"]
+mod simpler;
 
 #[path = "guide_volume_tests.rs"]
 mod volume;

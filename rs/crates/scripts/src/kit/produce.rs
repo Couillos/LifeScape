@@ -159,7 +159,7 @@ fn pump_failure(error: lifescape_sdk::Error) -> ScriptError {
 /// Drain one produce click: wait for the input count to drop (the server
 /// deletes the input when the attempt resolves). Refusals map through the
 /// shared gather vocabulary, plus the produce-only lines.
-fn drain_click(bot: &mut Bot, input: u16, had: u32) -> Drain {
+fn drain_click(bot: &mut Bot, input: u16, had: u32, direct: bool) -> Drain {
     let seen = bot.world.messages.len();
     let target = bot.world.ticks + ITEM_TICKS;
     while bot.world.ticks < target {
@@ -168,6 +168,14 @@ fn drain_click(bot: &mut Bot, input: u16, had: u32) -> Drain {
         }
         if pack_total(bot, input) < had {
             return Drain::Consumed { units: had - pack_total(bot, input) };
+        }
+        // A direct NPC service talks before it takes the input (Aggie:
+        // her line first, the woad leaves gone only once it is continued,
+        // live 2026-12-07): continue the page and keep waiting. Every
+        // dye run had failed "dyeing consumed nothing" (12 failed, 12
+        // blocked, none made since 2026-11-19).
+        if direct && bot.world.modal.is_some() && !matches!(dismiss_modal(bot), Ok(true)) {
+            return Drain::Outcome(WorkOutcome::Blocked);
         }
         for message in bot.world.messages.get(seen..).unwrap_or(&[]) {
             if let Some(outcome) = classify_message(message) {
@@ -432,7 +440,7 @@ fn work_site(bot: &mut Bot, job: &ProduceJob<'_>, site: &ClickedSite, target: u3
             }
             break;
         }
-        match drain_click(bot, job.input, have) {
+        match drain_click(bot, job.input, have, matches!(job.spec.ui, ProduceUi::Direct)) {
             Drain::Consumed { units } => {
                 consumed += units;
                 retries = 0;

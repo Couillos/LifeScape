@@ -13,6 +13,7 @@ pub mod curse;
 pub mod cut_gems;
 pub mod dialogue_buy;
 pub mod dye;
+pub mod mix;
 pub mod enchant_teleport;
 pub mod equip;
 pub mod essence_run;

@@ -33,6 +33,10 @@ pub const OPEN_MILESTONES: usize = 3;
 pub const MAX_DONE_KEPT: usize = 40;
 /// Levels an extension rung climbs past the live level (or its rung).
 pub const EXTEND_LEVELS: u8 = 5;
+/// Levels above its own a producer accepts a buy order for (training
+/// first); the gear plan orders the pieces a fleet maker can reach within
+/// the same window (`gear_plan::orderable`).
+pub const DEMAND_REACH_LEVELS: u8 = 10;
 /// Last catalogue rungs an extension cycles through.
 pub const EXTEND_LAP: usize = 3;
 /// Origin of the milestones materialized past the catalogue ladder.
@@ -606,7 +610,7 @@ pub fn extend(ambition: &mut Ambition, now: &BotNow, seed: u64) -> usize {
 }
 
 /// Buy orders motivate production: the heaviest open demand for a product
-/// of this ambition the bot can reach within 10 levels (training first,
+/// of this ambition the bot can reach within `DEMAND_REACH_LEVELS` (training first,
 /// inputs bought) becomes a produce milestone, one at a time, ahead of the
 /// ladder. Only a bid that pays its inputs (`DemandItem::margin` > 0, see
 /// `market_demand`), and only when the bot does not already hold the
@@ -625,7 +629,7 @@ fn insert_demand_milestone(ambition: &mut Ambition, now: &BotNow, market: Market
     }
     let Some(found) = spec(&ambition.kind) else { return };
     let mut best: Option<(&DemandItem, &str, u8)> = None;
-    // Every product the ladder's skills make within 10 levels of the bot
+    // Every product the ladder's skills make within `DEMAND_REACH_LEVELS` of the bot
     // (computed ladders show a few per rung; a bid weighs them all).
     let mut skills: Vec<&'static str> = Vec::new();
     for rung in found.ladder {
@@ -636,7 +640,7 @@ fn insert_demand_milestone(ambition: &mut Ambition, now: &BotNow, market: Market
         }
     }
     for skill in skills {
-        let reach = level_of(skill).max(1).saturating_add(10);
+        let reach = level_of(skill).max(1).saturating_add(DEMAND_REACH_LEVELS);
         for product in crate::ambition_ladder::products_of(skill).into_iter().filter(|product| product.level <= reach) {
             let Some(wanted) = demand.iter().find(|entry| {
                 entry.item == product.item && entry.unmet > 0 && entry.weight > 0.0 && entry.margin.is_some_and(|margin| margin > 0.0)

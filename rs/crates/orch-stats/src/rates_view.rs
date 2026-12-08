@@ -99,7 +99,7 @@ pub fn build_index(book: &YieldBook, now: i64, price: &mut dyn FnMut(&str) -> f6
         }
         let units = bucket.unit_rates();
         let level = key.band.clamp(1, 99) as u8;
-        let xp: Vec<(String, f64)> = lifescape_planner::unit_xp::derived_xp(&key.method, &key.style, &crate::rates_names::units_in_debug(&units), level).into_iter().filter(|(_, rate)| *rate > 0.0).collect();
+        let xp: Vec<(String, f64)> = lifescape_planner::unit_xp::derived_xp(&key.method, &key.style, &crate::rates_names::units_in_method(&key.method, &units), level).into_iter().filter(|(_, rate)| *rate > 0.0).collect();
         let family = family_of(&key.method);
         let mut words: Vec<&str> = vec![&key.method, &key.style, &key.site, &key.tool, &family];
         words.extend(flows.iter().map(|(item, _, _)| item.as_str()));

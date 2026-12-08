@@ -265,6 +265,8 @@ pub fn kind_for_skill(skill: &str) -> Option<&'static str> {
 pub fn method_skill(method: &str) -> Option<&'static str> {
     let (head, tail) = method.split_once([':', '/']).unwrap_or((method, ""));
     Some(match head {
+        // Only a dyed cape pays XP (Crafting); mixing two dyes pays none.
+        "mix" if tail.ends_with("_cape") => "crafting",
         "gather" => match tail.split('/').next().unwrap_or("") {
             "fishing" => "fishing",
             "woodcut" => "woodcutting",

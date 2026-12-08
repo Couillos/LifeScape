@@ -132,6 +132,13 @@ fn script_sources(name: &str, out: &mut Vec<ItemSource>) {
         if !recipe.inputs.iter().all(|input| is_f2p_obj(input)) {
             continue;
         }
+        // Dyeing a cape its own colour does nothing (`dye_cape.rs2` needs
+        // ANOTHER colour): the dumped red_cape + reddye row is a self-loop,
+        // never a way (user 2026-12-07: bots must dye capes; red capes come
+        // from the Varrock shops).
+        if recipe.inputs.iter().any(|input| *input == recipe.output) {
+            continue;
+        }
         match recipe.kind.as_str() {
             "spell" => {
                 let spell = recipe.spell.clone().unwrap_or_default();

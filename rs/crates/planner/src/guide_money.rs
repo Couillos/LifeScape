@@ -22,6 +22,21 @@
 //!   D17 price a chain reads is the best accessible line OUTSIDE the
 //!   chains (a chain's own rate depends on that choice: the loop is cut
 //!   there);
+//!   A chain is listed only if it beats every simpler plan made of its
+//!   own steps at the same level: each farmed source of the chain
+//!   (nested ones included, `ChainUnit::upstream`) run and sold at its
+//!   own stage (a fight with all its loot, or the chain stopped at an
+//!   intermediate product), read by `chain_flows` like the row itself;
+//!   a tie goes to the simpler plan (no row). A chain without a figure
+//!   (unpriced, or zero volume: nobody sells what it buys) proves no
+//!   gain and is no row (its market line names what is missing; it comes
+//!   back when the market gives it a figure that wins), and a simpler
+//!   plan without a figure is no competitor. The row keeps the best simpler plan (`simpler`) for
+//!   the display of its gain. The market line and the other sourcings
+//!   are alternatives, never simpler plans. `make_cost` is the
+//!   chain's production cost of one unit (`ChainUnit::make_cost`: what
+//!   it gives up for it except the last stage's own work, upstream time
+//!   at the D17 price), the anchor `guide_cost` publishes;
 //! - market: buy every input (current price, or a shop's when cheaper,
 //!   Q7), craft, sell (D15): ticks = work + a Varrock square round trip
 //!   per lot + the measured market wait per lot; capital = one lot;
@@ -45,7 +60,7 @@
 
 use crate::guide_chain::{Sourcing, TimePrice};
 use crate::guide_engine::{input_supply_share, lots_per_6000, price_flows, round_trip_ticks, stock_inputs, stock_lot, work_share, Engine, InputPricing, PricedFlows};
-use crate::guide_model::{band_of, price_confidence, Confidence, Family, GuideFilter, MoneyRow, RateAnswer, RateAsk, Unrated, VARROCK_SQUARE};
+use crate::guide_model::{band_of, price_confidence, Confidence, Family, GuideFilter, MoneyRow, RateAnswer, RateAsk, Simpler, Unrated, VARROCK_SQUARE};
 
 /// One evaluated place of an activity: the ask and its yield.
 pub struct Place {
@@ -123,6 +138,8 @@ fn base_row(family: Family, place: &Place, band: i64) -> MoneyRow {
         priced: true,
         uncertain: false,
         supply_share: 1.0,
+        simpler: None,
+        make_cost: None,
     }
 }
 
@@ -248,12 +265,46 @@ fn market_row_inner(engine: &Engine, place: &Place, band: i64, per_purchase: Opt
     row
 }
 
+/// Profit per 6000 ticks of a priced chain's flows.
+fn flows_profit(flows: &crate::guide_chain_row::ChainFlows) -> f64 {
+    flows.lines.iter().map(|line| line.value_6000).sum::<f64>() + flows.other.value_per_6000
+}
+
+/// True when a chain's flows carry a figure to compare: priced, and the
+/// market gives it some volume (a chain whose purchases nobody sells runs
+/// zero units: its 0 an hour says it cannot run, never what it earns).
+fn comparable(flows: &crate::guide_chain_row::ChainFlows) -> bool {
+    flows.priced && flows.supply_share > 0.0
+}
+
+/// The best simpler plan of `unit`: one of its farmed sources (nested
+/// ones included) run and sold at its own stage, read by the same
+/// machinery as the chain row. `None` when no source has a figure
+/// (`comparable`: a plan that cannot run is no competitor).
+fn best_simpler(engine: &Engine, unit: &crate::guide_chain::ChainUnit) -> Option<Simpler> {
+    engine.timed("chain_simpler", || {
+        let mut best: Option<Simpler> = None;
+        for sub in &unit.upstream {
+            let flows = crate::guide_chain_row::chain_flows(engine, sub, &sub.product);
+            if !comparable(&flows) {
+                continue;
+            }
+            let profit = flows_profit(&flows);
+            if best.as_ref().is_none_or(|known| profit > known.profit_6000) {
+                best = Some(Simpler { method: sub.method.clone(), product: sub.product.clone(), profit_6000: profit });
+            }
+        }
+        best
+    })
+}
+
 /// Chain line (D16 revised) of an activity at the prior's place, its
 /// inputs sourced the cheaper way for a bot whose time is worth `time`.
 /// Its flows are read from the chain's runs (`guide_chain_row`): every
 /// item of every stage, an upstream farm's time charged once, profit =
 /// Σ flows; the volume is bounded by what the market supplies of the
-/// purchases (`supply_share`).
+/// purchases (`supply_share`). `None` when the chain farms nothing (the
+/// recipe line) or a simpler plan of its own steps earns as much.
 fn chain_row(engine: &Engine, place: &Place, band: i64, time: TimePrice) -> Option<MoneyRow> {
     let product = crate::guide_methods::own_product(&place.ask.method)?;
     let unit = crate::guide_chain::chain_unit(engine, &place.ask.method, &place.ask.style, &product, place.ask.level, 0, &[], Sourcing::Cheapest(time)).ok()?;
@@ -263,12 +314,29 @@ fn chain_row(engine: &Engine, place: &Place, band: i64, time: TimePrice) -> Opti
     }
     let flows = crate::guide_chain_row::chain_flows(engine, &unit, &product);
     let units_per_6000 = flows.units_per_6000;
+    let chain_profit = flows_profit(&flows);
+    let priced = unit.gaps.is_empty() && flows.priced;
+    // A chain is listed only if it beats every simpler plan made of its
+    // own steps (a farmed source sold at its own stage); a tie goes to
+    // the simpler plan. A chain without a figure (unpriced, or no volume:
+    // nobody sells what it buys) proves nothing: no row (its market line
+    // says what is missing), until the market gives it a figure.
+    if !(priced && comparable(&flows)) {
+        return None;
+    }
+    let simpler = best_simpler(engine, &unit);
+    if simpler.as_ref().is_some_and(|plan| plan.profit_6000 >= chain_profit) {
+        return None;
+    }
     let mut row = base_row(Family::Chain, place, band);
     row.prereqs = unit.prereqs.clone();
     let sold = engine.sale_at(&product, units_per_6000.max(1e-9));
     crate::guide_prereq::require_shop(&mut row.prereqs, sold.need);
     row.prereqs.sources.extend(unit.gaps.iter().cloned());
-    row.priced = unit.gaps.is_empty() && flows.priced;
+    row.priced = priced;
+    row.simpler = simpler;
+    let make_cost = unit.make_cost(time);
+    row.make_cost = Some(make_cost);
     // One lot: a pack of the non-stackable inputs bought, else the window.
     let slots: f64 = flows.buys.iter().filter(|(item, cause, _)| cause == "input" && !crate::guide_engine::stackable(item)).map(|(_, _, units)| units).sum();
     let lots = if slots > 0.0 { slots / crate::guide_model::LOT_SLOTS } else { 1.0 };
@@ -281,7 +349,7 @@ fn chain_row(engine: &Engine, place: &Place, band: i64, time: TimePrice) -> Opti
     row.other_drops = flows.other;
     row.price_confidence = price_confidence(&row.flows);
     if row.priced {
-        let values: f64 = row.flows.iter().map(|line| line.value_6000).sum::<f64>() + row.other_drops.value_per_6000;
+        let values = chain_profit;
         row.revenue_6000 = row.flows.iter().map(|line| line.value_6000.max(0.0)).sum::<f64>() + row.other_drops.value_per_6000.max(0.0);
         row.cost_6000 = row.flows.iter().map(|line| (-line.value_6000).max(0.0)).sum::<f64>() + (-row.other_drops.value_per_6000).max(0.0);
         row.profit_6000 = values;

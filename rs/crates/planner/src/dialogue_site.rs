@@ -19,7 +19,14 @@ pub enum DialoguePick {
 
 /// Coins `units` purchases of `item` cost at its cheapest allowed seller.
 pub fn purchase_cost(item: &str, units: i64) -> Option<i64> {
-    lifescape_gamedata::dialogue_shops::allowed(item).iter().map(|shop| shop.cost).min().map(|cost| cost * units.max(1))
+    // One conversation hands over `per_talk` units (Wyson: 2 woad leaves).
+    lifescape_gamedata::dialogue_shops::allowed(item).iter().map(|shop| shop.cost * talks(units, shop.per_talk)).min()
+}
+
+/// Conversations `units` purchases take at `per_talk` units each.
+pub fn talks(units: i64, per_talk: i64) -> i64 {
+    let per_talk = per_talk.max(1);
+    (units.max(1) + per_talk - 1) / per_talk
 }
 
 /// The seller for `units` of `item` from the ready context.
@@ -41,7 +48,7 @@ pub fn pick_seller(item: &str, units: i64, ctx: &ReadyCtx) -> DialoguePick {
             let across = ctx.position.is_some_and(|from| lifescape_gamedata::toll::crossing(from, site));
             let toll = if across && !free_pass { lifescape_gamedata::toll::FARE } else { 0 };
             let boat = if lifescape_gamedata::access::behind_boat(site.0, site.1, site.2) { 2 * lifescape_gamedata::services::BOAT_FARE_GP } else { 0 };
-            let need = shop.cost * units.max(1) + toll + boat;
+            let need = shop.cost * talks(units, shop.per_talk) + toll + boat;
             let key = (need, distance(&site));
             if best.as_ref().is_none_or(|(known_need, known_far, _, _)| key < (*known_need, *known_far)) {
                 best = Some((need, key.1, site, across));
@@ -79,5 +86,20 @@ mod tests {
         ctx.coins = 5;
         assert!(matches!(pick_seller("kebab", 5, &ctx), DialoguePick::At { .. }), "the gate is free after Prince Ali");
         assert_eq!(pick_seller("bronze_bar", 1, &ctx), DialoguePick::None, "a producible object has no seller");
+    }
+
+    /// Wyson hands over 2 woad leaves for 20 coins a talk (user
+    /// 2026-12-07: blue dye, the bots dye capes): 3 leaves take 2 talks.
+    #[test]
+    fn wyson_sells_woad_leaves_two_a_talk() {
+        assert_eq!(purchase_cost("woadleaf", 2), Some(20));
+        assert_eq!(purchase_cost("woadleaf", 3), Some(40));
+        let mut ctx = ReadyCtx::blind(0.5);
+        ctx.combat = 20;
+        ctx.position = Some((3010, 3370, 0));
+        ctx.coins = 0;
+        assert_eq!(pick_seller("woadleaf", 2, &ctx), DialoguePick::Coins(20));
+        ctx.coins = 20;
+        assert!(matches!(pick_seller("woadleaf", 2, &ctx), DialoguePick::At { .. }), "Wyson in Falador park");
     }
 }

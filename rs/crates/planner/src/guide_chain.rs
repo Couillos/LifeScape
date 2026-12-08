@@ -28,6 +28,13 @@
 //!   level; an input nothing makes is a gap (the chain cannot run), a
 //!   consumable nothing makes is bought (runes of nature or law...).
 //!
+//! A chain keeps the farmed sources it took (`ChainUnit::upstream`,
+//! nested ones included): the guide lists a chain row only if it beats
+//! each of them run and sold at its own stage (`guide_money::chain_row`).
+//! The production cost of one unit of a chain's product is
+//! `ChainUnit::make_cost`: `farm_cost` less the last stage's own ticks
+//! at the bot's price (the crafting labour is no cost, as for recipes).
+//!
 //! Every choice is kept (`InputRoute`) for the guide to show. The value
 //! of a unit counts every other flow of every stage over its time share
 //! (a fight's other loot, a smelter's coal...): only the farmed
@@ -169,9 +176,32 @@ pub struct ChainUnit {
     /// The activities the unit runs, upstream first, this stage last
     /// (same activity merged: `merge_runs`).
     pub runs: Vec<Run>,
+    /// Ticks this stage's own work takes per unit of its product
+    /// (upstream excluded).
+    pub own_ticks_per_unit: f64,
+    /// Every farmed source of the unit, nested ones included, once per
+    /// (method, product): what the guide compares a chain row to (each
+    /// sold at its own stage, the "simpler plans").
+    pub upstream: Vec<std::sync::Arc<ChainUnit>>,
+}
+
+/// Adds `unit` to `into` unless its (method, product) is already there.
+fn push_unique(into: &mut Vec<std::sync::Arc<ChainUnit>>, unit: std::sync::Arc<ChainUnit>) {
+    if !into.iter().any(|known| known.method == unit.method && known.product == unit.product) {
+        into.push(unit);
+    }
 }
 
 impl ChainUnit {
+    /// Coins one unit of the product costs to make, this stage's own
+    /// work excepted: what the chain gives up for it (upstream ticks at
+    /// the bot's price, purchases and fees, net of other loot). The
+    /// production-cost anchor of the guides; consistent with the recipe
+    /// and market rows, whose cost leaves the crafting labour out.
+    pub fn make_cost(&self, price: TimePrice) -> f64 {
+        self.farm_cost(price) - self.own_ticks_per_unit * price.coins_per_tick()
+    }
+
     /// Coins one unit costs when farmed by this source for a bot whose
     /// time is worth `price` (its ticks, less its other flows).
     pub fn farm_cost(&self, price: TimePrice) -> f64 {
@@ -344,6 +374,7 @@ pub fn chain_unit(engine: &Engine, method: &str, style: &str, product: &str, lev
     let mut routes: Vec<InputRoute> = Vec::new();
     let mut runs: Vec<Run> = Vec::new();
     let mut own_bought: Vec<(String, String)> = Vec::new();
+    let mut farmed_sources: Vec<std::sync::Arc<ChainUnit>> = Vec::new();
     let mut downstream: Vec<String> = path.to_vec();
     downstream.push(product.to_string());
     for (item, cause, qty) in &answer.flows {
@@ -376,6 +407,10 @@ pub fn chain_unit(engine: &Engine, method: &str, style: &str, product: &str, lev
                         last.fed.push((item.clone(), need));
                     }
                     merge_runs(&mut runs, upstream);
+                    for nested in source.upstream.clone() {
+                        push_unique(&mut farmed_sources, nested);
+                    }
+                    push_unique(&mut farmed_sources, std::sync::Arc::new(source));
                 }
                 Choice::Buy(priced) => {
                     value -= need * priced.price;
@@ -417,7 +452,7 @@ pub fn chain_unit(engine: &Engine, method: &str, style: &str, product: &str, lev
             xp: level_xp,
         }],
     );
-    let unit = ChainUnit { method: method.to_string(), product: product.to_string(), ticks_per_unit: ticks, value_consumed: value, xp_per_unit: xp, stages: Vec::new(), prereqs, measured, bought, gaps, routes, runs };
+    let unit = ChainUnit { method: method.to_string(), product: product.to_string(), ticks_per_unit: ticks, value_consumed: value, xp_per_unit: xp, stages: Vec::new(), prereqs, measured, bought, gaps, routes, runs, own_ticks_per_unit: own_ticks, upstream: farmed_sources };
     let sold = unit.value_sold_at(engine, crate::guide_model::WINDOW_TICKS / ticks);
     stages.push(Stage { method: method.to_string(), product: product.to_string(), ticks_per_unit: ticks, profit_6000: sold / ticks * crate::guide_model::WINDOW_TICKS });
     Ok(ChainUnit { stages, ..unit })

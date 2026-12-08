@@ -1,4 +1,5 @@
 use super::{method_prior, units_ceiling_per_tick, PriorError, PriorQuery, RATE_WINDOW_TICKS};
+use super::INSTANT_USE_TICKS;
 
 fn query(method: &str, level: u8) -> PriorQuery {
     PriorQuery { method: method.to_string(), level, tool: String::new(), site: None }
@@ -31,6 +32,8 @@ fn every_planner_family_has_a_prior_or_a_typed_error() {
         ("craft:leather_gloves", 1),
         ("cut:sapphire", 20),
         ("string:unstrung_gold_amulet", 1),
+        ("mix:blue_cape", 1),
+        ("mix:greendye", 1),
         ("fire:logs", 1),
         ("bury:bones", 1),
         ("runecraft:airrune", 1),
@@ -116,4 +119,15 @@ fn ceiling_is_one_unit_per_server_action() {
     let ceiling = units_ceiling_per_tick(&query("gather:fishing/raw_shrimp", 1)).expect("ceiling");
     let total: f64 = ceiling.iter().filter(|(kind, _, _)| *kind == "product").map(|(_, _, per)| per).sum();
     assert!((total - 1.0 / 6.0).abs() < 1e-9, "{ceiling:?}");
+}
+
+/// A dyed cape is one instant use per cape: a red cape and a dye in, the
+/// blue cape out (user 2026-12-07, dyeing capes).
+#[test]
+fn a_dyed_cape_is_one_instant_use() {
+    let prior = method_prior(&query("mix:blue_cape", 1)).expect("prior");
+    assert!(prior.actions_per_6000 > 0.0 && prior.actions_per_6000 <= RATE_WINDOW_TICKS / INSTANT_USE_TICKS);
+    assert_eq!(flow(&prior, "blue_cape"), prior.actions_per_6000);
+    assert_eq!(flow(&prior, "red_cape"), -prior.actions_per_6000);
+    assert_eq!(flow(&prior, "bluedye"), -prior.actions_per_6000);
 }

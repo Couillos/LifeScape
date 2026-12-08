@@ -89,7 +89,7 @@ fn compute_catalogue() -> Vec<GuideMethod> {
             if trading(&leg.method) {
                 continue;
             }
-            if ["smith:", "jewelry:", "string:", "craft:", "enchant:"].iter().any(|prefix| leg.method.starts_with(prefix)) {
+            if ["smith:", "jewelry:", "string:", "craft:", "enchant:", "mix:"].iter().any(|prefix| leg.method.starts_with(prefix)) {
                 made.push(name.to_string());
             }
             methods.push(crate::activity::activity_of_method(&leg.method));

@@ -76,25 +76,17 @@ fn compute_debug_in(method: &str, display: &str, consumed: bool) -> String {
     debug_of(display)
 }
 
-/// `units_in_debug` in the names of `method`'s own objects (`debug_in`:
-/// an `input` unit is consumed, a `product` one made).
+/// Units with their object subjects in debug names, read in the names of
+/// `method`'s own objects (`debug_in`: an `input` unit is consumed, a
+/// `product` one made); spells and NPCs are keyed by their game names
+/// already. Every XP derivation reads units this way (live 2026-12-07:
+/// "Cape" is every colour, a dyed blue cape read as the first, the red
+/// one, derived 0 Crafting against 18 observed).
 pub fn units_in_method(method: &str, units: &[(String, String, f64)]) -> Vec<(String, String, f64)> {
     units
         .iter()
         .map(|(kind, subject, count)| {
             let subject = if matches!(kind.as_str(), "product" | "input") { debug_in(method, subject, kind == "input") } else { subject.clone() };
-            (kind.clone(), subject, *count)
-        })
-        .collect()
-}
-
-/// Units with their object subjects in debug names (spells and NPCs are
-/// keyed by their game names already).
-pub fn units_in_debug(units: &[(String, String, f64)]) -> Vec<(String, String, f64)> {
-    units
-        .iter()
-        .map(|(kind, subject, count)| {
-            let subject = if matches!(kind.as_str(), "product" | "input") { debug_of(subject) } else { subject.clone() };
             (kind.clone(), subject, *count)
         })
         .collect()
@@ -107,5 +99,17 @@ mod tests {
         assert_eq!(super::debug_of("Raw shrimps"), "raw_shrimp");
         assert_eq!(super::display_of("raw_shrimp"), "Raw shrimps");
         assert_eq!(super::debug_of("Coins"), "coins");
+    }
+
+    /// Every cape colour shows "Cape": a dyeing run's units resolve to the
+    /// cape it made and the red one it took, and derive the Crafting XP.
+    #[test]
+    fn a_dyed_cape_is_read_in_its_method() {
+        let units = vec![("product".to_string(), "Cape".to_string(), 7.0), ("input".to_string(), "Cape".to_string(), 7.0), ("input".to_string(), "Blue dye".to_string(), 7.0)];
+        let read = super::units_in_method("mix:blue_cape", &units);
+        assert_eq!(read[0].1, "blue_cape");
+        assert_eq!(read[1].1, "red_cape");
+        assert_eq!(read[2].1, "bluedye");
+        assert_eq!(lifescape_planner::unit_xp::derived_xp("mix:blue_cape", "", &read, 1), vec![("crafting".to_string(), 17.5)]);
     }
 }

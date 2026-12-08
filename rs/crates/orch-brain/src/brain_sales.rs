@@ -14,7 +14,11 @@
 //! trained (raw fish for a cook, ore for a smelter) and any product
 //! another open method consumes, tools, worn gear, the equipment ladder's
 //! pieces and next step, wanted upgrades. Produced goods (bars, smithed,
-//! crafted, cooked) are sold. Iron accounts never list.
+//! crafted, cooked) are sold. Iron accounts never list. A caster (magic
+//! 21+) keeps the objects it alchs more profitably than it sells and, by
+//! QUANTITY, the runes its own casts will burn (`brain_alch::reserve_means`:
+//! casts x the spell's nature and fire runes, one fire staff if held);
+//! the runes held above that are ordinary surplus (user 2026-12-01).
 
 use lifescape_scripts::market_ops::MarketOp;
 use std::collections::{HashMap, HashSet};
@@ -512,6 +516,9 @@ pub fn maybe_list_surplus(job: &Job, life: &Life, deps: &crate::brain_deps::Brai
     let mut reserved = lifescape_planner::reserved_quest_objects(life);
     // One debuff load of a fighter stays (live 2026-11-25: its own listing locked the body runes).
     crate::brain_debuff_runes::reserve(&live, &mut reserved);
+    // A caster keeps the runes its own alchemy will burn, by quantity
+    // (user 2026-12-01); added to the other uses of the same rune.
+    crate::brain_alch::reserve_means(life, &live, deps, &mut reserved);
     crate::brain_quest_gate::release_for_quests(&service, &job.account, &stacks, &reserved, deps);
     let mut selling: Vec<lifescape_store::Order> = service
         .read_store()

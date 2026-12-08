@@ -162,6 +162,18 @@ pub fn obtainable_now(item: &str, has_ask: bool, shop_open: bool, fleet_level: &
             .iter()
             .any(|way| way.is_production() && way.skill.as_ref().is_none_or(|(skill, level)| fleet_level(skill) >= *level))
 }
+/// True when `item` can be ORDERED: some production way needs a level at
+/// most the fleet's best of its skill plus `DEMAND_REACH_LEVELS`, the
+/// window a producer accepts a buy order for (user 2026-12-04: no bot ever
+/// trained smithing past 90 because nobody bid on the rune platebody (99),
+/// which nobody could make: only an order lifts a smith). A way with no
+/// skill counts like in `obtainable_now`.
+pub fn orderable(item: &str, fleet_level: &dyn Fn(&str) -> i64) -> bool {
+    let reach = i64::from(crate::ambition::DEMAND_REACH_LEVELS);
+    lifescape_gamedata::obtain::ways(item)
+        .iter()
+        .any(|way| way.is_production() && way.skill.as_ref().is_none_or(|(skill, level)| *level <= fleet_level(skill) + reach))
+}
 #[cfg(test)]
 #[path = "gear_plan_tests.rs"]
 mod tests;

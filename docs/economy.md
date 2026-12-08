@@ -1016,7 +1016,24 @@ asks 0, recent 40, shops 0", "impossible": false, "item": "naturerune",
   profit « vendu ici », la voie de chaque intrant affichée `routes` :
   objet, cause, farm/buy, source, coût farmé et coût acheté par unité ;
   une chaîne qui achète tout n'est plus une chaîne : la ligne market la
-  couvre), market
+  couvre ; une chaîne n'est listée que si elle BAT chaque plan plus
+  simple fait de ses propres étapes, au même niveau : chaque source
+  farmée de la chaîne, sous-sources comprises, vendue à son propre
+  étage (un combat avec tout son butin vendu, ou la chaîne arrêtée à
+  un étage intermédiaire), lue par la même mécanique que la ligne ;
+  égalité = le plan simple gagne, donc pas de ligne ; la ligne garde le
+  meilleur plan simple (`simpler` : méthode, objet, profit) et le front
+  affiche le gain « over X alone » ; la ligne market à 100 % et les
+  variantes de sourcing restent des alternatives, jamais des plans
+  simples ; une chaîne sans chiffre (non cotée, ou sans volume parce
+  que personne ne vend ce qu'elle achète) ne prouve aucun gain : pas de
+  ligne (sa ligne market dit ce qui manque), elle revient dès que le
+  marché lui donne un chiffre qui gagne ; un plan simple sans chiffre
+  n'est pas un concurrent ; coût de
+  production d'une chaîne = ce qu'elle abandonne pour l'unité hors le
+  travail propre du dernier étage (ticks amont au prix du temps, achats
+  et frais, nets des autres butins : `make_cost`), c'est l'ancrage lu
+  par la découverte de prix, publié seulement s'il est > 0), market
   (D15 : intrants achetés, aller-retour place de Varrock ↔ atelier et
   attente market mesurée par lot, capital d'un lot, Ironman exclu) ;
   XP/6000 en bonus ; conditions (D22 ci-dessus) ; confiance (mesuré/estimé, n, âge, dispersion, échec, clé
@@ -1577,6 +1594,62 @@ d'équipement, staff exclu ; le plan attend 75 % de la flotte relevée
 après un démarrage du daemon). Live : felix_rook (défense 76) enchérissait
 sur un rune kiteshield que personne ne vend ni ne forge pendant que 529
 mithril kiteshields restaient invendus.
+
+Exception, les commandes (2026-12-04, `brain_gear_orders`) : aucun forgeron
+ne montait au-delà de 90, car personne ne demandait une pièce que personne
+ne sait faire (jambières, cotte, boucliers en rune : forge 93 à 99) et seule
+une offre d'achat fait monter un producteur. Un emplacement que le plan ne
+couvre pas (le bot a déjà le meilleur disponible) peut donc COMMANDER une
+meilleure pièce que personne ne fait encore, si un fabricant de la flotte
+atteint son niveau dans la même fenêtre que celle où un producteur accepte
+une offre (`gear_plan::orderable`, `DEMAND_REACH_LEVELS` = 10 niveaux
+au-dessus du meilleur niveau de la flotte). La commande est payée avec
+l'argent que le plan laisse libre (budget moins le prix attendu de ses
+achats) ; c'est une simple offre d'achat, jamais un pas : dès qu'une mise
+en vente apparaît, la pièce est obtenable maintenant et le plan normal la
+prend. Le cas felix_rook reste protégé : le bot achète d'abord ce qui
+existe, et une pièce qu'aucun fabricant n'atteint n'est pas commandée.
+
+Une commande attend son fabricant des jours ; elle ne doit donc pas tomber
+pour ce qui ne dure que quelques minutes (2026-12-04, 246 commandes
+retirées en 10 h 40, dont 170 avec les autres offres d'équipement du bot à
+la même seconde). Chaque style de combat (mêlée, distance, magie) garde
+ses propres commandes : quand un objectif fait passer le bot à un autre
+style, les commandes des autres styles restent voulues, comme
+l'équipement qu'il garde à un changement d'objectif (`kept_orders`). Elles
+sont lues dans le carnet d'offres (les offres d'équipement du bot sur des
+pièces que son style actuel ne choisit jamais), pas dans la mémoire du
+démon : un redémarrage vidait cette mémoire et faisait tomber, 30 min plus
+tard, les commandes de tous les bots partis sur un objectif d'un autre
+style (18 commandes rune le 2026-12-04 à 12:08-12:15). Un
+creux d'argent passe par le lissage du plan tenu, comme tout budget
+d'équipement, au lieu d'annuler la commande sur-le-champ.
+
+Un seul budget d'équipement pour toutes les offres d'un bot (2026-12-04,
+`brain_gear_orders::one_budget`) : les pièces du plan et les commandes de
+tous les styles se partagent la même moitié de l'argent libre, chacune au
+prorata de son prix attendu, jamais sous ce prix. Avant, le plafond d'une
+pièce du plan était sa part du budget entier et celui des commandes la part
+du budget moins le seul prix ATTENDU des pièces du plan : un bot qui voulait
+une cape bleue à 19 pièces pouvait monter jusqu'au budget entier sur la cape
+ET sur ses commandes, soit tout son argent libre (hill_eric : 2 215 170 sur
+la cape, 2 215 150 sur les commandes). L'argent tenu par une offre
+d'équipement manquait alors à l'objectif du bot : 16 bots bloqués faute
+d'argent en une heure, dont jane_95, forgeronne en montée vers le bouclier
+rune, avec 4,7 M dans ses offres d'équipement et 996 pièces pour acheter
+ses barres d'acier. Une offre au-dessus de son nouveau plafond est baissée
+au passage suivant (`keep_bid_from`), y compris les offres déjà posées.
+
+Une seule mesure de « la meilleure pièce d'un emplacement » (2026-12-04,
+`gear_choice::plan_for_frame`) : le script qui équipe le bot et la
+protection contre la vente (`kept_gear`) classent les pièces au score à
+plat du style ; le plan, lui, les classait au modèle de combat. Il
+demandait donc des pièces que le bot ne portait jamais (une amulette de
+défense pour un mage qui a l'amulette de magie) : la vente du surplus la
+revendait, le plan la redemandait, environ 200 pas par heure pour les
+amulettes et les gants. Le plan ne propose plus qu'une pièce qui bat au
+score à plat celle que le bot a déjà ; seule l'arme de mêlée reste au
+modèle de combat, comme dans le script d'équipement.
 
 ## Équipement par paliers (2026-11-13)
 
@@ -2191,6 +2264,19 @@ Règle (`planner::bid_reach`) :
   de la marge, `nature_ceiling`) ; les achats à alcher descendent la
   liste par profit par lancer DÉCROISSANT (`rank_by_profit`) tant que
   runes, pièces et lot suivent.
+- 2026-12-01 : un lanceur ne garde plus toute sa pile de runes, seulement
+  la QUANTITÉ que ses propres lancers consommeront
+  (`brain_alch::reserve_means`, appelée par le vendeur de surplus à côté
+  de la charge de débuff) : lancers = unités des objets qu'il garde pour
+  alcher (ceux d'`alch_keep`), runes de nature = lancers × le compte du
+  sort (1), runes de feu = lancers × 5 (haute) ou 3 (basse), aucune avec un
+  bâton de feu, plus un bâton s'il en a un. Les usages d'une même rune
+  s'additionnent (jamais un max) ; le reste est un surplus ordinaire que le
+  vendeur liste. Le concierge (`cleanup`) garde toujours les runes et le
+  bâton par nom (`alch_keep_with_means`) : une pile de runes est une seule
+  case de banque, jamais jetée ni vendue au PNJ. Inchangés : ce que
+  consomme un plan ouvert (`working_keep`), le stock acheté d'avance, la
+  charge de débuff et la passe marché qui achète les runes de nature.
 - Entraînement, classement (décision utilisateur 2026-11-15 : « la
   méthode la plus rentable », remplace le moindre coût par XP) : toute
   méthode qui gagne des pièces passe avant toute perte, la meilleure en

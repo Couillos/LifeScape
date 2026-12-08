@@ -4,7 +4,7 @@
 //! step-down (`gear_budget`).
 
 use lifescape_gamedata::equipment::Wearable;
-use lifescape_gamedata::gear::{score, wieldable, Style, SHIELD};
+use lifescape_gamedata::gear::{score, wieldable, Style, SHIELD, WEAPON};
 
 use crate::gear_weapon::{best_set, flat_set, rank_weapons, swapped};
 
@@ -96,6 +96,17 @@ pub fn plan_for_frame(inputs: &Inputs, frame: &Frame, budget: i64) -> Vec<GearWa
         let mut ranked: Vec<(f64, &crate::gear_plan::GearPiece)> = Vec::new();
         for piece in candidates(inputs.style).iter().filter(|piece| piece.wearpos == wearpos) {
             if !wieldable(&piece.entry, inputs.levels, inputs.quests_done) || inputs.owned.contains(&piece.item) || !(inputs.allowed)(&piece.item) || !reachable_with(&piece.item, points) {
+                continue;
+            }
+            // One notion of the best piece of a slot: what the equip
+            // script wears and `kept_gear` keeps is the flat style score
+            // (only the melee weapon is the combat model's). A piece the
+            // model likes but the flat score ranks below the one held
+            // would never be worn, then be sold as surplus and bought
+            // again (live 2026-12-04: amulet of defence over the amulet
+            // of magic, amulet of strength over defence, 200 steps/h).
+            let model_ranked = inputs.style == Style::Melee && wearpos == WEAPON;
+            if !model_ranked && piece.score <= held.map_or(0, |held| score(held, inputs.style)) {
                 continue;
             }
             let delta = if frame.has_targets() {

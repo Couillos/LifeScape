@@ -18,7 +18,7 @@ fn the_defaults_are_todays_constants() {
     assert_eq!(
         config.lines(),
         vec![
-            "config LIFESCAPE_SERVER_HOST=127.0.0.1 (default)",
+            "config LIFESCAPE_SERVER_HOST=127.0.0.1 (default: container lostcity not found, via the docker relay)",
             "config LIFESCAPE_SERVER_PORT=43594 (default)",
             "config LIFESCAPE_WEB_PORT=8765 (default)",
             "config LIFESCAPE_REDRAW_GATE=shadow (default)",
@@ -32,6 +32,9 @@ fn a_set_variable_wins_and_says_so() {
     let config = from(&[("LIFESCAPE_SERVER_HOST", "172.18.0.3"), ("LIFESCAPE_SERVER_PORT", "43600"), ("LIFESCAPE_WEB_PORT", "9000"), ("LIFESCAPE_REDRAW_GATE", "on"), ("LIFESCAPE_RATES_PATH", "/tmp/copy.json")]);
     assert_eq!((config.server_host.as_str(), config.server_port, config.web_port, config.redraw_gate), ("172.18.0.3", 43600, 9000, RedrawGate::On));
     assert!(config.lines().iter().all(|line| line.ends_with("(env)")), "{:?}", config.lines());
+    let never = || -> Option<String> { panic!("the container must not be resolved when the variable is set") };
+    let pinned = Config::from_lookup_with(&|name| (name == "LIFESCAPE_SERVER_HOST").then(|| "10.0.0.9".to_string()), &never);
+    assert_eq!(pinned.server_host, "10.0.0.9");
     assert_eq!(config.rates_path, Some(std::path::PathBuf::from("/tmp/copy.json")));
 }
 
@@ -46,4 +49,18 @@ fn the_redraw_gate_words() {
     for (text, gate) in [("on", RedrawGate::On), ("1", RedrawGate::On), ("TRUE", RedrawGate::On), (" off ", RedrawGate::Off), ("0", RedrawGate::Off), ("false", RedrawGate::Off), ("shadow", RedrawGate::Shadow), ("", RedrawGate::Shadow)] {
         assert_eq!(RedrawGate::parse(text), gate, "{text:?}");
     }
+}
+
+#[test]
+fn an_unset_host_is_the_container_ip() {
+    let config = Config::from_lookup_with(&|_| None, &|| Some("172.19.0.2".to_string()));
+    assert_eq!(config.server_host, "172.19.0.2");
+    assert_eq!(config.lines()[0], "config LIFESCAPE_SERVER_HOST=172.19.0.2 (container lostcity)");
+}
+
+#[test]
+fn an_unresolvable_container_falls_back_to_the_relay_loudly() {
+    let config = Config::from_lookup_with(&|_| None, &|| None);
+    assert_eq!(config.server_host, "127.0.0.1");
+    assert_eq!(config.lines()[0], "config LIFESCAPE_SERVER_HOST=127.0.0.1 (default: container lostcity not found, via the docker relay)");
 }

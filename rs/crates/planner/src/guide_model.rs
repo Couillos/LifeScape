@@ -488,6 +488,22 @@ pub struct MoneyRow {
     /// supplies (inputs) and absorbs (products); flows, revenue, cost and
     /// profit are already scaled to it.
     pub supply_share: f64,
+    /// Chain rows: the best simpler plan made of the chain's own steps
+    /// (a farmed source sold at its own stage), which the chain beats.
+    pub simpler: Option<Simpler>,
+    /// Chain rows: coins one unit of the row's product costs to make
+    /// without the last stage's own work (farm time at the bot's price,
+    /// purchases and fees, net of other loot); `None` elsewhere.
+    pub make_cost: Option<f64>,
+}
+
+/// A simpler plan of a chain row: one of its farmed sources, run and sold
+/// at its own stage.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Simpler {
+    pub method: String,
+    pub product: String,
+    pub profit_6000: f64,
 }
 
 /// Share of a row's revenue or cost one uncertain flow must weigh to make

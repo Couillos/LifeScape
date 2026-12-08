@@ -36,6 +36,8 @@ fn row(family: Family, method: &str, profit: f64) -> MoneyRow {
         priced: true,
         uncertain: false,
         supply_share: 1.0,
+        simpler: None,
+        make_cost: None,
     }
 }
 

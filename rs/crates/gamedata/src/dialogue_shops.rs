@@ -17,7 +17,9 @@
 //! - the Rising Sun barmaid (`area_falador/barmaid.rs2`): "Hi, what ales
 //!   are you serving?" then the ale (2 or 3 coins);
 //! - Ned `ned.rs2`: "Yes, I would like some rope." then "Okay, please sell
-//!   me some rope." (15 coins).
+//!   me some rope." (15 coins);
+//! - Wyson `wyson_the_gardener.rs2`: "I'm looking for woad leaves." then
+//!   "How about 20 coins?" (2 leaves for 20 coins).
 
 /// One NPC's dialogue sale.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,8 @@ pub struct DialogueShop {
     pub item: &'static str,
     /// Coins one purchase takes from the pack.
     pub cost: i64,
+    /// Units one conversation hands over (Wyson gives 2 woad leaves for 20).
+    pub per_talk: i64,
     /// Options to pick, page by page.
     pub answers: &'static [&'static str],
     /// The content script, for the record.
@@ -35,17 +39,18 @@ pub struct DialogueShop {
 }
 
 const SHOPS: &[DialogueShop] = &[
-    DialogueShop { npc: "kebab_seller", item: "kebab", cost: 1, answers: &["Yes please."], file: "areas/area_alkharid/scripts/kebab_seller.rs2" },
-    DialogueShop { npc: "silk_trader", item: "silk", cost: 3, answers: &["How much are they?", "Okay, that sounds good."], file: "areas/area_alkharid/scripts/silk_trader.rs2" },
-    DialogueShop { npc: "baraek", item: "fur", cost: 20, answers: &["Can you sell me some furs?", "Yeah, Okay, here you go."], file: "areas/area_varrock/scripts/baraek.rs2" },
-    DialogueShop { npc: "jollyboar_bartender", item: "beer", cost: 2, answers: &["I'll have a beer please."], file: "areas/area_varrock/scripts/bartender.rs2" },
-    DialogueShop { npc: "bluemoon_bartender", item: "beer", cost: 2, answers: &["A glass of your finest ale please."], file: "areas/area_varrock/scripts/bartender.rs2" },
-    DialogueShop { npc: "donkey_bartender", item: "beer", cost: 2, answers: &["Yes please!"], file: "areas/area_varrock/scripts/bartender.rs2" },
-    DialogueShop { npc: "rustyanchor_bartender", item: "beer", cost: 2, answers: &["Could I buy a beer please?"], file: "areas/area_port_sarim/scripts/bartender.rs2" },
+    DialogueShop { npc: "kebab_seller", item: "kebab", cost: 1, per_talk: 1, answers: &["Yes please."], file: "areas/area_alkharid/scripts/kebab_seller.rs2" },
+    DialogueShop { npc: "silk_trader", item: "silk", cost: 3, per_talk: 1, answers: &["How much are they?", "Okay, that sounds good."], file: "areas/area_alkharid/scripts/silk_trader.rs2" },
+    DialogueShop { npc: "baraek", item: "fur", cost: 20, per_talk: 1, answers: &["Can you sell me some furs?", "Yeah, Okay, here you go."], file: "areas/area_varrock/scripts/baraek.rs2" },
+    DialogueShop { npc: "jollyboar_bartender", item: "beer", cost: 2, per_talk: 1, answers: &["I'll have a beer please."], file: "areas/area_varrock/scripts/bartender.rs2" },
+    DialogueShop { npc: "bluemoon_bartender", item: "beer", cost: 2, per_talk: 1, answers: &["A glass of your finest ale please."], file: "areas/area_varrock/scripts/bartender.rs2" },
+    DialogueShop { npc: "donkey_bartender", item: "beer", cost: 2, per_talk: 1, answers: &["Yes please!"], file: "areas/area_varrock/scripts/bartender.rs2" },
+    DialogueShop { npc: "rustyanchor_bartender", item: "beer", cost: 2, per_talk: 1, answers: &["Could I buy a beer please?"], file: "areas/area_port_sarim/scripts/bartender.rs2" },
     DialogueShop {
         npc: "risingsun_barmaid",
         item: "asgarnian_ale",
         cost: 2,
+        per_talk: 1,
         answers: &["Hi, what ales are you serving?", "One Asgarnian Ale, please."],
         file: "areas/area_falador/scripts/barmaid.rs2",
     },
@@ -53,6 +58,7 @@ const SHOPS: &[DialogueShop] = &[
         npc: "risingsun_barmaid",
         item: "wizards_mind_bomb",
         cost: 2,
+        per_talk: 1,
         answers: &["Hi, what ales are you serving?", "I'll try the Mind Bomb."],
         file: "areas/area_falador/scripts/barmaid.rs2",
     },
@@ -60,6 +66,7 @@ const SHOPS: &[DialogueShop] = &[
         npc: "risingsun_barmaid",
         item: "dwarven_stout",
         cost: 3,
+        per_talk: 1,
         answers: &["Hi, what ales are you serving?", "Can I have a Dwarven Stout?"],
         file: "areas/area_falador/scripts/barmaid.rs2",
     },
@@ -67,8 +74,19 @@ const SHOPS: &[DialogueShop] = &[
         npc: "ned",
         item: "rope",
         cost: 15,
+        per_talk: 1,
         answers: &["Yes, I would like some rope.", "Okay, please sell me some rope."],
         file: "areas/area_draynor/scripts/ned.rs2",
+    },
+    // Woad leaves, the blue dye's input (user 2026-12-07: bots dye capes):
+    // the 20-coin offer hands over 2 leaves, cheaper than 15 for 1.
+    DialogueShop {
+        npc: "wyson",
+        item: "woadleaf",
+        cost: 20,
+        per_talk: 2,
+        answers: &["I'm looking for woad leaves.", "How about 20 coins?"],
+        file: "areas/area_falador/scripts/wyson_the_gardener.rs2",
     },
 ];
 
@@ -107,7 +125,7 @@ mod tests {
             assert!(!crate::objs_by_name(shop.item).is_empty(), "{} unknown", shop.item);
             assert!(!shop.answers.is_empty() && shop.cost > 0, "{shop:?}");
             assert!(
-                crate::script_sources::dialogue_buys().iter().any(|buy| buy.npc == shop.npc && buy.obj == shop.item && buy.cost == shop.cost),
+                crate::script_sources::dialogue_buys().iter().any(|buy| buy.npc == shop.npc && buy.obj == shop.item && buy.cost == shop.cost && buy.qty == shop.per_talk),
                 "{} {} {} not in the dialogue dump",
                 shop.npc,
                 shop.item,

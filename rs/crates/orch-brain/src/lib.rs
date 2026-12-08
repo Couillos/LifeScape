@@ -30,6 +30,7 @@ pub mod brain_food;
 pub mod brain_gear;
 pub mod brain_gear_fleet;
 pub mod brain_gear_hold;
+pub mod brain_gear_orders;
 pub mod brain_gear_stale;
 pub mod brain_grace;
 pub mod brain_idle;

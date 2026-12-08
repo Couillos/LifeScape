@@ -75,6 +75,10 @@ fn method_for(item: &str, kind: WayKind, detail: &str, inputs: &[(String, i64)])
         // takes it from across the altar (`telegrab_wine`).
         WayKind::Spell if detail.starts_with("telekinetic_grab") => format!("telegrab:{item}"),
         WayKind::Ground => format!("ground:{item}"),
+        // Dye on a cape / dye on dye (`dye_cape.rs2`): no station, the
+        // product names the run (user 2026-12-07: « les bots doivent pouvoir
+        // teindre les capes s'ils en ont envie ou si ça rapporte de la thune »).
+        WayKind::Mix => format!("mix:{item}"),
         _ => return None,
     };
     Some(method)
@@ -284,6 +288,22 @@ mod tests {
         assert!(methods("feather").contains(&"farm:feather".to_string()), "chicken drops farm");
         assert!(methods("pot_flour").contains(&"mill:pot_flour".to_string()));
         assert!(methods("strung_gold_amulet").contains(&"string:unstrung_gold_amulet".to_string()));
+        assert!(methods("greendye").contains(&"mix:greendye".to_string()));
+    }
+
+    /// User 2026-12-07 (« les bots doivent pouvoir teindre les capes »): a
+    /// blue cape is a red cape plus blue dye, one use, Crafting 1; a red
+    /// cape is shop stock only (red + red dye does nothing: no self-loop).
+    #[test]
+    fn a_dyed_cape_is_a_mix_leg_and_a_red_cape_is_no_loop() {
+        let blue = leg("blue_cape", "mix:blue_cape");
+        assert_eq!(blue.inputs, vec![("red_cape".to_string(), 1), ("bluedye".to_string(), 1)]);
+        assert_eq!(blue.skill, Some(("crafting".to_string(), 1)));
+        assert!(blue.sites.is_empty() && blue.tools.is_empty(), "no station, no tool");
+        let green = leg("greendye", "mix:greendye");
+        assert_eq!(green.inputs, vec![("bluedye".to_string(), 1), ("yellowdye".to_string(), 1)]);
+        assert_eq!(green.skill, Some(("crafting".to_string(), 1)), "a skilled recipe way for the scorer, yet no XP");
+        assert!(!methods("red_cape").iter().any(|method| method.starts_with("mix:")), "red cape: no self-loop leg");
         assert!(methods("airrune").contains(&"runecraft:airrune".to_string()));
         assert!(methods("amulet_of_strength").contains(&"enchant:strung_ruby_amulet".to_string()));
         let smith = production_legs("bronze_sword").into_iter().find(|leg| leg.method == "smith:bronze_sword").expect("smith leg");

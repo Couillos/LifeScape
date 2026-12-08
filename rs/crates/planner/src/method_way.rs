@@ -246,6 +246,8 @@ fn compute_method_way(method: &str) -> Option<(String, Way)> {
         "cut" => (tail.to_string(), make_way_of(tail, &["gem"])?),
         "mill" => (tail.to_string(), make_way_of(tail, &["mill"])?),
         "string" => make_way_using(tail, "string")?,
+        // Dye on a cape or on a dye: the product's own Mix way.
+        "mix" => (tail.to_string(), ways(tail).into_iter().find(|way| way.kind == WayKind::Mix)?),
         "fire" => make_way_using(tail, "firemaking")?,
         "bury" => {
             let recipe = lifescape_gamedata::extra_recipes::by_kind("bury").into_iter().find(|row| row.inputs.iter().any(|(name, _)| name == tail))?;
@@ -312,6 +314,8 @@ fn compute_method_way(method: &str) -> Option<(String, Way)> {
 /// (`sizing`), spells their dump row per CAST (plan-rendements §7 unit S:
 /// a teleport or a curse yields nothing, bones to bananas pays per cast
 /// whatever the bones it converts).
+pub const DYE_CAPE_XP: f64 = 2.5;
+
 pub fn action_xp(method: &str) -> Option<f64> {
     let (product, way) = method_way(method)?;
     let (skill, _) = way.skill.as_ref()?;
@@ -324,6 +328,10 @@ pub fn action_xp(method: &str) -> Option<f64> {
     if way.detail.starts_with("smith ") {
         let tenths: i64 = way.inputs.iter().filter_map(|(bar, count)| lifescape_gamedata::recipes::smith_xp_per_bar(bar).map(|per| per * count)).sum();
         return (tenths > 0).then_some(tenths as f64 / 10.0);
+    }
+    // A dyed cape: 2.5 Crafting (`dye_cape.rs2` `stat_advance(crafting, 25)`).
+    if way.kind == WayKind::Mix {
+        return (way.detail == "dye_cape").then_some(DYE_CAPE_XP);
     }
     let tenths = match skill.as_str() {
         "fishing" => lifescape_gamedata::fishing::all_fish_tiers().into_iter().find_map(|tier| {

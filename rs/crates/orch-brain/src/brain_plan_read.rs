@@ -34,7 +34,7 @@ pub(crate) fn measured_rate(book: &crate::rates_estimator::YieldBook, method: &s
         return prior;
     }
     let flows_6000: Vec<(String, String, f64)> = estimate.flows.iter().map(|(item, cause, qty)| (crate::rates_names::debug_in(method, item, *qty < 0.0), cause.clone(), *qty)).collect();
-    let xp_6000 = lifescape_planner::unit_xp::derived_xp(method, style_of(method), &crate::rates_names::units_in_debug(&estimate.units), level.max(1));
+    let xp_6000 = lifescape_planner::unit_xp::derived_xp(method, style_of(method), &crate::rates_names::units_in_method(method, &estimate.units), level.max(1));
     let measured_xp: f64 = xp_6000.iter().map(|(_, xp)| *xp).sum();
     let actions_6000 = match &prior {
         Some(base) => {

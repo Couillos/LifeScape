@@ -11,7 +11,11 @@
 //!   bot's own coin rate (its measured gain per tick, D1), no margin, runes held) draws a
 //!   `MakeMoney` goal of origin `alch:<object>` (`alch_goal_for`);
 //! - sales: a caster never lists what alchs for more than it sells
-//!   (`alch_keep`); the cast's net (`alch_floor`) is an opening anchor
+//!   (`alch_keep`) and keeps the QUANTITY of runes its own casts will
+//!   burn (`reserve_means`: casts x the spell's nature and fire runes,
+//!   one staff of fire if held; the rest of its runes is ordinary
+//!   surplus, user 2026-12-01). The janitor keeps the runes by name
+//!   (`alch_keep_with_means`). The cast's net (`alch_floor`) is an opening anchor
 //!   of a never-traded object, never a price floor (user 2026-11-18);
 //! - market (`market_pass`, every `ALCH_EVERY_SECS`): nature runes for
 //!   the stock to alch (market only: a combat spot drops them, D-A), and
@@ -230,27 +234,75 @@ pub(crate) fn alch_goal_for(life: &Life, live: &Value, deps: &crate::brain_deps:
     Some((GoalKind::MakeMoney, format!("{ALCH_PREFIX}{}", pick.item)))
 }
 
-/// Objects a caster keeps for alchemy instead of listing them: their
-/// cast nets more than selling brings now.
-pub fn alch_keep(life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> Vec<String> {
-    let Some(mage) = caster_for(live, deps) else { return Vec::new() };
+/// The caster and the objects it keeps for alchemy, with their free
+/// units: the `alch_stock` entries whose cast nets more than selling
+/// brings now. `None` under magic 21.
+fn alch_kept(life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> Option<(Caster, Vec<(String, i64)>)> {
+    let mage = caster_for(live, deps)?;
     let keep = kept(life, live);
-    let mut out: Vec<String> = alch_stock(live, &life.account, &keep, deps)
+    let objects = alch_stock(live, &life.account, &keep, deps)
         .into_iter()
-        .filter(|(item, _, price)| mage.profit(item, *price).is_some_and(|profit| profit > 0.0) )
-        .map(|(item, _, _)| item)
+        .filter(|(item, _, price)| mage.profit(item, *price).is_some_and(|profit| profit > 0.0))
+        .map(|(item, units, _)| (item, units))
         .collect();
-    // A caster's runes and staff are its means of work (live 2026-11-15:
-    // bb4v5d9m and sean_lane bought nature runes at 1 then listed them at
-    // 4 and never cast).
-    out.extend(caster_means());
+    Some((mage, objects))
+}
+
+/// Objects a caster keeps for alchemy instead of listing them: their
+/// cast nets more than selling brings now. The SELLER's set: no rune and
+/// no staff by name, their quantity is `reserve_means` (user 2026-12-01).
+pub fn alch_keep(life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> Vec<String> {
+    alch_kept(life, live, deps).map(|(_, objects)| objects.into_iter().map(|(item, _)| item).collect()).unwrap_or_default()
+}
+
+/// `alch_keep` plus the caster's runes and staff BY NAME, whatever the
+/// quantity: the JANITOR's set (`cleanup_facts`). A rune stack is one
+/// bank slot, so the janitor must never drop nor NPC-sell it; only the
+/// market seller releases the runes above the reservation.
+pub fn alch_keep_with_means(life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps) -> Vec<String> {
+    let mut out = alch_keep(life, live, deps);
+    if caster_for(live, deps).is_some() {
+        out.extend(caster_means());
+    }
     out
 }
 
-/// What every caster keeps out of its sales: the alchemy runes and the
-/// staff that pays the fire.
+/// What every caster keeps out of the janitor's reach: the alchemy runes
+/// and the staff that pays the fire.
 pub(crate) fn caster_means() -> Vec<String> {
     vec![NATURE_RUNE.to_string(), lifescape_planner::alchemy::FIRE_RUNE.to_string(), FIRE_STAFF.to_string()]
+}
+
+/// Units the surplus seller must keep for the caster's own alchemy
+/// (user 2026-12-01: 17 363 nature runes sat unlisted with 49 casters,
+/// 8 of them never cast): the runes of the casts its alchemy stock will
+/// take (the units `alch_keep` keeps, times the spell's runes per cast;
+/// no fire rune with a staff of fire) and one staff if it holds one.
+/// Everything held above stays sellable. Added into `reserved`: another
+/// use of the same rune (a quest, the debuff load) adds up, never max.
+pub fn reserve_means(life: &Life, live: &Value, deps: &crate::brain_deps::BrainDeps, reserved: &mut Vec<(String, i64)>) {
+    let Some((mage, objects)) = alch_kept(life, live, deps) else { return };
+    let casts: i64 = objects.iter().map(|(_, units)| *units).sum();
+    let has_staff = crate::brain_ambition::live_count(live, FIRE_STAFF) > 0;
+    for (rune, per_cast) in &mage.spell.runes {
+        if has_staff && rune == lifescape_planner::alchemy::FIRE_RUNE {
+            continue;
+        }
+        add_reserved(reserved, rune, casts.saturating_mul(*per_cast));
+    }
+    if has_staff {
+        add_reserved(reserved, FIRE_STAFF, 1);
+    }
+}
+
+fn add_reserved(reserved: &mut Vec<(String, i64)>, name: &str, units: i64) {
+    if units <= 0 {
+        return;
+    }
+    match reserved.iter_mut().find(|(held, _)| held == name) {
+        Some(row) => row.1 = row.1.saturating_add(units),
+        None => reserved.push((name.to_string(), units)),
+    }
 }
 
 /// A caster's net on one cast of `item`, rounded up (`None`: no caster,
@@ -445,8 +497,11 @@ mod notes_tests {
     /// plus half the cast margin it enables.
     #[test]
     fn casters_keep_their_runes_and_bid_on_the_margin() {
+        // The janitor still keeps the runes by name; the seller keeps only a quantity.
         let means = super::caster_means();
         assert!(means.iter().any(|name| name == "naturerune") && means.iter().any(|name| name == "firerune"));
+        let spell = lifescape_planner::alchemy::alch_spell(55).expect("high alchemy at 55");
+        assert!(spell.runes.iter().any(|(rune, per_cast)| rune == "naturerune" && *per_cast == 1), "one nature rune per cast");
         assert_eq!(super::nature_ceiling(1.0, 400.0), 201, "a 400-coin cast pays a nature up to 201");
         assert_eq!(super::nature_ceiling(4.0, -3.0), 4, "a losing cast never lifts the bid");
     }
@@ -479,3 +534,7 @@ mod notes_tests {
         assert_eq!(order, vec!["mithril_pickaxe", "black_battleaxe", "steel_pickaxe", "iron_dagger"]);
     }
 }
+
+#[cfg(test)]
+#[path = "brain_alch_reserve_tests.rs"]
+mod reserve_tests;

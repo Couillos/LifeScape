@@ -129,6 +129,12 @@ fn table() -> &'static Mutex<HashMap<String, GearMemory>> {
     TABLE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The smoothed budget held under `key` (None: no memory yet).
+pub fn smoothed_budget(key: &str) -> Option<i64> {
+    let memories = table().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    memories.get(key).map(|memory| memory.smoothed_budget.round().max(0.0) as i64)
+}
+
 /// The account's held wants this pass (`hold_plan` over its memory).
 pub fn held_wants(account: &str, budget: i64, now_tick: u64, signature: &str, plan: &dyn Fn(i64) -> Vec<GearWant>) -> Vec<GearWant> {
     let mut memories = table().lock().unwrap_or_else(|poisoned| poisoned.into_inner());

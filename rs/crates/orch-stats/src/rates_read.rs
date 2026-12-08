@@ -197,7 +197,7 @@ fn confidence(bucket: Option<&Bucket>, now: i64) -> Confidence {
 }
 
 fn derived(query: &RateQuery, units: &[(String, String, f64)]) -> Vec<(String, f64)> {
-    lifescape_planner::unit_xp::derived_xp(&query.method, &query.style, &crate::rates_names::units_in_debug(units), query.level.max(1))
+    lifescape_planner::unit_xp::derived_xp(&query.method, &query.style, &crate::rates_names::units_in_method(&query.method, units), query.level.max(1))
 }
 
 /// The estimate of `query` from `book` at wall clock `now` (the brain's

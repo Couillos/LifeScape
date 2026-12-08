@@ -131,6 +131,15 @@ fn shop_window_is_finite_and_cheapest_first() {
     }
 }
 
+/// Wyson's woad leaves are a window too: 10 coins a leaf (20 for a
+/// conversation of 2), no condition (user 2026-12-07, dyeing capes).
+#[test]
+fn a_dialogue_sale_is_a_shop_window() {
+    let steps = super::shop_window("woadleaf");
+    assert_eq!(steps.first().map(|(price, _, _)| *price), Some(10.0), "{steps:?}");
+    assert!(steps.iter().all(|(_, units, need)| units.is_finite() && *units > 0.0 && need.is_open()), "{steps:?}");
+}
+
 /// Object id of a debug name in the game data.
 fn obj_id(name: &str) -> i64 {
     lifescape_gamedata::objs_by_name(name).first().map(|obj| obj.obj_id as i64).unwrap_or_else(|| panic!("{name} in the dump"))

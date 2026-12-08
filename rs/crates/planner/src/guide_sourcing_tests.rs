@@ -105,7 +105,10 @@ fn chain_takes_the_cheaper_way_per_input() {
     assert_eq!(unit.routes.iter().find(|route| route.item == "coal").map(|route| route.route), Some(Route::Farm));
     assert!((unit.ticks_per_unit - (60.0 + 50.0 + 2.0 * 60.0)).abs() < 1e-9);
     // The money guide's chain line shows the ways (D17 from the best
-    // line outside the chains: iron mined at 20, 0.4 coin a tick).
+    // line outside the chains: iron mined at 20, 0.4 coin a tick). A bar at
+    // 100: the chain (about 2 600 an hour) beats mining its iron alone
+    // (2 400), so it is a row, while the market line stays at 0.
+    fixture.prices.insert("steel_bar", 100.0);
     let (rows, _) = fixture.run(|engine| money_guide(engine, &level(30)));
     let chain = row(&rows, "smelt:steel_bar", Family::Chain);
     assert!(chain.routes.iter().any(|route| route.item == "coal") && chain.routes.iter().any(|route| route.item == "iron_ore"), "{:?}", chain.routes);
@@ -201,4 +204,23 @@ fn a_conditioned_shop_is_a_prerequisite_of_its_row() {
     // for its inputs (its product, steel, sells on the market).
     let recipe = row(&rows, "smelt:steel_bar", Family::Recipe);
     assert_eq!(recipe.prereqs.quest_points, 0, "{:?}", recipe.prereqs);
+}
+
+/// User 2026-12-07 (« teindre les capes ... si ça rapporte de la thune »):
+/// the money guide prices a dyed cape from the shop's red cape and a dye
+/// made at Aggie from woad leaves bought at Wyson (a dialogue sale is a
+/// shop window), both unskilled NPC inputs of the line.
+#[test]
+fn a_dyed_cape_line_is_priced_from_shops_and_a_service() {
+    let mut fixture = Fixture::new();
+    fixture.prices.clear();
+    fixture.prices.insert("blue_cape", 100.0);
+    fixture.shop_ladders.insert("red_cape", vec![(2.0, 4.0), (3.0, 4000.0)]);
+    fixture.shop_ladders.insert("woadleaf", vec![(10.0, 4000.0)]);
+    fixture.yields.insert("dye:bluedye", answer(&[("bluedye", "product", 600.0), ("woadleaf", "input", -1200.0), ("coins", "input", -3000.0)], &[("product", "bluedye", 600.0)]));
+    fixture.yields.insert("mix:blue_cape", answer(&[("blue_cape", "product", 1000.0), ("red_cape", "input", -1000.0), ("bluedye", "input", -1000.0)], &[("product", "blue_cape", 1000.0)]));
+    let (rows, _) = fixture.run(|engine| money_guide(engine, &level(1)));
+    let cape = rows.iter().find(|row| row.method == "mix:blue_cape").expect("the dyed cape line exists");
+    assert!(cape.priced, "{cape:?}");
+    assert!(cape.profit_6000 > 0.0, "a 100-coin cape from 2 + dye: {cape:?}");
 }

@@ -229,19 +229,23 @@ comptes à rebours) : le front relit toutes les 5 s et ne redessine le
 graphe SVG (colonnes ambition → jalons → but → tâches par plus long
 chemin de dépendance) que si elle change. Tests :
 `web_brain_tests.rs`, `web_brain_view_tests.rs`, `node orchestration/static/brain.test.js`.
-Serveur de jeu via `LIFESCAPE_SERVER_HOST` / `LIFESCAPE_SERVER_PORT`
-(défaut `127.0.0.1:43594`), données engine via `LIFESCAPE_ENGINE_DIR`
-(défaut `../lostcity/engine`). Lancer le démon avec
-`LIFESCAPE_SERVER_HOST=172.19.0.2` (IP du conteneur `lostcity`, à relire
-avec `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' lostcity`
-si le conteneur est recréé) : par `127.0.0.1`, chaque paquet passe par
+Serveur de jeu via `LIFESCAPE_SERVER_HOST` / `LIFESCAPE_SERVER_PORT`,
+données engine via `LIFESCAPE_ENGINE_DIR` (défaut `../lostcity/engine`).
+Sans `LIFESCAPE_SERVER_HOST`, le démon résout une fois au démarrage l'IP du
+conteneur `lostcity` (`docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' lostcity`,
+172.19.0.2 aujourd'hui) et s'y connecte en direct ; la ligne de démarrage
+dit `(container lostcity)`. Si la résolution échoue (docker absent,
+conteneur absent, sortie vide), repli sur `127.0.0.1:43594` avec la ligne
+`(default: container lostcity not found, via the docker relay)` : le relais
+n'est qu'un repli bruyant. La variable, si posée, l'emporte. Raison : par `127.0.0.1`, chaque paquet passe par
 `docker-proxy` (relais en espace utilisateur, 8 à 17 % d'un cœur pour 74
 bots à 60 ms/tick). Les désynchros de protocole du direct (~83/h le
 2026-11-24) venaient d'écritures partielles côté serveur, corrigées dans
 `lostcity/engine/src/server/tcp/TcpClientSocket.ts` ; remesuré le
 2026-11-26 : 0 désynchro en 1 h en direct, `docker-proxy` à 0 CPU.
-Le démon passe l'adresse à ses ouvriers : après changement, redémarrer le
-démon puis `redeploy` chaque compte.
+Le démon passe l'adresse résolue à ses ouvriers (variable d'environnement
+posée au lancement, aucun ouvrier n'appelle docker) : après changement,
+redémarrer le démon puis `redeploy` chaque compte.
 
 Ne jamais lancer un bot en direct hors orchestrateur (ni rescue manuel) :
 sessions orphelines et états faux. Diagnostics aussi via l'orchestrateur

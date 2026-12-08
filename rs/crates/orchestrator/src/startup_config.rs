@@ -32,13 +32,17 @@ mod tests {
     use super::*;
 
     /// Today's values (before lot 5.10 they were read where they were
-    /// used): the printed block is exactly these.
+    /// used): the printed block is exactly these. `Config::default` asks
+    /// docker nothing, so its host is the relay fallback the daemon names
+    /// when the container is not found (the daemon itself connects to
+    /// the container's IP).
     #[test]
     fn the_printed_defaults_are_todays_constants() {
+        let host = format!("config LIFESCAPE_SERVER_HOST=127.0.0.1 ({})", lifescape_orch_core::config::HOST_SOURCE_RELAY);
         assert_eq!(
             lines(&Config::default()),
             vec![
-                "config LIFESCAPE_SERVER_HOST=127.0.0.1 (default)",
+                host.as_str(),
                 "config LIFESCAPE_SERVER_PORT=43594 (default)",
                 "config LIFESCAPE_WEB_PORT=8765 (default)",
                 "config LIFESCAPE_REDRAW_GATE=shadow (default)",

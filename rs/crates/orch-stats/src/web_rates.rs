@@ -82,7 +82,7 @@ pub fn measure_rows(snapshot: &Snapshot, now: i64, price: &mut dyn FnMut(&str) -
             units.push(object(fields));
         }
         let level = key.band.clamp(1, 99) as u8;
-        for (skill, rate) in lifescape_planner::unit_xp::derived_xp(&key.method, &key.style, &crate::rates_names::units_in_debug(&unit_rates), level) {
+        for (skill, rate) in lifescape_planner::unit_xp::derived_xp(&key.method, &key.style, &crate::rates_names::units_in_method(&key.method, &unit_rates), level) {
             let mut fields = key_fields(bucket, key, now);
             fields.extend([("skill", str_value(&skill)), ("per_6000", Value::Float(rate))]);
             xp.push(object(fields));

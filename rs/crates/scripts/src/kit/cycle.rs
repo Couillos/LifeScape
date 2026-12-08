@@ -176,9 +176,9 @@ pub fn split_resource(args: &[String]) -> (Option<String>, Vec<String>) {
 
 /// Scripts whose resource positional is split off before `parse_cli`
 /// (gatherers, cook and the combat styles take it inside `parse_cli`).
-pub const SPLIT_RESOURCE_SCRIPTS: [&str; 20] = [
+pub const SPLIT_RESOURCE_SCRIPTS: [&str; 21] = [
     "alchemy", "bury_loot", "cook_meals", "cut_gems", "dialogue_buy", "dye", "enchant_teleport", "fill_water", "firemaking", "ground_pickup", "leatherwork",
-    "picking", "pottery", "runecraft", "smelt", "smelt_jewelry", "smith", "spin", "stringing", "superheat",
+    "picking", "pottery", "runecraft", "smelt", "smelt_jewelry", "smith", "spin", "stringing", "superheat", "mix",
 ];
 
 /// The brain's order as a script reads it (contract check, no side

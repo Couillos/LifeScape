@@ -81,6 +81,9 @@ pub fn map_method(method: &str, node: &Node, budget: Option<(u64, u64)>) -> Opti
         ("essence_run".to_string(), Vec::new())
     } else if let Some(input) = method.strip_prefix("string:") {
         ("stringing".to_string(), vec![input.to_string()])
+    } else if let Some(product) = method.strip_prefix("mix:") {
+        // Dye on a cape or on a dye: the product rides first.
+        ("mix".to_string(), vec![product.to_string()])
     } else if let Some(item) = method.strip_prefix("alch:") {
         // The script takes the ITEM (`alchemy <item>` picks low/high
         // by level itself): `alch:gold_ring`, never `alch:high`. A
@@ -582,6 +585,8 @@ mod tests {
             ("fill:jug_water", "fill_water", "jug_water"),
             ("essence:blankrune", "essence_run", ""),
             ("string:unstrung_gold_amulet", "stringing", "unstrung_gold_amulet"),
+            ("mix:blue_cape", "mix", "blue_cape"),
+            ("mix:greendye", "mix", "greendye"),
             ("alch:gold_ring", "alchemy", "gold_ring"),
             ("superheat:iron_bar", "superheat", "iron_bar"),
             ("enchant:strung_sapphire_amulet", "enchant_teleport", "strung_sapphire_amulet"),

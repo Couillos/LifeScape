@@ -239,7 +239,7 @@ pub fn action_of(query: &PriorQuery) -> Result<Action, PriorError> {
             action.flows.push(("thread".to_string(), "supply", -THREAD_PER_ITEM));
             action
         }
-        ("cut", _) | ("string", _) => recipe_action(&way, &product, INSTANT_USE_TICKS, 1.0),
+        ("cut", _) | ("string", _) | ("mix", _) => recipe_action(&way, &product, INSTANT_USE_TICKS, 1.0),
         ("fire", _) => {
             // The log burns on a lit roll only; the ashes stay on the
             // ground (`firemaking.rs2`), never a flow.
